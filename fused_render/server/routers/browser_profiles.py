@@ -57,6 +57,13 @@ def _engine_supports_profiles() -> bool:
         return False
 
 
+def _chrome_backed() -> bool:
+    """Tabs here are a headless Chrome's, one per profile (D1812)."""
+    from fused_render import browser_chrome
+
+    return browser_chrome.available()
+
+
 def _public(row: dict, with_sites: bool = True) -> dict:
     out = {k: row[k] for k in ("id", "name", "colour", "letter", "path", "missing")}
     if with_sites and not row["missing"]:
@@ -96,7 +103,7 @@ def api_browser_profiles():
         profiles.ensure_default()
     rows = profiles.list_profiles(include_missing=True) if not restart else []
     default = next((r["id"] for r in rows if not r["missing"]), None)
-    return {"supported": on and not restart and _engine_supports_profiles(),
+    return {"supported": on and not restart and (_engine_supports_profiles() or _chrome_backed()),
             "restart": restart,
             "default": default,
             "last_used": profiles.last_used() if default else None,

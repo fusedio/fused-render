@@ -1462,7 +1462,10 @@ def _prefs_response() -> dict:
         # by default). `linux`: this Linux app shows native windows, which
         # draw the tabs' pages as web views of their own (no Chromium engine
         # to wait for).
-        "browser": {"enabled": browser_enabled(), "linux": _browser_tabs_on_linux()},
+        # `chrome`: with no native host at all, tabs are a headless Chrome's
+        # (browser_chrome.status, D1812).
+        "browser": {"enabled": browser_enabled(), "linux": _browser_tabs_on_linux(),
+                    "chrome": _browser_tabs_on_chrome()},
         # Under Browser: remember voices (`browser_listen_voices_enabled`;
         # off by default, D1798) and call lookups' model (D1800).
         "browser_listen_voices": {"enabled": browser_listen_voices_enabled()},
@@ -1564,6 +1567,12 @@ def _chromium_windows_state() -> dict:
     stale = count(target) if count is not None else 0
     return {"enabled": enabled, "available": available, "engine": engine,
             "stale_windows": stale}
+
+
+def _browser_tabs_on_chrome() -> dict:
+    from fused_render import browser_chrome
+
+    return browser_chrome.status()
 
 
 def _browser_tabs_on_linux() -> bool:
@@ -2322,6 +2331,11 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
             except Exception:  # noqa: BLE001 — the next event drops it anyway
                 pass
     if browser_off:
+        # The headless Chromes behind the tabs quit (D1812), off the request;
+        # their watch does the same within a second anyway.
+        mod = sys.modules.get("fused_render.browser_chrome")
+        if mod is not None:
+            threading.Thread(target=mod.stop_if_disabled, name="chrome-tabs-off", daemon=True).start()
         # Browser off (D1801): every call
         # feature stops and purges at once — call pills (D1782), screen reads
         # and their pictures (D1800), answers, waiting questions and the

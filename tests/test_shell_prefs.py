@@ -1594,7 +1594,9 @@ def test_browser_switch_defaults_off_saves_alone_and_rejects_junk(tmp_path, monk
     """The one Browser switch (D1801): only a stored `true` is on; a PUT of it
     alone reaches the disk; /api/config carries the tabs answer."""
     client, home = _client(tmp_path, monkeypatch)
-    assert client.get("/api/prefs").json()["browser"] == {"enabled": False, "linux": False}
+    state = client.get("/api/prefs").json()["browser"]
+    assert (state["enabled"], state["linux"]) == (False, False)
+    assert set(state["chrome"]) == {"host", "chrome", "busy"}  # D1812
     for value in (True, False, True):
         body = client.put("/api/prefs", json={"browser_enabled": value}, headers=FUSED).json()
         assert body["browser"]["enabled"] is value

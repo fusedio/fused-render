@@ -572,6 +572,13 @@ def _stop_children(budget_s: float = QUIT_CHILDREN_BUDGET_S) -> None:
 
         bots_registry.shutdown(budget_s=budget_s)
 
+    def browser_chrome():
+        # The browser tabs' headless Chromes (D1812), where this app has no
+        # engine of its own; the bots' launch latch above covers them too.
+        from fused_render import browser_chrome as _browser_chrome
+
+        _browser_chrome.shutdown()
+
     def canvas_sync():
         # Every canvas sync manager: a push CLI in flight terminated (not
         # waited for — so it does not outlive the app as an orphan, and its
@@ -630,7 +637,8 @@ def _stop_children(budget_s: float = QUIT_CHILDREN_BUDGET_S) -> None:
     threads = []
     for name, step in (("engines", engines), ("ai", ai_workers),
                        ("terminals", terminals), ("index", index_runs),
-                       ("bots", bots), ("canvas-sync", canvas_sync),
+                       ("bots", bots), ("browser-chrome", browser_chrome),
+                       ("canvas-sync", canvas_sync),
                        ("canvas-mirror", canvas_mirror),
                        ("contrib-claude", contrib_claude),
                        ("udf-workers", udf_workers),

@@ -1,0 +1,1421 @@
+"""Chrome-backed browser tabs (SPEC §58 BT-38, D1812): the third tab host.
+
+Where no native window can lay a web view over a browser tab — the app served
+to the person's own browser on Windows, a pip install on any OS, a Mac whose
+app ships no engine — the tab's page is a REAL CHROME this server runs,
+headless and muted, streamed into the tab's slot.
+
+THE SHAPE. Nothing of the protocol is new; only who enacts it is:
+
+- the shell's stand-in for the native handler (frontend
+  `platform/lib/browser-chrome.ts`) sends the very messages a native host
+  gets, over one WebSocket per window (`Window`, `server/routers/
+  browser_chrome.py`), and dispatches what comes back as the same
+  `fused:browser-native` events;
+- each window has the toolkit-free controller the Linux host uses
+  (`supervisor/_linux/browser_tabs.BrowserTabs`: ids, popups, presses,
+  downloads, dialogs, permissions — one set of rules, `browser_policy`), over
+  a DevTools backend (`ChromeBackend`);
+- one Chrome per browser profile (`ProfileChrome`), launched by the bots' own
+  `BrowserProcess` (discovery, launch, quit latch, clean stop) on a
+  user-data-dir of its own, `<home>/browser_chrome/<profile id>/`. A tab is a
+  DevTools page target (`Page`), in a Chrome window of its own so every shown
+  tab is painted;
+- the tab's page opens a second WebSocket for its own view (`Viewer`): JPEG
+  frames out, input in. It draws the stream in its own slot, so the app's
+  menus sit above it by ordinary stacking and the native hosts' holes, dim
+  and block do nothing here.
+
+THREADS. Everything but frames runs on ONE thread (`Loop`), as the controller
+expects. Each Chrome has a reader thread; it hands every event to the loop,
+and a screencast frame straight to the viewers.
+
+WHO MAY CONNECT. This machine's own shell, nobody else. The two sockets and
+the upload ask `is_local` (peer address AND Host are loopback) and
+`ws_origin_ok` / X-Fused, then the window's 128-bit token. Chrome's DevTools port is
+Chrome's own on 127.0.0.1; it is launched WITHOUT `--remote-allow-origins`, so
+Chrome refuses it to every web page, ours included, and no address of it is
+ever sent to a page. A web page in a tab never reaches this app: requests to
+the app's own port are failed inside Chrome (`Page._paused`), and it has no
+handler to post to.
+
+FOR PART B (the chat driving these tabs, listening): `HOST.page_of(view)` is a
+tab's `Page`; `Page.call(method, params, done)` runs a DevTools command on its
+session from any thread, `Page.call_sync` waits for the answer, and
+`HOST.add_listener` hears every DevTools event of every page.
+"""
+from __future__ import annotations
+
+import base64
+import heapq
+import ipaddress
+import itertools
+import json
+import logging
+import os
+import queue
+import re
+import shutil
+import socket
+import subprocess
+import sys
+import threading
+import time
+from urllib.parse import urlsplit
+
+from fused_render import _platform
+from fused_render import browser_policy as bp
+from fused_render import window_policy
+from fused_render.bots import browser as bots_browser
+from fused_render.shell import browser_profiles as profiles
+from fused_render.shell import prefs, storage
+from fused_render.supervisor._linux.browser_tabs import BrowserTabs
+
+logger = logging.getLogger(__name__)
+
+#: A Chrome with no tab left quits after this long: long enough that closing
+#: the last tab and opening another does not lose session cookies.
+IDLE_STOP_S = 300.0
+#: How often the switch is looked at while anything runs.
+WATCH_S = 1.0
+#: A slot being dragged to a new size resizes the page at most this often.
+RESIZE_S = 0.08
+#: The person's own browser is where a frame is shown: past 2x a JPEG costs
+#: far more than it shows.
+MAX_SCALE = 2.0
+JPEG_QUALITY = 80
+MAX_SLOT = 8000
+ZOOMS = (0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0, 4.0, 5.0)
+#: The DevTools errors the shell has a plain sentence for (`failReason`).
+_ERRORS = {"ERR_NAME_NOT_RESOLVED": -105, "ERR_NAME_RESOLUTION_FAILED": -137, "ERR_CONNECTION_REFUSED": -102,
+           "ERR_INTERNET_DISCONNECTED": -106, "ERR_CONNECTION_TIMED_OUT": -118, "ERR_TIMED_OUT": -7,
+           "ERR_ABORTED": bp.ERR_ABORTED}
+OWN_PAGE = "This app's own pages can't be shown in a web tab"
+TOKEN_RE = re.compile(r"[0-9a-f]{32}")
+
+#: What a viewer may ask of its tab's DevTools session: input, the probes the
+#: live view runs, and the answers to what the page asked.
+VIEWER_METHODS = frozenset({
+    "Input.dispatchMouseEvent", "Input.dispatchKeyEvent", "Input.insertText", "Input.dispatchDragEvent",
+    "Runtime.evaluate",
+})
+#: The page's DevTools events its viewer hears as they are.
+VIEWER_EVENTS = frozenset({"Input.dragIntercepted"})
+
+
+# ---- may this process host such tabs? ------------------------------------------------
+
+def _native_host() -> bool:
+    """Does this process have a NATIVE tab host? Then that one is used, as
+    before. THE ONE POLICY LINE for Linux: without the first check below, the
+    Linux app would prefer Chrome-backed tabs to its WebKitGTK views."""
+    if prefs._browser_tabs_on_linux():
+        return True
+    state = prefs._chromium_windows_state()
+    return bool(state["available"] and state["enabled"] and state["engine"].get("state") == "ready"
+                and prefs.native_windows_enabled())
+
+
+def status() -> dict:
+    """`host`: Chrome-backed tabs are this process's kind (no native host);
+    `chrome`: a Chrome, Chromium, Edge or Brave was found to run them;
+    `busy`: another Fused Render on this home runs them already."""
+    host = not _native_host()
+    chrome = bool(host and bots_browser.found_chrome())
+    return {"host": host, "chrome": chrome, "busy": bool(chrome and prefs.browser_enabled() and not _owner())}
+
+
+def available() -> bool:
+    """The one question: may a browser tab of THIS process be Chrome-backed
+    now? The switch on, no native host, a Chrome found, the stores ours. Who
+    is asking (this machine only) is each socket's own check (`is_local`)."""
+    if not prefs.browser_enabled():
+        return False
+    state = status()
+    return state["host"] and state["chrome"] and not state["busy"]
+
+
+def capabilities() -> dict:
+    """The capability contract's keys, truthfully, for this host."""
+    return {"drive": False, "listen": False, "perm": False, "media": False, "share": False}
+
+
+def is_local(conn) -> bool:
+    """Is this request or socket from this very machine: the peer's address
+    AND the name it asked for are loopback? A LAN or tailnet peer fails the
+    first, a page that re-points its own name at 127.0.0.1 the second."""
+    client = getattr(conn, "client", None)
+    host = urlsplit("//" + (conn.headers.get("host") or "")).hostname or ""
+    if host not in ("127.0.0.1", "localhost", "::1") and not host.endswith(".localhost"):
+        return False
+    try:
+        ip = ipaddress.ip_address((client.host if client else "").split("%")[0])
+    except ValueError:
+        return False
+    return (getattr(ip, "ipv4_mapped", None) or ip).is_loopback
+
+
+# ---- the stores ----------------------------------------------------------------------
+
+_OWNER: dict = {"fh": None}
+_OWNER_LOCK = threading.Lock()
+
+
+def root_dir() -> str:
+    return os.path.join(storage.base_home_dir(), "browser_chrome")
+
+
+def store_dir(profile_id: str) -> str:
+    if not profiles.valid_id(profile_id):
+        raise ValueError(f"not a profile id: {profile_id!r}")
+    return os.path.join(root_dir(), profile_id)
+
+
+def _owner() -> bool:
+    """Chrome takes a user-data-dir for itself, so one server at a time runs
+    the ones under this home: an flock, held until `HOST.stop_all`."""
+    with _OWNER_LOCK:
+        if _OWNER["fh"] is not None:
+            return True
+        try:
+            os.makedirs(root_dir(), mode=0o700, exist_ok=True)
+            fh = open(os.path.join(root_dir(), ".lock"), "a+", encoding="utf-8")
+        except OSError:
+            return False
+        if not _platform.flock(fh, blocking=False):
+            fh.close()
+            return False
+        _OWNER["fh"] = fh
+        return True
+
+
+def _disown() -> None:
+    with _OWNER_LOCK:
+        fh, _OWNER["fh"] = _OWNER["fh"], None
+        if fh is not None:
+            fh.close()
+
+
+def user_agent(chrome: str) -> str:
+    """A plain Chrome's user-agent for this OS: headless Chrome names itself
+    otherwise, and sites turn it away."""
+    major = 0
+    try:
+        if sys.platform == "win32":
+            # `chrome.exe --version` opens a window there: the version is the folder beside it.
+            names = [n for n in os.listdir(os.path.dirname(chrome)) if re.fullmatch(r"\d+(\.\d+){3}", n)]
+            major = max((int(n.split(".")[0]) for n in names), default=0)
+        else:
+            out = subprocess.run([chrome, "--version"], capture_output=True, text=True, encoding="utf-8",
+                                 errors="replace", timeout=5, close_fds=False).stdout
+            m = re.search(r"(\d+)\.\d+\.\d+\.\d+", out)
+            major = int(m.group(1)) if m else 0
+    except Exception:  # noqa: BLE001 — a version nobody could read: the train's count
+        pass
+    system = {"darwin": "Macintosh; Intel Mac OS X 10_15_7", "win32": "Windows NT 10.0; Win64; x64"}.get(
+        sys.platform, "X11; Linux x86_64")
+    return (f"Mozilla/5.0 ({system}) AppleWebKit/537.36 (KHTML, like Gecko) "
+            f"Chrome/{major or bp.user_agent_chrome_major(0)}.0.0.0 Safari/537.36")
+
+
+class TabsProcess(bots_browser.BrowserProcess):
+    """The bots' Chrome process with a browser tab's command line: always
+    headless, always muted, nothing granted, DevTools refused to web pages."""
+
+    GRANTS = ()
+
+    def __init__(self, data_dir: str) -> None:
+        super().__init__(data_dir, os.path.join(data_dir, "run"))
+        self.scale = 1.0
+
+    def launch_args(self, chrome, origin, headed):
+        return [
+            chrome, "--headless=new", "--mute-audio", f"--user-agent={user_agent(chrome)}",
+            f"--force-device-scale-factor={self.scale:g}",  # what a frame's pixels are counted in
+            "--remote-debugging-port=0", "--disable-blink-features=AutomationControlled",
+            f"--user-data-dir={self.profile}", "--no-first-run", "--no-default-browser-check",
+            "--disable-background-networking", "--disable-sync", "--hide-crash-restore-bubble",
+            f"--window-size={self.viewport[0]},{self.viewport[1]}", "about:blank",
+        ]
+
+
+# ---- the one thread ------------------------------------------------------------------
+
+class Loop:
+    """The thread the controller, the pages and every DevTools event but a
+    frame run on."""
+
+    def __init__(self) -> None:
+        self._q: queue.SimpleQueue = queue.SimpleQueue()
+        self._timers: list = []
+        self._seq = itertools.count()
+        self._thread: threading.Thread | None = None
+        self._lock = threading.Lock()
+
+    def post(self, fn) -> None:
+        with self._lock:
+            if self._thread is None:
+                self._thread = threading.Thread(target=self._run, name="chrome-tabs", daemon=True)
+                self._thread.start()
+        self._q.put((0.0, fn))
+
+    def after(self, delay_s: float, fn) -> None:
+        """``fn`` later (0: after what is queued now). From any thread."""
+        self._q.put((time.monotonic() + delay_s if delay_s > 0 else 0.0, fn))
+
+    def on_loop(self) -> bool:
+        return threading.current_thread() is self._thread
+
+    def _run(self) -> None:
+        while True:
+            wait = None
+            if self._timers:
+                wait = max(0.0, self._timers[0][0] - time.monotonic())
+            try:
+                due, fn = self._q.get(timeout=wait) if wait is not None else self._q.get()
+                if due:
+                    heapq.heappush(self._timers, (due, next(self._seq), fn))
+                    fn = None
+            except queue.Empty:
+                fn = heapq.heappop(self._timers)[2]
+            if fn is not None:
+                try:
+                    fn()
+                except Exception:  # noqa: BLE001 — one page's trouble never stops the others
+                    logger.exception("browser tabs: a step failed")
+
+
+class Cdp:
+    """One Chrome's browser-level DevTools socket, every page on it as a flat
+    session. Commands never wait: an answer comes back on the loop."""
+
+    def __init__(self, url: str, loop: Loop, on_event, on_frame, on_closed) -> None:
+        self._ws = bots_browser.WS(url, timeout=10)
+        self._ws.sock.settimeout(None)
+        self._ws.sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        self._loop, self._on_event, self._on_frame, self._on_closed = loop, on_event, on_frame, on_closed
+        self._lock = threading.Lock()
+        self._ids = itertools.count(1)
+        self._waiting: dict[int, object] = {}
+        self.closed = False
+        threading.Thread(target=self._read, name="chrome-tabs-read", daemon=True).start()
+
+    def call(self, method: str, params: dict | None = None, session: str | None = None, done=None) -> None:
+        """``done(result, error)`` on the loop; ``result`` None with an error."""
+        msg = {"id": next(self._ids), "method": method, "params": params or {}}
+        if session:
+            msg["sessionId"] = session
+        try:
+            with self._lock:
+                if self.closed:
+                    raise OSError("closed")
+                if done is not None:
+                    self._waiting[msg["id"]] = done
+                self._ws.send(json.dumps(msg))
+        except OSError:
+            if done is not None:
+                self._waiting.pop(msg["id"], None)
+                self._loop.post(lambda: done(None, "closed"))
+
+    def _read(self) -> None:
+        try:
+            while True:
+                msg = json.loads(self._ws.recv())
+                if "id" in msg:
+                    done = self._waiting.pop(msg["id"], None)
+                    if done is not None:
+                        err = msg.get("error")
+                        text = str(err.get("message") or "error") if isinstance(err, dict) else None
+                        self._loop.post(lambda d=done, r=msg.get("result"), e=text: d(None if e else (r or {}), e))
+                elif msg.get("method") == "Page.screencastFrame":
+                    self._on_frame(msg.get("sessionId"), msg.get("params") or {})
+                elif msg.get("method"):
+                    self._loop.post(lambda m=msg: self._on_event(m["method"], m.get("params") or {}, m.get("sessionId")))
+        except Exception:  # noqa: BLE001 — closed, by us or by Chrome going away
+            pass
+        self.close()
+        for done in list(self._waiting.values()):
+            self._loop.post(lambda d=done: d(None, "closed"))
+        self._waiting.clear()
+        self._loop.post(self._on_closed)
+
+    def close(self) -> None:
+        self.closed = True
+        try:
+            self._ws.sock.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
+        self._ws.close()
+
+
+# ---- what runs in every page before its own scripts ------------------------------------
+
+# COPY: headless Chrome's clipboard is private to it, so what a page copied is
+# remembered for the viewer to read after the person's own press
+# (`window[Symbol.for("fused.copy")]()`), and written to the real clipboard there.
+# PASSKEYS: headless Chrome has nowhere to draw its sheet and the call would
+# never settle: it is refused, so the page offers another way.
+PAGE_SCRIPT = r"""(() => {
+  const K = Symbol.for("fused.copy");
+  if (window[K]) return;
+  let n = 0, text = "";
+  const note = (t) => { if (typeof t === "string" && t) { text = t.slice(0, 1000000); n++; } };
+  Object.defineProperty(window, K, { value: () => ({ n, text }) });
+  const C = window.Clipboard && Clipboard.prototype;
+  if (C && C.writeText) {
+    const w = C.writeText;
+    C.writeText = { writeText(t) { return w.call(this, t).then((r) => { note(String(t)); return r; }); } }.writeText;
+  }
+  if (C && C.write) {
+    const w = C.write;
+    C.write = { write(items) { return w.call(this, items).then((r) => {
+      for (const i of items || []) if (i.types.includes("text/plain")) i.getType("text/plain").then((b) => b.text()).then(note, () => {});
+      return r; }); } }.write;
+  }
+  const picked = () => { const a = document.activeElement;
+    if (a && /^(INPUT|TEXTAREA)$/.test(a.tagName) && a.selectionEnd > a.selectionStart) return a.type === "password" ? "" : a.value.slice(a.selectionStart, a.selectionEnd);
+    return String(getSelection() || ""); };
+  for (const type of ["copy", "cut"]) window.addEventListener(type, (e) => {
+    if (e.isTrusted) note((e.defaultPrevented && e.clipboardData && e.clipboardData.getData("text/plain")) || picked()); });
+  const P = window.CredentialsContainer && CredentialsContainer.prototype;
+  if (P) for (const kind of ["get", "create"]) {
+    const real = P[kind];
+    if (typeof real !== "function") continue;
+    P[kind] = { [kind](o) {
+      return o && o.publicKey && o.mediation !== "conditional"
+        ? Promise.reject(new DOMException("The operation either timed out or was not allowed.", "NotAllowedError"))
+        : real.call(this, o); } }[kind];
+  }
+})()"""
+
+
+# ---- one tab ---------------------------------------------------------------------------
+
+class Page:
+    """One browser tab's page: a DevTools target of its profile's Chrome.
+    Everything here runs on the loop unless it says otherwise."""
+
+    def __init__(self, host: "Host", tabs: "ChromeTabs", vid: str, chrome: "ProfileChrome") -> None:
+        self.host, self.tabs, self.vid, self.chrome = host, tabs, vid, chrome
+        self.target: str | None = None
+        self.session: str | None = None
+        self.creating: str | None = None    # the address its target is being made on
+        self.children: set[str] = set()     # sessions of its other-site frames
+        self.url = ""
+        self.title = ""
+        self.loading = False
+        self.back = self.forward = False
+        self.want: str | None = None        # the address to be on once the target exists
+        self.failed: str | None = None      # the address whose load just failed
+        self.error = ""
+        self.crashed = False
+        self.gone = False
+        self.shown = False
+        self.casting = False
+        self.size: tuple[int, int] | None = None
+        self.applied: tuple | None = None
+        self.resizing = False
+        self.zoom = 1.0
+        self.opening: str | None = None     # the address of the window.open under way
+        self.asks: dict[str, dict] = {}     # what the page waits for an answer to
+        self.uploads: list[str] = []
+        self.auth_tried: set[str] = set()
+
+    # -- commands
+
+    def call(self, method: str, params: dict | None = None, done=None, session: str | None = None) -> None:
+        """One DevTools command on this page's session. Any thread;
+        ``done(result, error)`` comes on the loop."""
+        cdp, sid = self.chrome.cdp, session or self.session
+        if cdp is None or sid is None:
+            if done is not None:
+                self.host.loop.post(lambda: done(None, "no page"))
+            return
+        cdp.call(method, params, sid, done)
+
+    def call_sync(self, method: str, params: dict | None = None, timeout: float = 10.0):
+        """`call`, waited for: ``(result, error)``. Never on the loop."""
+        if self.host.loop.on_loop():
+            raise RuntimeError("call_sync on the browser tabs' own thread")
+        box: queue.SimpleQueue = queue.SimpleQueue()
+        self.call(method, params, lambda r, e: box.put((r, e)))
+        try:
+            return box.get(timeout=timeout)
+        except queue.Empty:
+            return None, "timeout"
+
+    # -- the target
+
+    def open(self, url: str | None) -> None:
+        self.want = url or self.want
+        if self.want:
+            self.url, self.loading = self.want, True
+        if self.session is not None:
+            if self.want:
+                self._navigate(self.want)
+            return
+        self.chrome.run(self._create)
+
+    def _create(self) -> None:
+        if self.gone or self.session is not None or self.creating is not None:
+            return
+        self.crashed = False
+        self.creating = self.want or "about:blank"
+        self.chrome.create(self, self.creating)
+
+    def adopt(self, target: str, session: str) -> None:
+        """This page's target is attached, paused before its first request:
+        everything it must stand under is set, then it runs."""
+        self.target, self.session = target, session
+        self.chrome.sessions[session] = self
+        made, self.creating = self.creating, None
+        self.applied = None
+        self.call("Page.enable")
+        self.call("Inspector.enable")
+        self.call("Page.addScriptToEvaluateOnNewDocument", {"source": PAGE_SCRIPT, "runImmediately": True})
+        self.call("Input.setInterceptDrags", {"enabled": True})
+        self._guard(session)
+        self._fit()
+        self.call("Emulation.setFocusEmulationEnabled", {"enabled": True})
+        self.call("Runtime.runIfWaitingForDebugger")
+        want, self.want = self.want, None
+        if want and want != made:  # another address was asked for meanwhile
+            self._navigate(want)
+        if self.shown:
+            self._cast()
+
+    def _guard(self, session: str) -> None:
+        """What every session of the tab, its other-site frames' too, stands
+        under: the app's own port refused, documents seen (sign-in prompts),
+        the file chooser ours."""
+        self.call("Target.setAutoAttach", {"autoAttach": True, "waitForDebuggerOnStart": True, "flatten": True,
+                                           "filter": [{"type": "iframe"}]}, session=session)
+        self.call("Fetch.enable", {"handleAuthRequests": True, "patterns": [
+            {"urlPattern": f"*://*:{self.host.port}/*"}, {"urlPattern": "*", "resourceType": "Document"}]},
+            session=session)
+        self.call("Page.setInterceptFileChooserDialog", {"enabled": True}, session=session)
+
+    def _navigate(self, url: str) -> None:
+        self.want = None
+        self.crashed = False
+        self.call("Page.navigate", {"url": url})
+
+    def nav(self, do: str) -> None:
+        if self.crashed and do == "reload":
+            self.open(self.url if bp.is_web_url(self.url) else None)
+        elif do == "reload":
+            self.call("Page.reload")
+        elif do == "stop":
+            self.call("Page.stopLoading")
+        else:
+            step = -1 if do == "back" else 1
+
+            def go(result, _error) -> None:
+                entries = (result or {}).get("entries") or []
+                at = (result or {}).get("currentIndex", 0) + step
+                if 0 <= at < len(entries):
+                    self.call("Page.navigateToHistoryEntry", {"entryId": entries[at]["id"]})
+
+            self.call("Page.getNavigationHistory", None, go)
+
+    def close(self) -> None:
+        self.gone = True
+        self.shown = False
+        if self.target is not None and self.chrome.cdp is not None:
+            self.chrome.cdp.call("Target.closeTarget", {"targetId": self.target})
+        self.chrome.forget(self)
+        self.drop_uploads()
+
+    def drop_uploads(self) -> None:
+        files, self.uploads = self.uploads, []
+        for folder in files:
+            shutil.rmtree(folder, ignore_errors=True)
+
+    # -- size, zoom, frames
+
+    def place(self, width: float, height: float) -> None:
+        self.size = (max(1, min(MAX_SLOT, round(width))), max(1, min(MAX_SLOT, round(height))))
+        if not self.resizing:
+            self._fit()
+            self.resizing = True
+            self.host.loop.after(RESIZE_S, self._refit)
+        if not self.shown:
+            self.shown = True
+            self._cast()
+
+    def _refit(self) -> None:
+        self.resizing = False
+        if not self.gone:
+            self._fit()
+
+    def _fit(self) -> None:
+        """The page's viewport is the slot, a zoomed page's smaller by the
+        zoom (that is what page zoom is)."""
+        if self.session is None or self.size is None:
+            return
+        want = (self.size, self.zoom, self.tabs.dpr)
+        if want == self.applied:
+            return
+        self.applied = want
+        self.call("Emulation.setDeviceMetricsOverride", {
+            "width": max(1, round(self.size[0] / self.zoom)), "height": max(1, round(self.size[1] / self.zoom)),
+            "deviceScaleFactor": self.tabs.dpr * self.zoom, "mobile": False})
+
+    def set_zoom(self, step: int) -> bool:
+        at = min(range(len(ZOOMS)), key=lambda i: abs(ZOOMS[i] - self.zoom)) + step
+        if not 0 <= at < len(ZOOMS):
+            return False
+        self.zoom = ZOOMS[at]
+        self._fit()
+        return True
+
+    def hide(self) -> None:
+        self.shown = False
+        if self.casting:
+            self.casting = False
+            self.call("Page.stopScreencast")
+
+    def _cast(self) -> None:
+        if self.session is None or not self.shown or not self.host.viewers.get(self.key):
+            return
+        if self.casting:
+            self.call("Page.stopScreencast")
+        self.casting = True
+        self.call("Page.bringToFront")
+        self.call("Emulation.setFocusEmulationEnabled", {"enabled": True})
+        self.call("Page.startScreencast", {"format": "jpeg", "quality": JPEG_QUALITY, "maxWidth": 2 * MAX_SLOT,
+                                           "maxHeight": 2 * MAX_SLOT, "everyNthFrame": 1})
+
+    @property
+    def key(self) -> tuple[str, str]:
+        return (self.tabs.token, self.vid)
+
+    def frame(self, params: dict) -> None:
+        """A screencast frame, on Chrome's reader thread: to the viewers,
+        whose answer (`ack`) lets Chrome send the next."""
+        viewers = self.host.viewers.get(self.key)
+        ack = params.get("sessionId")
+        if not viewers or not self.shown:
+            self.call("Page.screencastFrameAck", {"sessionId": ack})
+            return
+        meta = params.get("metadata") or {}
+        head = json.dumps({"w": meta.get("deviceWidth"), "h": meta.get("deviceHeight"), "z": self.zoom, "s": ack}).encode()
+        body = len(head).to_bytes(2, "big") + head + base64.b64decode(params.get("data") or "")
+        for v in tuple(viewers):
+            v.send(body)
+
+    # -- the viewer
+
+    def tell(self, msg: dict) -> None:
+        for v in tuple(self.host.viewers.get(self.key) or ()):
+            v.send(msg)
+
+    def viewer_came(self, viewer: "Viewer") -> None:
+        for ask in self.asks.values():
+            viewer.send({"t": "ask", **ask})
+        if self.shown:
+            self._cast()
+
+    def viewer_message(self, viewer: "Viewer", msg: dict) -> None:
+        kind = msg.get("t")
+        if kind == "cdp":
+            method, params = msg.get("m"), msg.get("p")
+            if method not in VIEWER_METHODS or not isinstance(params, dict):
+                return
+            self._note_press(method, params)
+            n = msg.get("n")
+            done = (lambda r, e: viewer.send({"t": "reply", "n": n, "r": r})) if isinstance(n, int) else None
+            self.call(method, params, done)
+        elif kind == "ack":
+            self.call("Page.screencastFrameAck", {"sessionId": msg.get("s")})
+        elif kind == "answer":
+            self._answer(msg)
+        elif kind == "open":
+            # "Open link in new tab" of the viewer's own right-click menu.
+            self.tabs.open_tab(msg.get("url"), self.vid)
+
+    def _note_press(self, method: str, params: dict) -> None:
+        if method == "Input.dispatchMouseEvent" and params.get("type") == "mousePressed":
+            self.tabs.note_input(self.vid, "menu" if params.get("button") == "right" else "button")
+        elif method == "Input.dispatchKeyEvent" and params.get("type") in ("keyDown", "rawKeyDown") \
+                and params.get("key") not in ("Shift", "Control", "Alt", "Meta", "CapsLock"):
+            self.tabs.note_input(self.vid, "key")
+
+    # -- what the page asks the person
+
+    def ask(self, key: str, **what) -> None:
+        self.asks[key] = {"key": key, **what}
+        self.tell({"t": "ask", **self.asks[key]})
+
+    def unask(self, key: str) -> None:
+        if self.asks.pop(key, None) is not None:
+            self.tell({"t": "unask", "key": key})
+
+    def _answer(self, msg: dict) -> None:
+        ask = self.asks.pop(str(msg.get("key")), None)
+        if ask is None:
+            return
+        ok, kind = msg.get("ok") is True, ask["kind"]
+        self.tell({"t": "unask", "key": ask["key"]})
+        if msg.get("mute") is True:
+            self.tabs.mute_dialogs(self.vid)
+        if kind == "auth":
+            user, password = msg.get("user"), msg.get("password")
+            creds = ok and isinstance(user, str) and isinstance(password, str)
+            answer = {"response": "ProvideCredentials", "username": user, "password": password} if creds \
+                else {"response": "CancelAuth"}
+            if creds:
+                self.auth_tried.add(ask["realm"])
+            self.call("Fetch.continueWithAuth", {"requestId": ask["request"], "authChallengeResponse": answer},
+                      session=ask["session"])
+        elif kind == "files":
+            self._give_files(ask, [])
+        elif kind == "permission":
+            ask["done"](ok)
+        elif kind != "external":  # alert, confirm, prompt, beforeunload (an external link opens in the viewer)
+            text = msg.get("text")
+            params = {"accept": ok or kind == "alert"}
+            if kind == "prompt" and isinstance(text, str):
+                params["promptText"] = text[:10000]
+            self.call("Page.handleJavaScriptDialog", params)
+
+    def _give_files(self, ask: dict, paths: list[str]) -> None:
+        self.call("DOM.setFileInputFiles", {"files": paths, "backendNodeId": ask["node"]}, session=ask["session"])
+
+    def files_chosen(self, key: str, folder: str, paths: list[str]) -> bool:
+        """The person's files, uploaded into ``folder``, for the page's file
+        field that asked (`ask` ``key``). Kept until the tab closes."""
+        ask = self.asks.get(key)
+        if ask is None or ask["kind"] != "files":
+            return False
+        self.asks.pop(key)
+        self.uploads.append(folder)
+        self._give_files(ask, paths if ask["multiple"] else paths[:1])
+        return True
+
+    # -- what Chrome says about it
+
+    def event(self, method: str, p: dict, session: str) -> None:
+        fn = _EVENTS.get(method)
+        if method in VIEWER_EVENTS:
+            self.tell({"t": "event", "m": method, "p": p})
+        if fn is not None:
+            fn(self, p, session)
+
+    def _main(self, p: dict, session: str) -> bool:
+        return session == self.session and p.get("frameId") == self.target
+
+    def _attached(self, p: dict, session: str) -> None:
+        child = p.get("sessionId")
+        self.children.add(child)
+        self.chrome.sessions[child] = self
+        self.call("Page.enable", session=child)
+        self.call("Page.addScriptToEvaluateOnNewDocument", {"source": PAGE_SCRIPT, "runImmediately": True}, session=child)
+        self._guard(child)
+        self.call("Runtime.runIfWaitingForDebugger", session=child)
+
+    def _detached(self, p: dict, session: str) -> None:
+        child = p.get("sessionId")
+        self.children.discard(child)
+        self.chrome.sessions.pop(child, None)
+
+    def _paused(self, p: dict, session: str) -> None:
+        url = (p.get("request") or {}).get("url")
+        if window_policy.classify(url, self.host.port) == "app" or _other_local_name(url, self.host.port):
+            if p.get("resourceType") == "Document" and p.get("frameId") == self.target:
+                self.error = OWN_PAGE
+            self.call("Fetch.failRequest", {"requestId": p["requestId"], "errorReason": "BlockedByClient"}, session=session)
+            return
+        self.call("Fetch.continueRequest", {"requestId": p["requestId"]}, session=session)
+
+    def _auth(self, p: dict, session: str) -> None:
+        ch = p.get("authChallenge") or {}
+        realm = f"{ch.get('source')}|{ch.get('origin')}|{ch.get('realm')}"
+        self.auth_tried.discard(realm)  # asked again: the last answer was wrong
+        self.ask("auth:" + str(p.get("requestId")), kind="auth", host=bp.host_of(ch.get("origin")) or "The site",
+                 realm=realm, request=p.get("requestId"), session=session)
+
+    def _asked_nav(self, p: dict, session: str) -> None:
+        """A page moving itself to another app's link (`mailto:`): Chrome
+        does nothing with it, the person is asked."""
+        if not self._main(p, session):
+            return
+        entry = self.tabs._views.get(self.vid)
+        now = self.tabs._now()
+        action = bp.nav_action(p.get("url"), is_main_frame=True, has_target_frame=True, wants_download=False,
+                               new_tab_modifier=False,
+                               user_gesture=entry is not None and bp.activated(now, entry.touched, 0.0))
+        if action == "ask_external":
+            entry.touched = 0.0
+            self.ask("external", kind="external", url=str(p.get("url"))[:bp.MAX_URL], scheme=bp.scheme_of(p.get("url")))
+
+    def _nav_start(self, p: dict, session: str) -> None:
+        if self._main(p, session) and not str(p.get("navigationType") or "").lower().endswith("samedocument"):
+            self.loading = True
+            self.tabs.view_changed(self.vid)
+
+    def _navigated(self, p: dict, session: str) -> None:
+        frame = p.get("frame") or {}
+        if session != self.session or frame.get("parentId"):
+            return
+        dead = frame.get("unreachableUrl")
+        self.failed = dead or None
+        self.url = dead or str(frame.get("url") or "") + str(frame.get("urlFragment") or "")
+        self.title = ""
+        for key, ask in list(self.asks.items()):
+            if ask["kind"] not in ("permission",):
+                self.unask(key)
+        # A hop to another site is another renderer: what is told once per
+        # renderer is told again.
+        if self.shown:
+            self.call("Page.bringToFront")
+        self.call("Emulation.setFocusEmulationEnabled", {"enabled": True})
+        self._moved()
+
+    def _within(self, p: dict, session: str) -> None:
+        if self._main(p, session):
+            self.url = str(p.get("url") or self.url)
+            self._moved()
+
+    def _ready(self, _p: dict, session: str) -> None:
+        if session == self.session and not self.failed:
+            self.tabs.backend.run_script(self, bp.FAVICON_SCRIPT)
+
+    def _stopped(self, p: dict, session: str) -> None:
+        if not self._main(p, session):
+            return
+        self.loading = False
+        self._moved()
+        failed, self.failed = self.failed, None
+        if failed is None:
+            self.error = ""
+            return
+        if self.error:
+            text, self.error = self.error, ""
+            self.tabs.view_failed(self.vid, -2, failed, text)
+            return
+
+        def why(result, _error) -> None:
+            name = bp.devtools_value(json.dumps(result)) if result else None
+            self.tabs.view_failed(self.vid, _ERRORS.get(name or "", -2), failed, name or "")
+
+        self.call("Runtime.evaluate", {"returnByValue": True, "expression":
+                                       "((document.body||{}).innerText||'').match(/\\bERR_[A-Z_]+/)?.[0]||''"}, why)
+
+    def _moved(self) -> None:
+        def got(result, _error) -> None:
+            entries = (result or {}).get("entries") or []
+            at = (result or {}).get("currentIndex", 0)
+            # The blank page a tab may start on is no page to go back to.
+            first = 1 if entries and entries[0].get("url") in ("", "about:blank") else 0
+            self.back, self.forward = at > first, at + 1 < len(entries)
+            self.tabs.view_changed(self.vid)
+
+        self.tabs.view_changed(self.vid)
+        self.call("Page.getNavigationHistory", None, got)
+
+    def _dialog(self, p: dict, _session: str) -> None:
+        kind = p.get("type")
+        if not self.tabs.dialog_allowed(self.vid):
+            self.call("Page.handleJavaScriptDialog", {"accept": kind == "beforeunload"})
+            return
+        again = self.tabs.dialog_shown(self.vid)
+        self.ask("dialog", kind=kind if kind in ("alert", "confirm", "prompt", "beforeunload") else "alert",
+                 host=bp.host_of(p.get("url")), text=str(p.get("message") or "")[:4000],
+                 value=str(p.get("defaultPrompt") or "")[:4000], again=again)
+
+    def _dialog_closed(self, _p: dict, _session: str) -> None:
+        self.unask("dialog")
+
+    def _chooser(self, p: dict, session: str) -> None:
+        if p.get("backendNodeId"):
+            self.unask("files")
+            self.ask("files", kind="files", multiple=p.get("mode") == "selectMultiple", node=p["backendNodeId"],
+                     session=session)
+
+    def _window_open(self, p: dict, _session: str) -> None:
+        self.opening = p.get("url")
+
+    def _crash(self, _p: dict, session: str) -> None:
+        if session == self.session:
+            self.crashed, self.loading, self.casting = True, False, False
+            self.asks.clear()
+            self.tabs.view_crashed(self.vid)
+
+    def _download(self, p: dict, _session: str) -> None:
+        guid = str(p.get("guid") or "")
+        if self.tabs.download_allowed(self.vid):
+            self.chrome.downloads[guid] = (self, str(p.get("suggestedFilename") or ""))
+        else:
+            self.chrome.cdp.call("Browser.cancelDownload", {"guid": guid})
+
+
+_EVENTS = {
+    "Target.attachedToTarget": Page._attached, "Target.detachedFromTarget": Page._detached,
+    "Fetch.requestPaused": Page._paused, "Fetch.authRequired": Page._auth,
+    "Page.frameRequestedNavigation": Page._asked_nav, "Page.frameStartedNavigating": Page._nav_start,
+    "Page.frameNavigated": Page._navigated, "Page.navigatedWithinDocument": Page._within,
+    "Page.domContentEventFired": Page._ready, "Page.frameStoppedLoading": Page._stopped,
+    "Page.javascriptDialogOpening": Page._dialog, "Page.javascriptDialogClosed": Page._dialog_closed,
+    "Page.fileChooserOpened": Page._chooser, "Page.windowOpen": Page._window_open,
+    "Inspector.targetCrashed": Page._crash, "Page.downloadWillBegin": Page._download,
+}
+
+
+def _other_local_name(url, port: int) -> bool:
+    """The app under a name `window_policy.classify` does not list: any
+    `*.localhost`, or a loopback address written another way, on its port."""
+    try:
+        parts = urlsplit(url or "")
+        if (parts.port or (443 if parts.scheme == "https" else 80)) != port:
+            return False
+        host = (parts.hostname or "").rstrip(".")
+        if host.endswith("localhost"):
+            return True
+        ip = ipaddress.ip_address(host)
+        return (getattr(ip, "ipv4_mapped", None) or ip).is_loopback or ip.is_unspecified
+    except ValueError:
+        return False
+
+
+# ---- one profile's Chrome -----------------------------------------------------------------
+
+class ProfileChrome:
+    """The Chrome of one browser profile, for every window's tabs in it."""
+
+    def __init__(self, host: "Host", profile_id: str, proc: TabsProcess) -> None:
+        self.host, self.profile_id, self.proc = host, profile_id, proc
+        self.cdp: Cdp | None = None
+        self.stopped = False
+        self.pages: set[Page] = set()
+        self.sessions: dict[str, Page] = {}
+        self.downloads: dict[str, tuple[Page, str]] = {}
+        self._queue: list = []
+        self._starting = False
+        self._creating: dict[str, Page] = {}
+        self._unclaimed: dict[str, str] = {}
+        self._blank: str | None = None
+
+    def run(self, fn) -> None:
+        """``fn`` once Chrome is up (now, if it is)."""
+        if self.cdp is not None:
+            fn()
+            return
+        self._queue.append(fn)
+        if not self._starting:
+            self._starting = True
+            self.proc.scale = min(MAX_SCALE, max(1.0, self.host.scale))
+            threading.Thread(target=self._boot, name="chrome-tabs-start", daemon=True).start()
+
+    def _boot(self) -> None:
+        try:
+            if self.proc.session():
+                self.proc.stop(seal=False)  # left by a server that was killed
+            sess = self.proc.start()
+            url = bots_browser._http(sess["port"], "/json/version")["webSocketDebuggerUrl"]
+            cdp = Cdp(url, self.host.loop, self._event, self._frame, self._lost)
+        except Exception as e:  # noqa: BLE001
+            logger.warning("browser tabs: Chrome did not start: %s", e)
+            self.host.loop.post(self._failed)
+            return
+        self.host.loop.post(lambda: self._up(cdp))
+
+    def _up(self, cdp: Cdp) -> None:
+        self._starting = False
+        if self.stopped:
+            cdp.close()
+            return
+        self.cdp = cdp
+        logger.info("browser tabs: Chrome is up for %s", self.profile_id)
+        folder = os.path.join(self.proc.cache_dir, "downloads")
+        shutil.rmtree(folder, ignore_errors=True)
+        cdp.call("Target.setDiscoverTargets", {"discover": True, "filter": [{"type": "page"}]})
+        cdp.call("Target.setAutoAttach", {"autoAttach": True, "waitForDebuggerOnStart": True, "flatten": True,
+                                          "filter": [{"type": "page"}]})
+        cdp.call("Browser.setDownloadBehavior", {"behavior": "allowAndName", "downloadPath": folder, "eventsEnabled": True})
+        todo, self._queue = self._queue, []
+        for fn in todo:
+            fn()
+
+    def _failed(self) -> None:
+        self._starting = False
+        self._queue = []
+        for page in list(self.pages):
+            page.loading, page.creating = False, None
+            page.crashed = True
+            page.tabs.view_crashed(page.vid)
+
+    def _lost(self) -> None:
+        """Chrome went away under its tabs (or we stopped it)."""
+        self.cdp = None
+        self.sessions.clear()
+        self._creating.clear()
+        self._unclaimed.clear()
+        self.downloads.clear()
+        if self.stopped:
+            return
+        for page in list(self.pages):
+            page.target = page.session = page.creating = None
+            page.loading = page.casting = False
+            page.crashed = True
+            page.tabs.view_crashed(page.vid)
+
+    def create(self, page: Page, url: str) -> None:
+        def made(result, error) -> None:
+            tid = (result or {}).get("targetId")
+            if error or not tid:
+                page.creating = None
+                page.crashed = True
+                page.tabs.view_crashed(page.vid)
+                return
+            if page.gone:
+                self.cdp.call("Target.closeTarget", {"targetId": tid})
+                return
+            page.target = tid
+            sid = self._unclaimed.pop(tid, None)
+            if sid is not None:
+                self._settle(page, tid, sid)
+            else:
+                self._creating[tid] = page
+
+        self.cdp.call("Target.createTarget", {"url": url, "newWindow": True}, None, made)
+
+    def _settle(self, page: Page, tid: str, sid: str) -> None:
+        page.adopt(tid, sid)
+        if self._blank:  # the page Chrome came up on is nobody's
+            self.cdp.call("Target.closeTarget", {"targetId": self._blank})
+            self._blank = None
+
+    def forget(self, page: Page) -> None:
+        self.pages.discard(page)
+        for sid in [s for s, p in self.sessions.items() if p is page]:
+            self.sessions.pop(sid)
+        if not self.pages:
+            self.host.loop.after(IDLE_STOP_S, self._idle)
+
+    def _idle(self) -> None:
+        if not self.pages and not self.stopped:
+            logger.info("browser tabs: no tab left in %s, Chrome stops", self.profile_id)
+            self.host.stop_chrome(self.profile_id)
+
+    def _frame(self, session, params) -> None:
+        page = self.sessions.get(session)
+        if page is not None:
+            page.frame(params)
+
+    def _event(self, method: str, p: dict, session: str | None) -> None:
+        if self.cdp is None:
+            return
+        if session is not None:
+            page = self.sessions.get(session)
+            if page is not None:
+                page.event(method, p, session)
+                self.host.heard(page, method, p)
+            return
+        if method == "Target.attachedToTarget":
+            self._came(p)
+        elif method == "Target.targetInfoChanged":
+            info = p.get("targetInfo") or {}
+            page = next((x for x in self.pages if x.target == info.get("targetId")), None)
+            if page is not None and info.get("title") != page.title and not page.failed:
+                page.title = str(info.get("title") or "")
+                page.tabs.view_changed(page.vid)
+        elif method == "Target.targetDestroyed":
+            page = next((x for x in self.pages if x.target == p.get("targetId")), None)
+            if page is not None and not page.gone:
+                page.target = page.session = None
+                page.tabs.view_wants_close(page.vid)
+        elif method == "Browser.downloadProgress":
+            self._progress(p)
+
+    def _came(self, p: dict) -> None:
+        info, sid = p.get("targetInfo") or {}, p.get("sessionId")
+        tid = info.get("targetId")
+        page = self._creating.pop(tid, None)
+        if page is not None:
+            self._settle(page, tid, sid)
+            return
+        if not p.get("waitingForDebugger"):
+            self._blank = tid
+            return
+        opener = next((x for x in self.pages if x.target and x.target == info.get("openerId")), None)
+        if opener is None:
+            self._unclaimed[tid] = sid  # ours, its `createTarget` not answered yet
+            return
+        # A popup: Chrome made it, the controller says whether it may be.
+        url, opener.opening = opener.opening, None
+        if opener.tabs.backend.adopt_popup(opener, url, tid, sid) is None:
+            self.cdp.call("Target.closeTarget", {"targetId": tid})
+
+    def _progress(self, p: dict) -> None:
+        state = p.get("state")
+        entry = self.downloads.get(str(p.get("guid"))) if state in ("completed", "canceled") else None
+        if entry is None:
+            return
+        self.downloads.pop(str(p["guid"]), None)
+        page, name = entry
+        got = p.get("filePath") or os.path.join(self.proc.cache_dir, "downloads", str(p["guid"]))
+        if state == "canceled":
+            page.tell({"t": "download", "name": name, "ok": False})
+            return
+        threading.Thread(target=_save, args=(page, got, name), name="chrome-tabs-save", daemon=True).start()
+
+
+def _save(page: Page, got: str, name: str) -> None:
+    dest = None
+    try:
+        folder = downloads_dir()
+        os.makedirs(folder, exist_ok=True)
+        dest = window_policy.download_destination(folder, name)
+        shutil.move(got, dest)
+        page.tell({"t": "download", "name": os.path.basename(dest), "ok": True})
+    except OSError:
+        logger.warning("browser tabs: a download could not be saved", exc_info=True)
+        page.tell({"t": "download", "name": name, "ok": False})
+    finally:
+        window_policy.release_download_destination(dest)
+
+
+def downloads_dir() -> str:
+    # The variable is for tests: a QA run must not write in the person's folder.
+    return os.environ.get("FUSED_RENDER_BROWSER_DOWNLOADS") or os.path.expanduser("~/Downloads")
+
+
+# ---- the controller over it ----------------------------------------------------------------
+
+class ChromeTabs(BrowserTabs):
+    """One window's tabs: the Linux host's controller, its events going to
+    the window's socket."""
+
+    def __init__(self, host: "Host", token: str, send) -> None:
+        super().__init__(ChromeBackend(host, self), port=host.port, allowed=available)
+        self.token, self.send, self.dpr = token, send, 1.0
+
+    def _emit(self, detail: dict) -> bool:
+        self.send(detail)
+        return True
+
+    def _sync(self, msg: dict) -> None:
+        self.dpr = min(5.0, max(0.5, msg["dpr"] or 1.0))
+        super()._sync(msg)
+
+
+class ChromeBackend:
+    """What `BrowserTabs` asks of a toolkit, asked of Chrome. A view's handle
+    is its `Page`."""
+
+    profiles = True
+    can_pick = True
+
+    def __init__(self, host: "Host", tabs: ChromeTabs) -> None:
+        self.host, self.tabs = host, tabs
+        self._adopting: tuple[str, str] | None = None
+
+    def metrics(self):
+        # The rect is the slot's own, whole: nothing is cut to a window here.
+        return (1e6, 1e6, self.tabs.dpr)
+
+    def after(self, delay_s: float, fn) -> None:
+        self.host.loop.after(delay_s, fn)
+
+    def make_view(self, vid: str, profile, related):
+        self.host.scale = max(self.host.scale, self.tabs.dpr)
+        chrome = related.chrome if related is not None else self.host.chrome_of(profile)
+        if chrome is None:
+            return None
+        page = Page(self.host, self.tabs, vid, chrome)
+        chrome.pages.add(page)
+        if self._adopting is not None:
+            (tid, sid), self._adopting = self._adopting, None
+            page.loading = True
+            page.adopt(tid, sid)
+        else:
+            # After the address `load` gives it in this same turn: a tab made on
+            # its page has no blank one behind it.
+            self.host.loop.after(0, lambda: page.gone or page.creating or page.session or page.open(None))
+        return page
+
+    def adopt_popup(self, opener: Page, url, tid: str, sid: str):
+        self._adopting = (tid, sid)
+        try:
+            return self.tabs.popup(opener.vid, url)
+        finally:
+            self._adopting = None
+
+    def destroy(self, page: Page) -> None:
+        page.close()
+
+    def load(self, page: Page, url: str) -> None:
+        page.open(url)
+
+    def nav(self, page: Page, do: str) -> None:
+        page.nav(do)
+
+    def zoom(self, page: Page, step: int) -> bool:
+        return page.set_zoom(step)
+
+    def url_of(self, page: Page):
+        return page.url
+
+    def state_of(self, page: Page) -> dict:
+        return {"url": page.url or "about:blank", "title": page.title, "loading": page.loading,
+                "back": page.back, "forward": page.forward}
+
+    def place(self, page: Page, frame, _holes, _block, _dim) -> None:
+        page.place(frame[2], frame[3])
+
+    def hide(self, page: Page) -> None:
+        page.hide()
+
+    # The keyboard is the shell's own document's: the tab's page forwards it.
+    def focus_view(self, _page) -> None: ...
+    def focus_shell(self) -> None: ...
+    def holds_keyboard(self, _page) -> bool:
+        return False
+
+    def default_key(self, _combo) -> None: ...
+    def open_external(self, _url) -> None: ...  # the shell opens it itself (browser-chrome.ts)
+    def inspector(self, _page) -> None: ...
+
+    def run_script(self, page: Page, source: str) -> None:
+        """A script written for the native hosts' page handler: what it posts
+        is this expression's value, read as they read it — as untrusted."""
+        expr = ("(()=>{let out=null;const window={webkit:{messageHandlers:{%s:{postMessage:(m)=>{out=m}}}}};%s;return out})()"
+                % (bp.HANDLER_NAME, source))
+
+        def done(result, _error) -> None:
+            href = bp.web_page_message(bp.devtools_value(json.dumps(result)) if result else None)
+            if href and not page.gone:
+                self.tabs.view_icon(page.vid, href)
+
+        page.call("Runtime.evaluate", {"expression": expr, "returnByValue": True}, done)
+
+    def evaluate(self, page: Page, source: str, done) -> None:
+        def in_world(result, error) -> None:
+            if error:
+                done(None)
+                return
+            page.call("Runtime.evaluate", {"expression": source, "returnByValue": True,
+                                           "contextId": result.get("executionContextId")},
+                      lambda r, _e: done(bp.devtools_value(json.dumps(r)) if r else None))
+
+        page.call("Page.createIsolatedWorld", {"frameId": page.target, "worldName": "fused"}, in_world)
+
+    def snapshot(self, page: Page, done) -> None:
+        page.call("Page.captureScreenshot", {"format": "png"},
+                  lambda r, _e: done(base64.b64decode(r["data"]) if r and r.get("data") else None))
+
+    def ask_permission(self, _question: str, done) -> None:
+        done(False)
+
+
+# ---- windows, viewers, the whole ---------------------------------------------------------------
+
+class Viewer:
+    """One tab page's socket, seen from here: ``send`` takes a dict or a
+    frame's bytes and may be called from any thread."""
+
+    def __init__(self, send) -> None:
+        self.send = send
+
+
+class Host:
+    """Every window, viewer and Chrome of this server."""
+
+    def __init__(self) -> None:
+        self.loop = Loop()
+        self.port = 0
+        self.scale = 1.0
+        self.windows: dict[str, ChromeTabs] = {}
+        self.closers: dict[str, object] = {}
+        self.viewers: dict[tuple[str, str], tuple[Viewer, ...]] = {}
+        self.chromes: dict[str, ProfileChrome] = {}
+        self._procs: dict[str, TabsProcess] = {}
+        self._listeners: list = []
+        self._watching = False
+        self._swept = False
+
+    # -- for part B
+
+    def page_of(self, vid: str, token: str | None = None) -> Page | None:
+        """The page of tab view ``vid``. Read it from any thread; change it
+        only through `Page.call`. (Ids are per window: ``token`` tells two
+        windows' popups `p1` apart.)"""
+        for tok, tabs in list(self.windows.items()):
+            entry = tabs._views.get(vid) if token in (None, tok) else None
+            if entry is not None:
+                return entry.handle
+        return None
+
+    def add_listener(self, fn) -> None:
+        """``fn(page, method, params)`` for every DevTools event of a page,
+        on the loop: it must return at once."""
+        self._listeners.append(fn)
+
+    def heard(self, page: Page, method: str, params: dict) -> None:
+        for fn in self._listeners:
+            fn(page, method, params)
+
+    # -- windows (their sockets call these from the server's thread)
+
+    def open_window(self, token: str, port: int, send, close) -> bool:
+        if token in self.windows:
+            return False
+        self.port = port
+        self.closers[token] = close
+        self.windows[token] = ChromeTabs(self, token, send)
+        self.loop.post(self._watch_on)
+        return True
+
+    def window_message(self, token: str, body: str) -> None:
+        tabs = self.windows.get(token)
+        if tabs is not None:
+            self.loop.post(lambda: tabs.message(body))
+
+    def close_window(self, token: str) -> None:
+        self.closers.pop(token, None)
+        tabs = self.windows.pop(token, None)
+        if tabs is not None:
+            self.loop.post(tabs.host_gone)
+
+    # -- viewers
+
+    def viewer_came(self, token: str, vid: str, viewer: Viewer) -> None:
+        def add() -> None:
+            key = (token, vid)
+            self.viewers[key] = (*self.viewers.get(key, ()), viewer)
+            page = self.page_of(vid, token)
+            if page is not None:
+                page.viewer_came(viewer)
+
+        self.loop.post(add)
+
+    def viewer_left(self, token: str, vid: str, viewer: Viewer) -> None:
+        def drop() -> None:
+            key = (token, vid)
+            left = tuple(v for v in self.viewers.get(key, ()) if v is not viewer)
+            if left:
+                self.viewers[key] = left
+            else:
+                self.viewers.pop(key, None)
+
+        self.loop.post(drop)
+
+    def viewer_message(self, token: str, vid: str, viewer: Viewer, msg: dict) -> None:
+        def run() -> None:
+            page = self.page_of(vid, token)
+            if page is not None:
+                page.viewer_message(viewer, msg)
+
+        self.loop.post(run)
+
+    def files_chosen(self, token: str, vid: str, key: str, folder: str, paths: list[str]) -> bool:
+        box: queue.SimpleQueue = queue.SimpleQueue()
+
+        def run() -> None:
+            page = self.page_of(vid, token)
+            box.put(page is not None and page.files_chosen(key, folder, paths))
+
+        self.loop.post(run)
+        try:
+            return box.get(timeout=5)
+        except queue.Empty:
+            return False
+
+    # -- the Chromes
+
+    def chrome_of(self, profile) -> ProfileChrome | None:
+        row = profiles.resolve(profile) or profiles.ensure_default()
+        if row is None:
+            return None
+        pid = row["id"]
+        self._sweep()
+        chrome = self.chromes.get(pid)
+        if chrome is None or chrome.stopped:
+            chrome = self.chromes[pid] = ProfileChrome(self, pid, self._proc(pid))
+        return chrome
+
+    def _proc(self, pid: str) -> TabsProcess:
+        # One object per profile for good: its lock is what makes a start
+        # wait for the stop before it.
+        return self._procs.setdefault(pid, TabsProcess(store_dir(pid)))
+
+    def _sweep(self) -> None:
+        """Once: the Chromes a killed server left running quit, and the
+        stores of profiles deleted here go."""
+        if self._swept:
+            return
+        self._swept = True
+        deleted = {k for k, v in profiles._read_registry()["profiles"].items() if v.get("deleted")}
+        for name in profiles._listdir(root_dir()):
+            if not profiles.valid_id(name) or name in self.chromes:
+                continue
+            proc = self._proc(name)
+            if proc.session():
+                threading.Thread(target=lambda p=proc: p.stop(seal=False), name="chrome-tabs-sweep", daemon=True).start()
+            elif name in deleted:
+                shutil.rmtree(store_dir(name), ignore_errors=True)
+
+    def stop_chrome(self, pid: str, wait: bool = False) -> None:
+        chrome = self.chromes.pop(pid, None)
+        if chrome is None:
+            return
+        chrome.stopped = True
+        if chrome.cdp is not None:
+            chrome.cdp.close()
+        t = threading.Thread(target=lambda: chrome.proc.stop(seal=False), name="chrome-tabs-stop", daemon=True)
+        t.start()
+        if wait:
+            t.join(10)
+
+    def forget_profile(self, pid: str) -> bool:
+        """A profile deleted, or its sign-ins cleared: its Chrome quits and its
+        user-data-dir goes. True when nothing of it is left on disk."""
+        if not os.path.isdir(store_dir(pid)):
+            return True
+        self.stop_chrome(pid, wait=True)
+        shutil.rmtree(store_dir(pid), ignore_errors=True)
+        return not os.path.exists(store_dir(pid))
+
+    def stop_all(self) -> None:
+        """The switch went off, or the server is ending: every window's tabs,
+        every Chrome. Waits for the Chromes. Any thread but the loop."""
+        for token, close in list(self.closers.items()):
+            self.close_window(token)
+            try:
+                close()
+            except Exception:  # noqa: BLE001 — its loop is gone with the server
+                pass
+        threads = [threading.Thread(target=self.stop_chrome, args=(pid, True), daemon=True) for pid in list(self.chromes)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(12)
+        _disown()
+
+    def _watch_on(self) -> None:
+        if not self._watching:
+            self._watching = True
+            self._watch()
+
+    def _watch(self) -> None:
+        if not self.windows and not self.chromes:
+            self._watching = False
+            return
+        if not prefs.browser_enabled():
+            self._watching = False
+            threading.Thread(target=self.stop_all, name="chrome-tabs-off", daemon=True).start()
+            return
+        self.loop.after(WATCH_S, self._watch)
+
+
+HOST = Host()
+
+
+def stop_if_disabled() -> None:
+    if not prefs.browser_enabled():
+        HOST.stop_all()
+
+
+def shutdown() -> None:
+    HOST.stop_all()
