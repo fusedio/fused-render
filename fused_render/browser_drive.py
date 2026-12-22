@@ -53,8 +53,9 @@ new one: a chat that lost its tab never moves by itself to the one the person
 has in front (D1765). `use_tab` moves the
 binding to another tab of the window, in any profile, on the person's word
 only: the chat cannot make or switch profiles, only use a tab already open
-in one; its own home (folder) never changes. Another chat drives a tab when
-it was started on it or called on it in the last DRIVING_S.
+in one; its own home (folder) never changes. Another chat drives a tab it was
+started on or is bound to only while its turn runs (`_chat_busy`, D1795): a
+finished chat's tab may be taken.
 
 A TAB IN THE BACKGROUND ANSWERS AS A SHOWN ONE. The engine hides a view the
 person is not shown, and the system then backgrounds its renderer (on a
@@ -114,8 +115,11 @@ BACKGROUND_STUCK = ("The tab is in the background and not responding; call brows
                     "to the front, or try again.")
 #: How long a background tab gets to answer a first ping.
 PING_S = 3.0
-#: A chat that called on a tab this recently is driving it (`use_tab` refuses it).
+#: A chat that called on a tab this recently is driving it (`use_tab` refuses
+#: it) when the task list has no word on its turn (`_chat_busy`).
 DRIVING_S = 120.0
+#: …and one that called this recently is driving it whatever the list says.
+JUST_CALLED_S = 10.0
 TAKEN = ("Another chat now uses the browser tab this chat was using. Call browser_open to "
          "open a page in a new one, or ask the person.")
 #: The ops that act on an element by its ref (after the person moved the
@@ -977,7 +981,7 @@ class _Tab:
                 due = _MARKS.expire(key, gen)
             if due:
                 try:
-                    main(lambda: (owner.keep_awake(vid, False), owner.tell_drive(vid, False, chat)))
+                    main(lambda: (owner.tell_drive(vid, False, chat), owner.keep_awake(vid, False)))
                 except Exception:  # noqa: BLE001 — the window went away: no mark left either
                     pass
 
@@ -1117,6 +1121,9 @@ _LOST: set = set()
 _LAST_CALL: dict = {}
 #: chats whose tab another chat took with `use_tab`.
 _TAKEN: set = set()
+#: chat -> the view it was started on, once another chat took it: its address
+#: still names the first chat.
+_GIVEN: dict = {}
 
 
 def _bound_tab(main, chat: str, op: str) -> "_Tab | None":
@@ -1149,7 +1156,9 @@ def _chat_tab(main, chat: str) -> "_Tab | None":
     from fused_render import browser_views
 
     found = main(lambda: browser_views.chat_tab(chat))
-    return _Tab(found[0], found[1], main) if found is not None else None
+    if found is None or _GIVEN.get(chat) == found[1]:
+        return None  # none, or another chat took it since (`use_tab`)
+    return _Tab(found[0], found[1], main)
 
 
 def _another_chats(tab: "_Tab", chat: str) -> bool:
@@ -1386,14 +1395,35 @@ def public_rows(rows: list) -> list:
     return [{k: v for k, v in r.items() if not k.startswith("_")} for r in rows]
 
 
+def _chat_busy(chat: str, now: float) -> bool:
+    """Is ``chat`` still in its turn (D1795)? The task list's word: running, or
+    waiting on a card. A chat with no row leaves it to its last call's age."""
+    since = now - _LAST_CALL.get(chat, -1e9)
+    if since < JUST_CALLED_S:
+        return True  # the list may be a moment behind
+    try:
+        from fused_render.server.routers import tasks
+
+        rows = tasks._narrowed(frozenset({chat}))[0]
+        if rows:
+            status = rows[0].get("status")
+            # Blocked is a card nobody answered, or a run that failed: only the first still runs.
+            return status == "in_progress" or (status == "blocked" and chat in tasks._parked_runs())
+    except Exception:  # noqa: BLE001 — no list: the call's age decides
+        pass
+    return since < DRIVING_S
+
+
 def _driving(owner, chat: str, raw: list, now: float) -> set:
-    """View ids of ``owner`` another chat drives: started on it, or called on
-    it in the last DRIVING_S."""
-    out = {r["vid"] for r in raw if r.get("chat") and r.get("chat") != chat}
-    for c, held in _BOUND.items():
-        if c != chat and held[0]() is owner and now - _LAST_CALL.get(c, -1e9) < DRIVING_S:
-            out.add(held[1])
-    return out
+    """View ids of ``owner`` another chat drives: one it was started on or is
+    bound to, while that chat's turn runs."""
+    held = [(r["chat"], r["vid"]) for r in raw if r.get("chat")]
+    held += [(c, h[1]) for c, h in _BOUND.items() if h[0]() is owner]
+    busy: dict = {}
+    for c, _vid in held:
+        if c != chat and c not in busy:
+            busy[c] = _chat_busy(c, now)
+    return {vid for c, vid in held if busy.get(c)}
 
 
 def _profile_names() -> tuple[dict, str]:
@@ -1427,7 +1457,7 @@ def _list_tabs(main, chat: str):
     mine = held[1] if held and held[0]() is owner else None
     if mine is None and chat:
         own = next((r["vid"] for r in raw if r.get("chat") == chat), None)
-        mine = own
+        mine = own if own != _GIVEN.get(chat) else None
     names, default = _profile_names()
     return owner, tab_rows(raw, names, default, mine, _driving(owner, chat, raw, time.monotonic()))
 
@@ -1445,6 +1475,13 @@ def _use_tab(main, chat: str, which) -> tuple[str, bool]:
         if c != chat and held[0]() is owner and held[1] == pick["_vid"]:
             _BOUND.pop(c, None)
             _TAKEN.add(c)
+    was = tab.state().get("chat")
+    if was and was != chat:
+        _GIVEN[was] = tab.vid
+        if was not in _BOUND:
+            _TAKEN.add(was)  # started on it: told too, on its next call
+    elif _GIVEN.get(chat) == tab.vid:
+        _GIVEN.pop(chat)  # its own again
     _bind(chat, tab)
     note = "Now using the tab in profile %s: %s" % (pick["profile"], pick["title"] or pick["site"] or "a blank page")
     if bp.is_web_url(tab.state()["url"]):
@@ -1585,13 +1622,15 @@ def run(body: dict, main=None, own_origin: str | None = None) -> dict:
             _with_page(tab)
         person = tab._main(lambda: tab.owner.take_person_log(tab.vid)) or []
         moved = any(i.get("how") == "nav" for i in person if isinstance(i, dict))
-        tab.mark(chat)
-        tab._main(lambda: tab.owner.catch_dialogs(tab.vid, a.get("accept", False)))
-        before_ids = tab._main(tab.owner.view_ids) if op in PRESS_OPS else None
-        if op == "back":
-            a["_prev"] = _prev_tab(main, chat)
         acted = tab
         try:
+            # Inside the `finally` that takes the mark off: a call the window
+            # did not answer here must not leave the tab marked for good.
+            tab.mark(chat)
+            tab._main(lambda: acted.owner.catch_dialogs(acted.vid, a.get("accept", False)))
+            before_ids = tab._main(tab.owner.view_ids) if op in PRESS_OPS else None
+            if op == "back":
+                a["_prev"] = _prev_tab(main, chat)
             _ping(tab)
             if new:
                 out = tab.snapshot(loading=not tab.settle(LOAD_TIMEOUT_S, wait_web=True))
@@ -1780,8 +1819,8 @@ def _same_tab(tab: "_Tab", ref: str | None = None) -> dict:
 def _same_tab_off(tab: "_Tab") -> None:
     try:
         tab.eval(_SAME_TAB_OFF_JS)
-    except RuntimeError:
-        pass  # another document by now: its flag went with the old one
+    except Exception:  # noqa: BLE001 — another document by now (its flag went with
+        pass           # the old one), or a page that hangs: the mark must still come off
 
 
 def _screenshot(tab: "_Tab", a: dict) -> dict:

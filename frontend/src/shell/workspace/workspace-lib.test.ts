@@ -39,6 +39,8 @@ import {
   isPinnableUrl,
   cleanPins,
   mergePins,
+  reconcilePins,
+  planReopen,
   hostOnHome,
   deskOpenStamp,
   bootOpenStamp,
@@ -80,6 +82,7 @@ import {
   BROWSER_URL,
   isBrowserUrl,
   samePath,
+  samePin,
   samePinnedPage,
   frameHeldAt,
   framesToSync,
@@ -1811,6 +1814,32 @@ describe("browser tabs (SPEC §58)", () => {
     expect(samePinnedPage(BROWSER_URL, A)).toBe(true);
     expect(samePinnedPage("/home", A)).toBe(false);
     expect(samePinnedPage(A, "/home")).toBe(false);
+  });
+
+  test("each web page is a pin of its own, and a pin that browsed on is still that pin (D1796)", () => {
+    const X = browserPageUrl("https://elsewhere.example/");
+    expect(samePin(A, B)).toBe(false);
+    expect(samePin(A, A)).toBe(true);
+    expect(cleanPins([A, B, A])).toEqual([A, B]);
+    // The tab pinned on A now shows B, the one pinned on B shows X.
+    const tabs = [
+      { id: "a", url: B, pinned: true, pin: A },
+      { id: "b", url: X, pinned: true, pin: B },
+    ];
+    expect(reconcilePins(tabs, [A, B]).pins).toEqual([{ id: "a" }, { id: "b" }]);
+    expect(reconcilePins(tabs, [B])).toEqual({ pins: [{ id: "b" }], normals: [], orphans: ["a"] });
+    // After a reload which pin a tab is, is not known: by page, then in order.
+    const fresh = tabs.map(({ id, url, pinned }) => ({ id, url, pinned }));
+    expect(reconcilePins([fresh[1]], [A]).pins).toEqual([{ id: "b" }]);
+    // …and a browsed-on pin of the URL is no new pin; one more than the list has is.
+    expect(mergePins([A, B], [A, X])).toEqual([A, B]);
+    expect(mergePins([A], [A, X])).toEqual([A, X]);
+    expect(mergePins([], [A, B])).toEqual([A, B]);
+    // Reopened by the page it was on: another pin only when that pin shows it.
+    const closed = { url: B, index: 2, pinned: true };
+    expect(planReopen(["/home", B], 2, closed, ["/home", A])).toEqual({ kind: "insert", at: 2, pinned: true });
+    expect(planReopen(["/home", X], 2, closed, ["/home", B])).toEqual({ kind: "insert", at: 2, pinned: false });
+    expect(planReopen(["/home", B], 2, closed, ["/home", B])).toEqual({ kind: "activate", index: 1 });
   });
 
   test("kind and label: the globe, the page's title, else its site, else Browser", () => {
