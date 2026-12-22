@@ -2,6 +2,7 @@
 // field loads, what it shows, and the holes' geometry.
 import { describe, expect, test } from "bun:test";
 import {
+  listenOffered,
   adoptIdOf,
   blankLike,
   blankStartUrl,
@@ -397,5 +398,15 @@ describe("the drive mark (D1745)", () => {
     expect(driveShown({ on: false, chat: "s1" }, running)).toBe(true);
     expect(driveShown({ on: false, chat: "s2" }, running)).toBe(false);
     expect(driveShown({ on: false, chat: null }, running)).toBe(false);
+  });
+});
+
+describe("Listen is offered (D1781 / SPEC BT-26)", () => {
+  test("only with Browser tabs AND the listen preference on", () => {
+    expect(listenOffered({ browser_tabs: { enabled: true }, browser_listen: { enabled: true } })).toBe(true);
+    expect(listenOffered({ browser_tabs: { enabled: false }, browser_listen: { enabled: true } })).toBe(false);
+    expect(listenOffered({ browser_tabs: { enabled: true }, browser_listen: { enabled: false } })).toBe(false);
+    expect(listenOffered({ browser_listen: { enabled: true } })).toBe(false);
+    expect(listenOffered(null)).toBe(false);
   });
 });

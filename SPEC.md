@@ -15522,7 +15522,8 @@ nothing of this section is drawn.
   search", an add to cart "Check total and delivery", several pages opened
   "Compare what I opened"; the Browser expert's most confirmed note for the
   site offers "Use what worked before". A tap sends the chip's prompt as a
-  message; while a turn runs they are disabled (D1748).
+  message; while a turn runs they are disabled (D1748). These chips are now
+  part of the suggestion pills' row (BT-25).
 - **BT-22 Restart for profiles.** Switching Browser tabs on in Preferences
   while this run's engine started without profiles (`restart` in
   `/api/browser/profiles`) asks at once, in the standard dialog: "Restart to
@@ -15557,6 +15558,91 @@ nothing of this section is drawn.
   the client hints still name the engine's Chromium. Sites that turn away
   an old Chrome by its user-agent (Slack's "your browser is not supported"
   at Chrome 142 and below) open (D1751).
+- **BT-25 Suggestion pills.** One row of pills above the composer of the
+  panel's chat whose agent has the browser tools (Claude, Copilot, Cursor;
+  D1765), on its home and in a chat, with browser profiles
+  live and Preferences → "Suggestion pills" on (under Browser tabs, beside
+  "Learn from my browsing"; on by default, in force only with Browser tabs
+  on). It replaces BT-21's chips: same look, one line that scrolls, each
+  label cut on its own pill; no pills, no row and no gap. A click sends the
+  pill's prompt at once (a new chat from the home); while a turn runs, a
+  card blocks the composer or a draft holds attachments, they are disabled.
+  On a web tab showing a site: the person's last actions there (BT-21),
+  pills clicked twice on that site, the site's refined pills for the page
+  kind (else the kind's rules, BT-21, and the site's "what people do here"
+  pills), the Browser expert's (BT-21) and the latest of two or more web
+  chats started there. On a new chat's home with no web tab, or a tab still
+  on its start page or a search engine's front page: pills clicked twice
+  from a new chat, the person's most used sites of the last 14 days (at
+  least 3 visits; counts halve weekly, half again for the time of day they
+  usually go; a known site gets its verb: "Check Slack messages", "Read
+  unread email"), and one past web chat redone; only sites in their own
+  site files (every profile on a folder's home, the tab's on a start
+  page). `GET /api/browser/pills` answers from local sources in a few
+  milliseconds, before the page loads; the row asks again every 2.5 s on a
+  site (20 s otherwise) with `live=1`, adding the tab's page kind and the
+  person's actions. In the background haiku (the app's own small-call
+  client) is asked once a week per site and kind, at most 30 times an hour,
+  for that site's pills, for a site not used before what people commonly
+  do there from its general knowledge; the answer is cached in
+  `<Profile>/.fused/pills.json` with the kind seen at each path and the
+  clicks, and goes with Clear browsing data's history. The model sees only
+  the site key, the page title less the query values and path segments it
+  repeats, e-mail addresses and digit runs, the page kind, the path's shape
+  (its first word, `*` per deeper segment: never typed text or numbers from
+  the path) with its query's names (no values),
+  past pill clicks and web chat titles there: never page text, typed text,
+  field values or cookies. A model label is shown as is and its prompt is
+  "In my browser tab on <site>: <label>." While the pointer or the keyboard
+  is on the row an answer only appends; it reorders or drops nothing until
+  it is let go. A live source can push pills that lead the row for a while
+  (later: a call; nothing listens yet) (D1780).
+
+- **BT-26 Claude listens to a call.** With "Listen to calls in browser
+  tabs" on (Preferences → Experimental, under Browser tabs; off by default),
+  a browser tab that shows a page has an ear in its bar: "Let Claude listen
+  to this call". On, the tab is transcribed ON THIS MAC: what it plays (the
+  other people, "Others": every remote WebRTC audio track of the page however
+  it plays it, and every <audio>/<video> playing a stream or a file, tapped
+  by a script registered at the start of every page while the preference is
+  on, dormant until a tab listens; its playback is untouched) and the
+  person's microphone ("You", after macOS's own microphone yes; not fed
+  while the person is muted in the call), the two independent: either
+  failing leaves the other, by Apple's on-device speech
+  model (SpeechAnalyzer, macOS 26 on Apple silicon; the model downloads
+  once, from Apple, through the OS). While on, the bar shows a pill
+  ("Starting…" with what it waits for, "Listening", or "Can’t listen" with
+  why and the fix: not supported here, the model still downloading, macOS
+  refusing a permission; a narrow bar shows its dot alone, the words in its
+  tooltip), the tab wears a dashed accent outline (the driven mark's twin,
+  caption "Claude is listening to this tab") and the open side panel shows a
+  small live view above the composer: "Listening to <site> · 12:03" with
+  Stop, a level each for "Others" and "You" that moves with what is heard
+  ("muted" while muted in the call, "off" without the microphone), the last
+  2–3 lines (words still being heard lighter), and after 20 s without a
+  sound from the others one line, "Not hearing the others yet", with what to
+  try. It folds to one line (dot · Listening · time · last words); each new
+  listen opens unfolded. It also says "Starting to listen…" with what it
+  waits for, "Can’t listen" with the reason (Dismiss), and "Stopped
+  listening" for a moment. A press on the pill or Stop turns it off. The chat's `browser_listen` (when the person asks it to join, sit in on
+  or listen to a call) turns it on only through the approval card, the live
+  view opens by itself and the chat answers in one short line; `browser_transcript` (final lines `{id, time, who, text}`
+  after `since`, plus the words being heard now) needs no card and is refused
+  while the switch is off; while listening the chat answers questions about
+  the call from it and takes a screenshot only when asked about the screen. Claude only listens and shows things: it never
+  speaks into the call or posts in its chat; telling the others is not built
+  (one hook, `tell_others_on_call`). Final lines are appended to
+  `<workspace>/browser/<Profile>/calls/<date>-<site>.md`. Privacy: audio
+  never leaves the Mac, is never written to disk raw and never logged;
+  transcript text reaches the model only through `browser_transcript` while
+  that tab's switch is on; the switch is per tab, in memory, never kept
+  across restarts, and goes off when the tab closes or leaves the site it
+  was turned on for; nothing records while the preference is off: it and
+  Browser tabs must both be on for the ear, the pill, the tab's mark and the
+  panel's row, and either going off ends every tab's listening at once
+  (capture and recogniser stopped, nothing more kept, the transcript
+  refused) (D1781).
+
 - **BT-30 Screen sharing.** A page's "share screen" (getDisplayMedia, e.g.
   Meet's Present) asks every time, never remembered, in a sheet on the
   window: "meet.google.com wants to share your screen", a menu of the

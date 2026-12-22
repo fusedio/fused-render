@@ -104,6 +104,10 @@ export interface WebTabStart {
   name: string;
   /** The site key the tab is on, null on a blank tab. */
   site: string | null;
+  /** The web address the tab is on now (its suggestion pills ask by it, D1780). */
+  url?: string | null;
+  /** The tab is still its start page (D1740): a new chat's pills, not the site's. */
+  start?: boolean;
   /** The chat started: the tab is attached to it (server + tab address). */
   attach: (sessionId: string) => void;
 }

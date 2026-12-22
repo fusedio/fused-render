@@ -79,7 +79,9 @@ export type BrowserNativeMessage =
   /** The element of the view at (`x`, `y`), in the view's own pixels; `w`
    *  the view's width in them (a zoomed page maps back to CSS pixels). */
   | { op: "pick"; id: string; n: number; x: number; y: number; w: number }
-  | { op: "key"; n: number; handled: boolean };
+  | { op: "key"; n: number; handled: boolean }
+  /** The tab bar's Listen switch (D1781 / SPEC BT-26). */
+  | { op: "listen"; id: string; on: boolean };
 
 /** What a `/browser` page asks of ITS view, through the host (the host adds
  *  the id). */
@@ -93,7 +95,9 @@ export type BrowserCommand =
   | { op: "shot"; n: number }
   /** The element of the view at a point (BT-13), answered by a `pick` event
    *  with the same `n`. */
-  | { op: "pick"; n: number; x: number; y: number; w: number };
+  | { op: "pick"; n: number; x: number; y: number; w: number }
+  /** Claude listens to this tab's call, or stops (D1781). */
+  | { op: "listen"; on: boolean };
 
 /** One element of a web page, as a `pick` describes it: its `id` and/or
  *  its `tag:nth-of-type(n)` path from <body> (ann/geometry `pathOf`), its
@@ -139,7 +143,28 @@ export type BrowserNativeEvent =
   | { type: "show"; id: string }
   /** A video or audio element of this view's page failed on a format the
    *  engine cannot play. */
-  | { type: "media"; id: string };
+  | { type: "media"; id: string }
+  /** The view's Listen switch (D1781 / SPEC BT-26): `detail` one plain line
+   *  (a permission to give, an error and its fix), `site` what it listens to. */
+  | { type: "listen"; id: string; state: ListenState; detail: string | null; site: string | null }
+  /** The view's live listening picture, 4 times a second while it listens
+   *  (D1786): levels 0..1, ever heard, the last lines. */
+  | {
+      type: "listen-live";
+      id: string;
+      others: number;
+      you: number;
+      heardOthers: boolean;
+      heardYou: boolean;
+      youMuted: boolean;
+      youOn: boolean;
+      sources: number;
+      since: number;
+      lines: { who: "Others" | "You"; text: string; final: boolean }[];
+    };
+
+export type ListenState = "off" | "starting" | "listening" | "error";
+const LISTEN_STATES: readonly ListenState[] = ["off", "starting", "listening", "error"];
 
 /** A view's picture: a PNG and nothing else, so the page can paint it as a
  *  CSS background without it ever being markup. */
@@ -209,6 +234,42 @@ export function parseBrowserNativeEvent(detail: unknown): BrowserNativeEvent | n
       return isViewId(d.id) ? { type: "show", id: d.id } : null;
     case "media":
       return isViewId(d.id) ? { type: "media", id: d.id } : null;
+    case "listen":
+      return isViewId(d.id)
+        ? {
+            type: "listen",
+            id: d.id,
+            state: LISTEN_STATES.includes(d.state as ListenState) ? (d.state as ListenState) : "off",
+            detail: typeof d.detail === "string" && d.detail ? d.detail : null,
+            site: typeof d.site === "string" && d.site ? d.site : null,
+          }
+        : null;
+    case "listen-live": {
+      if (!isViewId(d.id)) return null;
+      const level = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0);
+      const lines = Array.isArray(d.lines)
+        ? d.lines
+            .filter(
+              (l): l is { who: "Others" | "You"; text: string; final?: unknown } =>
+                !!l && typeof l === "object" && ((l as { who?: unknown }).who === "Others" || (l as { who?: unknown }).who === "You") && typeof (l as { text?: unknown }).text === "string",
+            )
+            .slice(-3)
+            .map((l) => ({ who: l.who, text: l.text.slice(0, 200), final: l.final === true }))
+        : [];
+      return {
+        type: "listen-live",
+        id: d.id,
+        others: level(d.others),
+        you: level(d.you),
+        heardOthers: d.heard_others === true,
+        heardYou: d.heard_you === true,
+        youMuted: d.you_muted === true,
+        youOn: d.you_on !== false,
+        sources: typeof d.sources === "number" && Number.isInteger(d.sources) && d.sources >= 0 ? d.sources : 0,
+        since: typeof d.since === "number" && Number.isFinite(d.since) ? d.since : 0,
+        lines,
+      };
+    }
     case "drive":
       return isViewId(d.id)
         ? { type: "drive", id: d.id, on: bool(d.on), chat: typeof d.chat === "string" && CHAT_ID_RE.test(d.chat) ? d.chat : null }

@@ -29,6 +29,22 @@ def api_browser_drive(body: dict = Body(default={}), x_fused: str | None = Heade
 
 
 
+@router.post("/api/browser/listen")
+def api_browser_listen(body: dict = Body(default={}), x_fused: str | None = Header(default=None)):
+    """`{op: on|off|transcript, since?, chat?}`: the chat's `browser_listen` /
+    `browser_transcript` tools (D1781 / SPEC BT-26, `browser_listen.tool`).
+    Loopback only, like the drive route."""
+    guard = _require_fused(x_fused)
+    if guard is not None:
+        return guard
+    from fused_render import browser_listen
+
+    try:
+        return browser_listen.tool(body)
+    except browser_listen.Refused as exc:
+        return _error(str(exc), exc.status)
+
+
 @router.get("/api/browser/actions")
 def api_browser_actions():
     """`{kind, actions: [{label, icon, prompt}]}` for the browser tab on screen:
@@ -39,3 +55,37 @@ def api_browser_actions():
         return browser_actions.for_tab_on_screen()
     except Exception:  # noqa: BLE001 — no actions is a fine answer
         return {"kind": "", "actions": []}
+
+
+@router.get("/api/browser/pills")
+def api_browser_pills(url: str = "", profile: str = "", start: int = 0, live: int = 0):
+    """`{mode, pills: [{label, icon, prompt, source}], kind}`: the panel
+    chat's suggestion pills (`browser_pills`, D1780). From local sources only
+    (a few ms) unless `live=1`, which also asks the browser tab on screen.
+    `url` empty = a new chat with no site; `profile` empty = every profile."""
+    from fused_render import browser_pills
+
+    try:
+        return browser_pills.answer(url, profile or None, bool(start), bool(live))
+    except Exception:  # noqa: BLE001 — no pills is a fine answer
+        return {"mode": "", "pills": [], "kind": ""}
+
+
+@router.post("/api/browser/pills/click")
+def api_browser_pills_click(body: dict = Body(default={}), x_fused: str | None = Header(default=None)):
+    """`{profile?, url?, label, icon?, prompt}`: a pill was clicked; counted
+    per site of that profile ("" for a new chat's), so a pill clicked twice
+    comes back first."""
+    guard = _require_fused(x_fused)
+    if guard is not None:
+        return guard
+    from fused_render import browser_pills
+
+    if not browser_pills.enabled():
+        return {"ok": False}
+    try:
+        browser_pills.click(str(body.get("url") or ""), str(body.get("profile") or "") or None,
+                            body if isinstance(body, dict) else {})
+    except Exception:  # noqa: BLE001 — a lost click is harmless
+        return {"ok": False}
+    return {"ok": True}

@@ -6354,6 +6354,7 @@ Amended by D1748, D1752, D1765.
 
 ## D1748: A web tab's quick actions are inferred in the app from the page and the person's last actions (2026-12-21)
 Amends D1745.
+Amended by D1780.
 - **Decision.** The fixed quick-action rows are replaced by up to four chips above the composer, on the panel home and in a chat on a web tab. A probe in the page yields only its kind (article, product, results, travel, form, video, sign-in) from counts and booleans, never its text; the person's last clicks, an Enter in a field and their moves add their own; the Browser expert's most confirmed note for the site adds one. No model call; nothing logged or stored; none when nothing fits.
 - **Why.** Owner, 2026-12-21: "this quick actions part should be inferred from every page, every user action, not just fixed, and expect a better ui".
 
@@ -6396,3 +6397,17 @@ Amends D1708.
 Amends D1745.
 - **Decision.** Copilot and Cursor chats get the `browser_*` tools under Claude's switch, their instructions, and the web tab's chips. Each call asks on the agent's usual approval card in the modes that ask; in Auto nothing asks, as for their shell commands. An expert's unattended run is refused, as is a call whose chat is unknown. For every agent, Claude included: a chat whose tab was closed or taken is refused until it opens a new one or the person points it at another, never the tab the person has in front. Codex, Gemini and OpenCode do not get the tools yet.
 - **Why.** Owner, 2026-12-21: follow the precedent. In Auto these agents run `terminal_send` (D1326) with no card, and a bot set to "Never ask" drives its browser without one. Rejected: a card from the tool server in every mode (stricter than the terminal, and could be approved after the agent gave up). Accepted: neither agent has a safety check of its own in Auto, as Claude has.
+
+## D1781: Claude listens to a browser tab's call, transcribed on this Mac, one switch per tab (2026-12-22)
+Amended by D1786.
+- **Decision.** Behind `browser_listen_enabled` (off), a tab's Listen switch transcribes the tab's audio ("Others") and the microphone ("You") with Apple's on-device SpeechAnalyzer (the `fused-apple-ai listen` helper). Tab audio is captured by a script in the page that taps its call's audio (D1786), pulled over DevTools; CEF's own audio handler is not used because it mutes playback while it captures (measured on CEF 139). `browser_listen` asks on the card; `browser_transcript` is pre-allowed and refused unless the switch is on. Listen only: no speaking, no posting; no notice to the others yet (one hook). The switch lives in memory and dies with the tab.
+- **Why.** Owner, 2026-12-22: Claude should "sit with me on call", listen and transcribe in real time like an intern; audio stays on the Mac.
+
+## D1786: A tab's call audio is tapped from its WebRTC tracks, by a script registered from document start (2026-12-22)
+Amends D1781.
+- **Decision.** "Others" comes from a script in the page's main world: every remote WebRTC audio track of the peer connections the page touches (prototype methods wrapped in transparent proxies, so a running call is caught at its next getStats) and of its media elements (open shadow roots, same-origin frames), de-duplicated, tapped through clones into a mix whose sink opens no device. It is registered at document start of every tab while listening is offered (DevTools needs `Page.enable`), dormant until the tab listens. Outgoing tracks are never taken; muted in the call, the microphone is not fed. The two channels are independent. The panel's live view (levels, last lines, "Not hearing the others yet" after 20 s) replaces the listening row, above the composer.
+- **Why.** Owner's real Meet call, 2026-12-22: 12 "You" lines, 0 "Others". The isolated-world mixer saw only elements in the DOM; local repros (element outside the page, closed shadow root, frame, track swap) were silent. A page can call the hook, but it could equally play fake audio: same trust.
+## D1780: Suggestion pills above the panel chat: local and instant first, a small model refines per site (2026-12-23)
+Amends D1748.
+- **Decision.** One pill row above the panel chat's composer replaces the quick-action chips: a site's pills on a web tab, the person's patterns on a new chat with no site or on a start page. A click sends the pill at once. Pills come first from local sources with no model call, before the page loads: a per-profile cache, the page kind's rules, the person's most used sites, repeated web chats and pills clicked twice; only sites in their own files. Haiku refines once per site and kind in the background and the answer is cached; it sees only site, title (query values and path words cut), kind, path shape (no typed text or numbers) and query names, past clicks and chat titles. Its labels are shown as is; the prompt is built from the label. Held rows only append. "Suggestion pills" switch, on with Browser tabs.
+- **Why.** Owner, 2026-12-22: "proactive suggestions should be pill format shown everywhere", personal, "quick and instant… even before the page loads". Page text reaches a model only through an approved browser call (D1745).

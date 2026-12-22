@@ -39,6 +39,7 @@ import { canonFsPath } from "@platform/lib/path-url";
 import { currentPageUrl, openInNewTab, takeNewTabClick, topWorkspaceHost } from "@platform/lib/workspace-bridge";
 import { focusIsElsewhere, registerChatComposer, writeBoxText, type NewTaskHere } from "@platform/lib/chat-focus";
 import { webStartFor, type WebTabStart } from "@platform/lib/web-chat";
+import { profilesOn, useBrowserProfilesWhile } from "@platform/lib/browser-profiles";
 import { CHAT_ACTIVITY_KEY } from "@platform/lib/tasksChanged";
 import {
   chatDraftKey,
@@ -206,6 +207,7 @@ import { WorktreeMenu, paneChatUrl, type WorktreeRequest } from "./ui";
 import { isLanHost } from "@platform/lib/host";
 import { WorktreeHintChip, breakoutCwdFor, shownWorktreeHint } from "./ui/WorktreeHintChip";
 import { PlaceTags } from "@shell/claude-rail/PlaceTags";
+import { ComposerTop } from "./ui/composer-top";
 import { PlaceSwitchRow, SwitchBackFace, placeName } from "./ui/PlaceSwitchRow";
 // THE HEAD'S GIT MENU (shell/TaskGitMenu; Akshil, 2026-12-02): the branch /
 // worktrees, the task's PRs and Open Git behind one icon, in every head.
@@ -229,7 +231,8 @@ import { AgentMark } from "@platform/ui/AgentMark";
 import { queueCaption } from "@platform/lib/queue";
 import { chipPath, hasWhereTag, homeSplit, homeTask, isTasksUrl, ownPlace, placeTabHref, railScope, standsOn, switchToneOf } from "@shell/claude-rail/claude-rail-lib";
 import { PanelHomeContext } from "./ui/panel-home";
-import { hasBrowserTools, useWebActions, WebActionChips, type WebAction } from "./ui/WebActions";
+import { notePillClick, SuggestionPills, useSuggestionPills, type Pill } from "./ui/SuggestionPills";
+import { hasBrowserTools, pillTargetOf } from "./ui/pills-lib";
 import { taskInPane } from "./ui/list-rows";
 import { AgentPeekContext, AllowDeniedContext, TasksChip, TasksContext, tasksPanelScope, useTasksOpen } from "./ui";
 import { FilePreviewProvider } from "./ui/filePreview";
@@ -3472,6 +3475,8 @@ function ChatBody(props: ChatBodyProps) {
    * reads and the ready gate below are about the target, not the folder.
    */
   const panelHome = useContext(PanelHomeContext);
+  // The host's row above the composer (the panel's live listening view, D1786).
+  const composerTop = useContext(ComposerTop);
   const splitPlace = panelHome && file && panelHome.home === file ? JSON.stringify(panelHome.place) : null;
   const homeCut = useMemo(() => (splitPlace ? homeSplit(JSON.parse(splitPlace)) : null), [splitPlace]);
   const recentWide = useRecentTasks(
@@ -5881,17 +5886,26 @@ function ChatBody(props: ChatBodyProps) {
   // The web tab a new chat here would start on (D1742): the home names its
   // site, not the profile folder's path.
   const homeWeb = !inChat && file ? webStartFor(props.newTaskHere, file) : null;
-  // THE WEB TAB'S QUICK ACTIONS (D1748): on the home and in a chat whose
-  // folder is the web tab's profile, in a chat whose agent has the browser
-  // tools (`hasBrowserTools`), while that tab shows a page; asked only while this chat
-  // is on screen with a composer (not a hidden seat, not a compact tile).
+  // SUGGESTION PILLS (D1780; the web tab's quick actions of D1748 are this
+  // row): in the panel's chat whose agent has the browser tools
+  // (`hasBrowserTools`, D1765), with
+  // browser profiles live, while this chat is on screen with a composer (not
+  // a hidden seat, not a compact tile) — on the home and in a chat whose
+  // folder is the web tab's profile (the page's pills; a start page's are a
+  // new chat's), and on a new chat's home with no web tab (the person's
+  // patterns).
   const chatWeb = file ? (homeWeb ?? webStartFor(props.newTaskHere, file)) : null;
-  const webActions = useWebActions(
-    !props.seatHidden && !compact && hasBrowserTools(chatBackend) && !!chatWeb?.site,
-    chatWeb?.site ?? "",
-  );
-  const pickWebAction = (a: WebAction) =>
-    card.onSend(a.prompt, { model: card.controls.model, effort: card.controls.effort, permission: card.controls.permission });
+  const profilesNow = useBrowserProfilesWhile(!!props.newTaskHere && hasBrowserTools(chatBackend));
+  const pillTarget =
+    !props.seatHidden && !compact && hasBrowserTools(chatBackend) && !!props.newTaskHere && !!profilesNow && profilesOn(profilesNow)
+      ? pillTargetOf(chatWeb, !inChat)
+      : null;
+  const pillRead = () => (file ? pillTargetOf(webStartFor(props.newTaskHere, file), !inChat) : null);
+  const { pills, hold: holdPills } = useSuggestionPills(pillTarget, pillRead);
+  const pickPill = (p: Pill) => {
+    notePillClick(pillTarget, p);
+    card.onSend(p.prompt, { model: card.controls.model, effort: card.controls.effort, permission: card.controls.permission });
+  };
   const running =
     state.status === "running" || state.status === "starting" || state.status === "stopping";
   // Worktrees are Claude's (§7 `worktrees`): no menu for an agent without them.
@@ -8501,13 +8515,15 @@ function ChatBody(props: ChatBodyProps) {
                 onRetried={retriedHere}
               />
             ) : null}
-            {!compact && hasBrowserTools(chatBackend) && chatWeb?.site ? (
+            {!compact ? composerTop : null}
+            {!compact && pillTarget ? (
               // A running turn, a blocked composer or a draft with attachments
-              // holds the chips: they send a new message of their own words.
-              <WebActionChips
-                actions={webActions}
+              // holds the pills: they send a new message of their own words.
+              <SuggestionPills
+                pills={pills}
                 disabled={running || !!card.blocked || attach.items.length > 0}
-                onPick={pickWebAction}
+                onPick={pickPill}
+                onHold={holdPills}
               />
             ) : null}
             {!compact ? (
@@ -8561,10 +8577,20 @@ function ChatBody(props: ChatBodyProps) {
             onFillDraft={onFillDraft}
             listsDisabled={ann.locked}
             heldKey={held?.key ?? null}
-            // On a web tab with a page: one-tap prompts that drive it (D1745).
-            {...(hasBrowserTools(chatBackend) && homeWeb?.site
-              ? { actionsRow: <WebActionChips actions={webActions} disabled={!!ann.locked || !!card.blocked || attach.items.length > 0} onPick={pickWebAction} /> }
-              : {})}
+            // The panel's live listening view (D1786) first, then the one-tap
+            // prompts: the web tab's page, else the person's patterns (D1780).
+            {...(pillTarget
+              ? {
+                  actionsRow: (
+                    <>
+                      {composerTop}
+                      <SuggestionPills pills={pills} disabled={!!ann.locked || !!card.blocked || attach.items.length > 0} onPick={pickPill} onHold={holdPills} />
+                    </>
+                  ),
+                }
+              : composerTop
+                ? { actionsRow: composerTop }
+                : {})}
             heldForm={heldForm}
             heldHanded={handedHere ? handed!.seq : 0}
             onHeldGone={onHeldGone}

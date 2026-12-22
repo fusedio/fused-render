@@ -81,6 +81,8 @@ import type { OmniRow } from "./omnibox-lib";
 import { useOmnibox, type OmniPick } from "./Omnibox";
 // Browser profiles (D1741, BT-15): which profile the view is made in, and the circle.
 import { openProfileMenu, ProfileButton, ProfileGone } from "./ProfileButton";
+import { ListenControl, useListenOffered } from "./ListenControl";
+import type { ListenMark } from "./browser-lib";
 import { useTabProfile } from "./use-tab-profile";
 
 type Status =
@@ -176,6 +178,14 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
   const [url, setUrl] = useState<string | null>(boot.url);
   const [shownAddress, setShownAddress] = useState<string | null>(boot.url);
   const [title, setTitle] = useState("");
+  // This tab's Listen switch as native last said (D1781); null = off.
+  const [heard, setHeard] = useState<ListenMark | null>(null);
+  const listenOffered = useListenOffered();
+  // Either switch going off (the preference, Browser tabs) clears this tab's
+  // pill at once; native ends the session too (SPEC BT-26).
+  useEffect(() => {
+    if (!listenOffered) setHeard(null);
+  }, [listenOffered]);
   const [loading, setLoading] = useState(false);
   const [canBack, setCanBack] = useState(false);
   const [canForward, setCanForward] = useState(false);
@@ -415,6 +425,9 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
         return;
       case "pick":
         onPick.current(e);
+        return;
+      case "listen":
+        setHeard(e.state === "off" ? null : { state: e.state, detail: e.detail, site: e.site });
         return;
       default:
         // `close`: the host closes this tab.
@@ -1098,6 +1111,17 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
         />
         {omni.list}
         {navButton("Open in default browser", <ExternalLink {...ICON} />, !canOpenOutside, openOutside)}
+        {listenOffered && (
+          <ListenControl
+            mark={heard}
+            disabled={!api || !canOpenOutside}
+            onToggle={(on) => {
+              // An error line goes on the press: there is nothing to stop.
+              if (!on && heard?.state === "error") setHeard(null);
+              send({ op: "listen", on });
+            }}
+          />
+        )}
         {/* A video the engine cannot play (no H.264 / AAC): one quiet
             line in the bar, never over the page. */}
         {mediaAt !== null && mediaAt === url && canOpenOutside && (

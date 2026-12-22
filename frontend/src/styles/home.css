@@ -2804,8 +2804,8 @@ a.hw-more:hover {
   cursor: not-allowed;
 }
 
-/* A web tab's quick actions (D1748): the sample chips' row above a chat's
-   composer, its height kept while empty so the composer never moves. */
+/* Suggestion pills (D1780; the web tab's quick actions, D1748): the sample
+   chips' row above a chat's composer. With no pills there is no row at all. */
 .home-composer-samples.c-web-actions {
   justify-content: flex-start;
   /* The column's width, never its content's: a long row scrolls inside the
@@ -2813,6 +2813,108 @@ a.hw-more:hover {
   align-self: stretch;
   width: 100%;
   box-sizing: border-box;
-  min-height: 30px;
-  margin-bottom: 8px;
+  margin-bottom: 12px;
+}
+
+/* In a chat the row stands outside the composer's 20px gutter
+   (`.c-composer-chat`): it takes the same gutter and column (720px,
+   centred), so its edges line up with the composer's at any width. */
+.c-chat > .home-composer-samples.c-web-actions {
+  max-width: 720px;
+  margin-left: auto;
+  margin-right: auto;
+  padding: 0 20px;
+}
+
+/* THE PILLS (D1780): their own look, built from the chat's tokens so they
+   sit with the composer — readable text on the composer's surface, a quiet
+   border; hover and keyboard focus wash the pill (the composer's own picks
+   do the same), a press darkens it, disabled is plainly faded. A long label
+   is cut on its own pill; the others keep their width. New pills fade in. */
+.c-web-actions .c-sugg-strip {
+  /* The row's own 8px gap on the app's grid; padding keeps a focused or
+     hovered pill's edge inside the scroller's clip. */
+  gap: 8px;
+  padding: 1px 0;
+}
+
+.c-sugg-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+  max-width: 240px;
+  height: 28px;
+  padding: 0 12px;
+  box-sizing: border-box;
+  white-space: nowrap;
+  scroll-snap-align: start;
+  font: inherit;
+  font-size: 12.5px;
+  line-height: 1;
+  color: var(--fg);
+  background: var(--c-surface, var(--bg-alt));
+  border: 1px solid var(--c-border, var(--border));
+  border-radius: 999px;
+  cursor: pointer;
+  animation: c-sugg-in 160ms ease-out both;
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease;
+}
+
+.c-sugg-pill:hover:not(:disabled),
+.c-sugg-pill:focus-visible {
+  outline: none;
+  background: color-mix(in srgb, var(--fg) 6%, var(--c-surface, var(--bg-alt)));
+  border-color: color-mix(in srgb, var(--fg) 30%, var(--c-border, var(--border)));
+}
+
+.c-sugg-pill:active:not(:disabled) {
+  background: color-mix(in srgb, var(--fg) 11%, var(--c-surface, var(--bg-alt)));
+}
+
+.c-sugg-pill:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.c-sugg-pill-glyph {
+  display: inline-flex;
+  flex: 0 0 auto;
+  color: var(--fg-muted);
+}
+
+.c-sugg-pill-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Only an edge with more beyond it fades (SuggestionPills `fadeOf`). */
+.c-sugg-strip[data-fade="end"] {
+  -webkit-mask-image: linear-gradient(to right, black calc(100% - 40px), transparent);
+  mask-image: linear-gradient(to right, black calc(100% - 40px), transparent);
+}
+
+.c-sugg-strip[data-fade="start"] {
+  -webkit-mask-image: linear-gradient(to left, black calc(100% - 40px), transparent);
+  mask-image: linear-gradient(to left, black calc(100% - 40px), transparent);
+}
+
+.c-sugg-strip[data-fade="both"] {
+  -webkit-mask-image: linear-gradient(to right, transparent, black 40px, black calc(100% - 40px), transparent);
+  mask-image: linear-gradient(to right, transparent, black 40px, black calc(100% - 40px), transparent);
+}
+
+@keyframes c-sugg-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .c-sugg-pill {
+    animation: none;
+  }
 }

@@ -1725,6 +1725,10 @@ export interface Prefs {
   browser_tabs?: { enabled: boolean; linux?: boolean };
   // The Browser expert learns from the person's browsing (`browser_learn_enabled`, D1747; on by default).
   browser_learn?: { enabled: boolean };
+  // Suggestion pills above the panel chat's composer (`browser_pills_enabled`, D1780; on by default).
+  browser_pills?: { enabled: boolean };
+  // Claude may listen to a browser tab's call (`browser_listen_enabled`, D1781; off by default).
+  browser_listen?: { enabled: boolean };
   // Stable AI titles: Tasks rows titled only by the stable `title` (`task_summary_titles_enabled`,
   // shell/prefs.py; off by default). Optional: absent reads as off.
   task_summary_titles?: { enabled: boolean };
@@ -2327,6 +2331,16 @@ export function putBrowserTabsEnabled(enabled: boolean): Promise<Prefs> {
 /** "Learn from my browsing" (`browser_learn_enabled`, D1747). */
 export function putBrowserLearnEnabled(enabled: boolean): Promise<Prefs> {
   return putJson<Prefs>("/api/prefs", { browser_learn_enabled: enabled });
+}
+
+/** "Suggestion pills" (`browser_pills_enabled`, D1780). */
+export function putBrowserPillsEnabled(enabled: boolean): Promise<Prefs> {
+  return putJson<Prefs>("/api/prefs", { browser_pills_enabled: enabled });
+}
+
+/** "Listen to calls in browser tabs" (`browser_listen_enabled`, D1781). */
+export function putBrowserListenEnabled(enabled: boolean): Promise<Prefs> {
+  return putJson<Prefs>("/api/prefs", { browser_listen_enabled: enabled });
 }
 
 /** One PUT per Bots page-wide switch (`Prefs.bots`). */

@@ -304,6 +304,12 @@ def parse_message(body) -> dict | None:
         if not (0 <= x <= MAX_PICK_COORD and 0 <= y <= MAX_PICK_COORD and 0 < w <= MAX_PICK_COORD):
             return None
         return {"op": "pick", "id": vid, "n": n, "x": x, "y": y, "w": w}
+    if op == "listen":
+        # The tab bar's Listen switch (D1781 / SPEC BT-26).
+        vid = msg.get("id")
+        if not isinstance(vid, str) or not _ID.match(vid):
+            return None
+        return {"op": "listen", "id": vid, "on": msg.get("on") is True}
     if op == "key":
         n = msg.get("n")
         if isinstance(n, bool) or not isinstance(n, int):
@@ -483,6 +489,38 @@ def drive_event(vid: str, on: bool, chat: str | None = None) -> dict:
     whose turn keeps the mark on (D1745)."""
     return {"type": "drive", "id": vid, "on": bool(on),
             "chat": chat if isinstance(chat, str) and _CHAT_ID.match(chat) else None}
+
+
+LISTEN_STATES = ("off", "starting", "listening", "error")
+
+
+def listen_event(vid: str, state: str, detail=None, site=None) -> dict:
+    """View ``vid``'s Listen switch (D1781 / SPEC BT-26): ``state`` one of
+    LISTEN_STATES, ``detail`` one plain line for the bar (a permission to
+    give, an error and its fix), ``site`` the site it listens to."""
+    return {"type": "listen", "id": vid, "state": state if state in LISTEN_STATES else "off",
+            "detail": _text(detail, 200) if detail else None, "site": _text(site, 200) if site else None}
+
+
+def listen_live_event(vid: str, pic: dict) -> dict:
+    """View ``vid``'s live listening picture (D1786, `browser_listen.Session.live`):
+    both channels' levels (0..1), whether each was ever heard, the last lines
+    (who, text, final), when it started. Checked and capped here."""
+    def level(v) -> float:
+        return round(min(1.0, max(0.0, float(v))), 2) if isinstance(v, (int, float)) and not isinstance(v, bool) else 0.0
+
+    lines = []
+    for ln in (pic.get("lines") or [])[:3]:
+        if isinstance(ln, dict) and ln.get("who") in ("Others", "You") and isinstance(ln.get("text"), str):
+            lines.append({"who": ln["who"], "text": _text(ln["text"], 200), "final": ln.get("final") is True})
+    since = pic.get("since")
+    sources = pic.get("sources")
+    return {"type": "listen-live", "id": vid, "others": level(pic.get("others")), "you": level(pic.get("you")),
+            "heard_others": pic.get("heard_others") is True, "heard_you": pic.get("heard_you") is True,
+            "you_muted": pic.get("you_muted") is True, "you_on": pic.get("you_on") is not False,
+            "sources": int(sources) if isinstance(sources, int) and not isinstance(sources, bool) and 0 <= sources < 1000 else 0,
+            "since": float(since) if isinstance(since, (int, float)) and not isinstance(since, bool) else 0.0,
+            "lines": lines}
 
 
 def share_event(vid: str, on: bool) -> dict:
