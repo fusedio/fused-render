@@ -7,7 +7,7 @@ installDomShim();
 import { describe, expect, test } from "bun:test";
 
 const { isWired, ownsWiring, wireTarget } = await import("./wire-target");
-import type { AnnAnchor, AnnTool } from "./types";
+import type { AnnAnchor, AnnPicked, AnnPicker, AnnTool } from "./types";
 
 /** ONE body object shared by the fake document and the fake elements: `pathOf`
  *  walks `parentElement` until it reaches `doc.body`, and two different objects
@@ -56,6 +56,9 @@ interface Rig {
   /** Stopping…/Transcribing… — armed, but the clicks are over. */
   settling: boolean;
   tool: AnnTool;
+  pointOnly?: boolean;
+  picker?: AnnPicker | null;
+  epoch?: number;
   open: boolean;
   opened: Array<{ x: number; y: number; anchor: AnnAnchor }>;
   marked: AnnAnchor[];
@@ -67,7 +70,7 @@ interface Rig {
 }
 
 function deps(state: Rig) {
-  const hl = { style: { display: "" } } as unknown as HTMLElement;
+  const hl = { style: { display: "", left: "", top: "", width: "", height: "" } } as unknown as HTMLElement;
   return {
     hl,
     api: {
@@ -75,6 +78,9 @@ function deps(state: Rig) {
       recording: () => state.recording,
       settling: () => state.settling,
       tool: () => state.tool,
+      pointOnly: () => !!state.pointOnly,
+      pick: () => state.picker ?? null,
+      epoch: () => state.epoch ?? 0,
       composerOpen: () => state.open,
       hl: () => hl,
       onDoneChord: () => {},
@@ -429,6 +435,179 @@ describe("what a click pins (T:8616-8698)", () => {
     const bare = rig();
     clickOn(bare, child("P", "p", "   "));
     expect("text" in bare.state.opened[0].anchor).toBe(false);
+  });
+
+  test("a picture target (BT-13): the Element tool and Alt both still make a spot", () => {
+    for (const altKey of [false, true]) {
+      const r = rig({ tool: "element", pointOnly: true });
+      r.fire("mousemove", { target: child(), altKey });
+      expect(r.root.style.cursor).toBe("crosshair");
+      clickOn(r, child("IMG", "pic"), { altKey });
+      expect(r.state.opened[0].anchor.kind).toBe("point");
+    }
+  });
+
+  describe("a browser tab's picture whose native can pick (BT-13)", () => {
+    const found: AnnPicked = {
+      id: "",
+      path: "div:nth-of-type(2)>a:nth-of-type(1)",
+      tag: "a",
+      text: "Pricing",
+      rect: { left: 5, top: 6, width: 70, height: 20 },
+    };
+    const settle = () => new Promise((r) => setTimeout(r, 0));
+    const move = (r: ReturnType<typeof rig>, x: number, y: number, over: Record<string, unknown> = {}) =>
+      r.fire("mousemove", { target: r.doc.body, clientX: x, clientY: y, altKey: false, ...over });
+    const click = (r: ReturnType<typeof rig>, over: Record<string, unknown> = {}) =>
+      r.fire("click", {
+        target: r.doc.body,
+        clientX: 30,
+        clientY: 40,
+        altKey: false,
+        preventDefault: () => {},
+        stopPropagation: () => {},
+        ...over,
+      });
+
+    test("hover draws the ring on the element native found, and hides it where there is none", async () => {
+      const asked: Array<[number, number]> = [];
+      let answer: AnnPicked | null = found;
+      const r = rig({ picker: async (x, y) => (asked.push([x, y]), answer) });
+      move(r, 30, 40);
+      await settle();
+      expect(asked).toEqual([[30, 40]]);
+      expect(r.hl.style.display).toBe("block");
+      expect([r.hl.style.left, r.hl.style.top, r.hl.style.width, r.hl.style.height]).toEqual(["5px", "6px", "70px", "20px"]);
+      await new Promise((res) => setTimeout(res, 70));
+      answer = null;
+      move(r, 300, 40);
+      await settle();
+      expect(r.hl.style.display).toBe("none");
+      expect(r.root.style.cursor).toBe("");
+    });
+
+    test("a burst of moves asks once at a time and only the last answer is drawn", async () => {
+      const asked: number[] = [];
+      const r = rig({
+        picker: async (x) => (asked.push(x), { ...found, rect: { ...found.rect, left: x } }),
+      });
+      for (const x of [10, 11, 12, 13]) move(r, x, 5);
+      await new Promise((res) => setTimeout(res, 100));
+      expect(asked).toEqual([10, 13]);
+      expect(r.hl.style.left).toBe("13px");
+    });
+
+    test("a click makes an element note from the answer, with its box for the pin", async () => {
+      const r = rig({ picker: async () => found });
+      click(r);
+      await settle();
+      expect(r.state.opened).toEqual([
+        {
+          x: 30,
+          y: 40,
+          anchor: { anchorPath: found.path, tag: "a", text: "Pricing", pickRect: found.rect },
+        },
+      ]);
+    });
+
+    test("a click where the pointer rested takes the hover's answer without asking again", async () => {
+      let asks = 0;
+      const r = rig({ picker: async () => (asks++, found) });
+      move(r, 30, 40);
+      await settle();
+      click(r);
+      await settle();
+      expect(asks).toBe(1);
+      expect(r.state.opened[0].anchor.anchorPath).toBe(found.path);
+    });
+
+    test("an id anchors by id", async () => {
+      const r = rig({ picker: async () => ({ ...found, id: "buy", path: "x:nth-of-type(1)" }) });
+      click(r);
+      await settle();
+      expect(r.state.opened[0].anchor.anchorId).toBe("buy");
+      expect("anchorPath" in r.state.opened[0].anchor).toBe(false);
+    });
+
+    test("no element, a failed ask: a spot", async () => {
+      for (const picker of [async () => null, async () => Promise.reject(new Error("x"))] as AnnPicker[]) {
+        const r = rig({ picker });
+        click(r);
+        await settle();
+        expect(r.state.opened[0].anchor).toEqual({ kind: "point", x: 30, y: 40 });
+      }
+    });
+
+    test("the Point tool is a spot with no ask; Alt flips either tool", async () => {
+      let asks = 0;
+      const picker: AnnPicker = async () => (asks++, found);
+      const point = rig({ tool: "point", picker });
+      move(point, 30, 40);
+      click(point);
+      await settle();
+      expect(asks).toBe(0);
+      expect(point.state.opened[0].anchor.kind).toBe("point");
+      const alt = rig({ tool: "element", picker });
+      click(alt, { altKey: true });
+      await settle();
+      expect(alt.state.opened[0].anchor.kind).toBe("point");
+      const flipped = rig({ tool: "point", picker });
+      click(flipped, { altKey: true });
+      await settle();
+      expect(flipped.state.opened[0].anchor.anchorPath).toBe(found.path);
+    });
+
+    test("a walkthrough's click marks the element, wordless", async () => {
+      const r = rig({ recording: true, picker: async () => found });
+      click(r);
+      await settle();
+      expect(r.state.marked).toHaveLength(1);
+      expect(r.state.marked[0].anchorPath).toBe(found.path);
+      expect(r.state.opened).toHaveLength(0);
+    });
+
+    test("a later point click outdates a pick still pending", async () => {
+      let answer: (el: AnnPicked | null) => void = () => {};
+      const r = rig({ picker: () => new Promise((res) => (answer = res)) });
+      click(r);
+      click(r, { altKey: true, clientX: 90, clientY: 99 });
+      expect(r.state.opened).toHaveLength(1);
+      answer(found);
+      await settle();
+      expect(r.state.opened).toHaveLength(1);
+      expect(r.state.opened[0].anchor).toEqual({ kind: "point", x: 90, y: 99 });
+    });
+
+    test("an answer from an earlier round (disarmed and armed again) makes no note", async () => {
+      let answer: (el: AnnPicked | null) => void = () => {};
+      const r = rig({ epoch: 1, picker: () => new Promise((res) => (answer = res)) });
+      click(r);
+      r.state.epoch = 2;
+      answer(null);
+      await settle();
+      expect(r.state.opened).toHaveLength(0);
+      expect(r.state.markedPoints).toHaveLength(0);
+    });
+
+    test("a walkthrough keeps every click while an earlier pick is pending", async () => {
+      const answers: Array<(el: AnnPicked | null) => void> = [];
+      const r = rig({ recording: true, picker: () => new Promise((res) => answers.push(res)) });
+      click(r);
+      click(r, { clientX: 50 });
+      answers[0](null);
+      answers[1](found);
+      await settle();
+      expect(r.state.markedPoints).toHaveLength(1);
+      expect(r.state.marked).toHaveLength(1);
+    });
+
+    test("an answer that arrives after the round ended makes no note", async () => {
+      const r = rig({ picker: async () => found });
+      click(r);
+      r.state.armed = false;
+      await settle();
+      expect(r.state.opened).toHaveLength(0);
+    });
   });
 
   test("nothing under the click is a POINT note in page coordinates", () => {

@@ -437,6 +437,20 @@ export function placeHl(hl: HTMLElement | null, el: Element): void {
   hl.style.height = r.height + "px";
 }
 
+/** The ring on a box that is not an element of this document (a web page's
+ *  element, found on a tab's picture). */
+export function placeHlRect(
+  hl: HTMLElement | null,
+  r: { left: number; top: number; width: number; height: number },
+): void {
+  if (!hl) return;
+  hl.style.display = "block";
+  hl.style.left = r.left + "px";
+  hl.style.top = r.top + "px";
+  hl.style.width = r.width + "px";
+  hl.style.height = r.height + "px";
+}
+
 /** Nothing to hide is the same outcome as hidden (T:7690). */
 export function hideHl(hl: HTMLElement | null): void {
   if (hl) hl.style.display = "none";
@@ -532,6 +546,8 @@ export function pinSpotOf(
     return pointXY(c, (doc && doc.defaultView) || (xo ? ANN_XO_SCROLL : null));
   }
   const el = doc ? resolve(c, doc) : null;
+  // An element of a web page, seen on a tab's picture: the box native found.
+  if (!el && c.pickRect) return elementPinXY(c, c.pickRect, c.pickRect, false);
   if (!el) return null; // detached / frame not loaded: the chip still shows it
   return elementPinXY(c, contentBox(el), rectOf(el), !!intrinsicOf(el));
 }
