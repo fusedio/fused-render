@@ -740,10 +740,10 @@ SPEAKER_TEMPLATE = r"""(() => {
     const cur = Array.from(speaking.entries()).filter(([n]) => !you.has(n)).sort((a, b) => (b[1] === "captions") - (a[1] === "captions"));
     const key = cur.map((x) => x[0]).join("\u0001");
     if (key !== lastKey) { lastKey = key; tl.push([t / 1000, cur.map((x) => x[0]), cur.map((x) => x[1])]); if (tl.length > 400) tl.shift(); }
-    // Who is in the call: joins after the first 3 s; leaves only from the People panel.
+    // Who is in the call: joins after the first 1.5 s; leaves only from the People panel.
     for (const n of names) {
       if (you.has(n)) continue;
-      if (!seen.has(n) && base !== null && t - base > 3000) joined.push([t / 1000, n]);
+      if (!seen.has(n) && base !== null && t - base > 1500) joined.push([t / 1000, n]);
       seen.set(n, t);
     }
     if (base === null) base = t;
