@@ -332,6 +332,30 @@ def convert_buffer(converter, buffer, source, target) -> bytes:
 # ---- the recogniser ---------------------------------------------------------------------
 
 
+def why_stopped(kind: str | None, message: str | None = None, returncode: int | None = None) -> str:
+    """The reason the speech engine stopped, as one plain line for the tab's
+    "Can't listen" line: from the helper's last word (`done`'s error type and
+    message), else from how its process ended."""
+    message = _clean(message)[:160] if message else ""
+    if kind == "model_loading":
+        return "Apple's speech model is still downloading for this Mac; try again in a few minutes."
+    if kind == "unavailable":
+        return (message[0].upper() + message[1:] + ".") if message else \
+            "Apple's speech model is not supported on this Mac or macOS version."
+    if kind == "bad_request" and message:
+        return message[0].upper() + message[1:] + "."
+    if kind:
+        return "The speech engine failed: %s." % message if message else "The speech engine failed."
+    if returncode is not None and returncode < 0:
+        # Killed by a signal with no last word: macOS ends a process that
+        # touches a privacy-protected service it was refused.
+        return ("macOS stopped the speech engine: allow Speech Recognition and the Microphone "
+                "for Fused Render in System Settings → Privacy & Security.")
+    if returncode:
+        return "The speech engine quit unexpectedly (code %d)." % returncode
+    return "The speech engine stopped."
+
+
 class AppleRecognizer:
     """Apple's on-device SpeechAnalyzer through `fused-apple-ai listen`
     (ai/apple/helper/main.swift): PCM in on stdin, NDJSON text out. Calls
@@ -343,6 +367,7 @@ class AppleRecognizer:
         self._on_segment, self._on_state, self._locale = on_segment, on_state, locale
         self._proc: subprocess.Popen | None = None
         self._lock = threading.Lock()
+        self._killed = False
 
     @staticmethod
     def problem() -> str | None:
@@ -383,14 +408,17 @@ class AppleRecognizer:
                 self._on_state("installing", None)
             elif kind == "done":
                 ended = True
-                err = f.get("error") or {}
-                self._on_state("done" if f.get("ok") else "error", err.get("message"))
-        proc.wait()
-        if not ended:
+                err = f.get("error") if isinstance(f.get("error"), dict) else {}
+                if f.get("ok"):
+                    self._on_state("done", None)
+                else:
+                    self._on_state("error", why_stopped(str(err.get("type") or "ai_error"), err.get("message")))
+        code = proc.wait()
+        if not ended and not self._killed:
             # Killed or crashed with no last word (macOS refusing a
             # permission kills the process): the session must not sit on
-            # "Listening" hearing nothing.
-            self._on_state("error", None)
+            # "Listening" hearing nothing, and says why it can tell.
+            self._on_state("error", why_stopped(None, None, code))
 
     def write(self, pcm: bytes) -> None:
         with self._lock:
@@ -424,6 +452,7 @@ class AppleRecognizer:
 
     def kill(self) -> None:
         """Stop now, finalizing nothing (the preference went off)."""
+        self._killed = True
         with self._lock:
             proc, self._proc = self._proc, None
         if proc is None:
@@ -538,9 +567,11 @@ class Session:
             if who == WHO_MIC and self.state == LISTENING:
                 # The call's side still works: only your voice goes unheard.
                 self._recs.pop(WHO_MIC, None)
-                self._note("Your voice is not transcribed: the speech engine stopped for the microphone.")
+                self._note("Your voice is not transcribed: %s" % (_clean(detail)[:160] if detail else
+                                                                    "the speech engine stopped for the microphone."))
             else:
-                self._set(ERROR, "Transcribing stopped: the speech engine failed. Turn Listen off and on to retry.")
+                why = _clean(detail)[:200] if detail else "The speech engine failed."
+                self._set(ERROR, "%s Turn Listen off and on to retry." % why)
 
     def _note(self, line: str) -> None:
         with self._lock:

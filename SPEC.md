@@ -15547,7 +15547,9 @@ links go to the default browser (§12), and nothing of this section is drawn.
   model (SpeechAnalyzer, macOS 26 on Apple silicon; the model downloads
   once, from Apple, through the OS). While on, the bar shows a pill
   ("Starting…" with what it waits for, "Listening", or "Can’t listen" with
-  the fix), the tab wears a dashed accent outline (the driven mark's twin,
+  why and the fix: not supported here, the model still downloading, macOS
+  refusing a permission; a narrow bar shows its dot alone, the words in its
+  tooltip), the tab wears a dashed accent outline (the driven mark's twin,
   caption "Claude is listening to this tab") and the open side panel ends in
   "Claude is listening to <site>" with Stop. A press on the pill or Stop
   turns it off. The chat's `browser_listen` turns it on only through the
@@ -15561,4 +15563,8 @@ links go to the default browser (§12), and nothing of this section is drawn.
   transcript text reaches the model only through `browser_transcript` while
   that tab's switch is on; the switch is per tab, in memory, never kept
   across restarts, and goes off when the tab closes or leaves the site it
-  was turned on for; nothing records while the preference is off (D1764).
+  was turned on for; nothing records while the preference is off: it and
+  Browser tabs must both be on for the ear, the pill, the tab's mark and the
+  panel's row, and either going off ends every tab's listening at once
+  (capture and recogniser stopped, nothing more kept, the transcript
+  refused) (D1764).

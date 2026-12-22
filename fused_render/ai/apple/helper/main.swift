@@ -364,6 +364,12 @@ func transcribe(_ request: [String: Any]) async {
 /// here, since SpeechAnalyzer traps on a buffer whose format only resembles
 /// the one it asked for (see `pcmStream`).
 func listen(_ request: [String: Any]) async {
+    // Errors carry the reason the person sees in the tab's "Can't listen"
+    // line (browser_listen.why_stopped): not supported here, the model still
+    // downloading, or what the framework said.
+    guard SpeechTranscriber.isAvailable else {
+        fail("unavailable", "Apple's speech model is not supported on this Mac or macOS version")
+    }
     let asked = (request["locale"] as? String).map { Locale(identifier: $0) } ?? Locale.current
     guard let locale = await SpeechTranscriber.supportedLocale(equivalentTo: asked) else {
         let supported = await SpeechTranscriber.supportedLocales.map { $0.identifier(.bcp47) }.sorted().joined(separator: ", ")
@@ -376,6 +382,10 @@ func listen(_ request: [String: Any]) async {
             frame("assets", ["state": "installing"])
             try await install.downloadAndInstall()
         }
+    } catch {
+        fail("model_loading", "Apple's speech model is still downloading or could not be fetched (\(error.localizedDescription))")
+    }
+    do {
         guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber]),
               let source = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16000,
                                          channels: 1, interleaved: true) else {
@@ -396,43 +406,66 @@ func listen(_ request: [String: Any]) async {
                                   "text": text, "final": result.isFinal])
             }
         }
-        try await analyzer.start(inputSequence: input)
+        do {
+            try await analyzer.start(inputSequence: input)
+        } catch {
+            fail("ai_error", "Apple's speech engine would not start (\(error.localizedDescription))")
+        }
         frame("ready", ["locale": locale.identifier(.bcp47)])
+        // One chunk handed to the analyzer, converted to its format.
+        let emit: (Data, Int64) -> Void = { chunk, at in
+            let frames = AVAudioFrameCount(chunk.count / 2)
+            guard frames > 0, let raw = AVAudioPCMBuffer(pcmFormat: source, frameCapacity: frames) else { return }
+            raw.frameLength = frames
+            chunk.withUnsafeBytes { bytes in
+                if let dest = raw.int16ChannelData?[0], let base = bytes.baseAddress {
+                    memcpy(dest, base, Int(frames) * 2)
+                }
+            }
+            var buffer = raw
+            if let converter {
+                let ratio = format.sampleRate / source.sampleRate
+                guard let out = AVAudioPCMBuffer(pcmFormat: format,
+                                                 frameCapacity: AVAudioFrameCount(Double(frames) * ratio) + 32) else { return }
+                var fed = false
+                var error: NSError?
+                converter.convert(to: out, error: &error) { _, status in
+                    if fed { status.pointee = .noDataNow; return nil }
+                    fed = true
+                    status.pointee = .haveData
+                    return raw
+                }
+                if error != nil || out.frameLength == 0 { return }
+                buffer = out
+            }
+            builder.yield(AnalyzerInput(buffer: buffer, bufferStartTime: CMTime(value: at, timescale: 16000)))
+        }
         // stdin on its own thread: a blocking read must not hold the
-        // analyzer's tasks. 100 ms per read; the clock is the sample count.
+        // analyzer's tasks. Reads of up to 100 ms are GATHERED into chunks of
+        // at least `chunkFrames` before the analyzer gets them: an Apple
+        // forum report (thread 818005) has `start(inputSequence:)` failing on
+        // macOS 26.3 when fed chunks under 4096 frames. 0.3 s at 16 kHz =
+        // 4800 frames adds at most ~0.3 s to the first words' latency; the
+        // remainder is flushed at EOF. The clock is the sample count; an odd
+        // trailing byte waits for its pair.
+        let chunkFrames = 4800
         let reader = Task.detached {
             let handle = FileHandle.standardInput
             var written: Int64 = 0
+            var pending = Data()
             while true {
                 let data = handle.readData(ofLength: 3200)
                 if data.isEmpty { break }
-                let frames = AVAudioFrameCount(data.count / 2)
-                guard frames > 0, let raw = AVAudioPCMBuffer(pcmFormat: source, frameCapacity: frames) else { continue }
-                raw.frameLength = frames
-                data.withUnsafeBytes { bytes in
-                    if let dest = raw.int16ChannelData?[0], let base = bytes.baseAddress {
-                        memcpy(dest, base, Int(frames) * 2)
-                    }
+                pending.append(data)
+                if pending.count >= chunkFrames * 2 {
+                    let whole = pending.count - pending.count % 2
+                    emit(pending.prefix(whole), written)
+                    written += Int64(whole / 2)
+                    pending = Data(pending.suffix(from: pending.startIndex + whole))
                 }
-                var buffer = raw
-                if let converter {
-                    let ratio = format.sampleRate / source.sampleRate
-                    guard let out = AVAudioPCMBuffer(pcmFormat: format,
-                                                     frameCapacity: AVAudioFrameCount(Double(frames) * ratio) + 32) else { continue }
-                    var fed = false
-                    var error: NSError?
-                    converter.convert(to: out, error: &error) { _, status in
-                        if fed { status.pointee = .noDataNow; return nil }
-                        fed = true
-                        status.pointee = .haveData
-                        return raw
-                    }
-                    if error != nil || out.frameLength == 0 { continue }
-                    buffer = out
-                }
-                builder.yield(AnalyzerInput(buffer: buffer,
-                                            bufferStartTime: CMTime(value: written, timescale: 16000)))
-                written += Int64(frames)
+            }
+            if pending.count >= 2 {
+                emit(pending.prefix(pending.count - pending.count % 2), written)
             }
             builder.finish()
         }

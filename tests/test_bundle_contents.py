@@ -876,3 +876,13 @@ def test_all_covers_everything_cli_installs():
     all_direct, all_extras = flatten("all")
     assert cli_direct <= all_direct, f"`[all]` lacks {sorted(cli_direct - all_direct)} from `[cli]`"
     assert cli_extras <= all_extras
+
+
+def test_the_app_declares_its_microphone_and_speech_usage_strings():
+    """macOS kills a process that touches the microphone or speech
+    recognition with no usage string in the bundle (Listen, D1764)."""
+    plist = _packaging_module().OPTIONS["plist"]
+    for key in ("NSMicrophoneUsageDescription", "NSSpeechRecognitionUsageDescription"):
+        text = plist.get(key)
+        assert isinstance(text, str) and len(text) > 20 and text.endswith("."), key
+    assert "on this Mac" in plist["NSSpeechRecognitionUsageDescription"]
