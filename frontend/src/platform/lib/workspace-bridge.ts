@@ -246,6 +246,12 @@ export interface WorkspaceHostApi {
    *  goes as that chat's next message — or, with no chat bound, as a new web
    *  chat's first, started on the tab. */
   runTabPill?(win: Window, prompt: string): void;
+  /** A CHAT A CALL STARTED FOR BROWSER TAB `win` (D1791/D1792): the tab
+   *  carries it from now on (its address's `chat=`, the server's web record). */
+  bindTabChat?(win: Window, session: string): void;
+  /** "Open in chat" on a question card over tab `win` (D1791): the panel
+   *  opens on chat `session`. */
+  openTabChat?(win: Window, session: string): void;
   /** THE TASKS PAGE IN A TAB ASKS FOR A DIALOG OVER THE WHOLE WINDOW (§56
    *  WS-49): `req` is plain data (shell/tasks-tab-lib `TasksDialogRequest`),
    *  drawn by the host's document — a modal inside the tab's frame covers
@@ -340,6 +346,8 @@ export function bootWorkspaceHost(fallback: (url: string) => void, opts?: { brow
     panelChat: () => impl?.panelChat?.() ?? null,
     panelOpen: () => impl?.panelOpen?.() ?? false,
     runTabPill: (win, prompt) => impl?.runTabPill?.(win, prompt),
+    bindTabChat: (win, session) => impl?.bindTabChat?.(win, session),
+    openTabChat: (win, session) => impl?.openTabChat?.(win, session),
     tasksDialog: (win, req) => impl?.tasksDialog?.(win, req) ?? null,
     closeTasksDialog: (win, id) => impl?.closeTasksDialog?.(win, id),
     // Browser tabs (SPEC §58) exist only where the feature is on: a page

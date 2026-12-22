@@ -52,7 +52,7 @@ import { usePanelOpen, useWorkspacePlace, workspaceHost, type BrowserPort, type 
 import { getBrowserSite } from "@platform/lib/api";
 import { profileById, profilesNeedRestart, restartForProfiles, useBrowserProfiles } from "@platform/lib/browser-profiles";
 import { displayName } from "@platform/lib/flavor";
-import type { BrowserNativeEvent, BrowserPickedElement } from "@platform/lib/browser-native";
+import type { BrowserNativeEvent, BrowserPickedElement, CallCard } from "@platform/lib/browser-native";
 import { useCanvasesFeature } from "@apps/canvases/feature-flag";
 import {
   adoptIdOf,
@@ -84,6 +84,8 @@ import { openProfileMenu, ProfileButton, ProfileGone } from "./ProfileButton";
 import { ListenControl, useListenOffered } from "./ListenControl";
 // Suggestion pills on the page while the panel is closed (D1784, BT-29).
 import { PagePills, usePagePillsOn } from "./PagePills";
+// Questions from the call and their answers over the page (D1791, BT-34).
+import { CallCards } from "./CallCards";
 import { addDismissed, dismissKey, pagePillsAsk, readDismissed } from "./page-pills-lib";
 import { notePillClick, type PillTarget } from "@apps/claude/ui/SuggestionPills";
 import type { ListenMark } from "./browser-lib";
@@ -189,6 +191,8 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
   // screen, the preference, and this session's dismissed sites.
   const panelOpen = usePanelOpen(!!api);
   const [fullscreen, setFullscreen] = useState(false);
+  // The question cards over the page while the tab listens (D1791, BT-34).
+  const [callCards, setCallCards] = useState<CallCard[]>([]);
   const pagePillsOn = usePagePillsOn(!!api);
   const [pillsHidden, setPillsHidden] = useState(() => readDismissed(sessionStore()));
   useEffect(() => {
@@ -446,6 +450,13 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
         return;
       case "fullscreen":
         setFullscreen(e.on);
+        return;
+      case "call-cards":
+        setCallCards(e.cards);
+        return;
+      case "call-chat":
+        // A chat a call started for this tab (D1791/D1792): the tab carries it.
+        workspaceHost()?.bindTabChat?.(window, e.chat);
         return;
       default:
         // `close`: the host closes this tab.
@@ -1165,6 +1176,13 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
         <ProfileButton api={api} profile={tab.profile} on={tab.on} url={startPage ? null : url} />
         {loading && <div className="browser-progress" aria-hidden="true" />}
       </div>
+      <CallCards
+        cards={callCards}
+        slotRef={slotRef}
+        hidden={!api || !tab.on || tab.gone || fullscreen}
+        listening={heard !== null}
+        onOpenChat={(chat) => workspaceHost()?.openTabChat?.(window, chat)}
+      />
       {(() => {
         const key = dismissKey(url, startPage);
         const ask =

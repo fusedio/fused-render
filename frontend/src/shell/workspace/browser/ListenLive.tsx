@@ -9,8 +9,21 @@
 // the speech model downloading), listening, not hearing the others, can't
 // listen (with the reason; Dismiss), stopped (a moment, then gone).
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ChevronDown, ChevronUp } from "lucide-react";
-import { captionsLine, detailsLine, elapsedText, lastLine, notHearingLine, useListenLive, type ListenLive as Live } from "./listen-live";
+import { ChevronDown, ChevronUp, X } from "lucide-react";
+import {
+  callNotesLine,
+  captionsLine,
+  clearCallNotes,
+  detailsLine,
+  elapsedText,
+  lastLine,
+  notHearingLine,
+  useCallNotes,
+  useListenLive,
+  type CallNotes,
+  type ListenLive as Live,
+} from "./listen-live";
+import { summariseCallNow } from "@platform/lib/api";
 
 export interface PanelListen {
   view: string;
@@ -38,7 +51,12 @@ function Level({ who, level, note }: { who: string; level: number; note: string 
   );
 }
 
-export function ListenLive({ mark, onStop }: { mark: PanelListen | null; onStop: () => void }) {
+export function ListenLive({ mark, onStop, onOpenNotes }: { mark: PanelListen | null; onStop: () => void; onOpenNotes?: (path: string) => void }) {
+  // AFTER THE CALL (D1792): its notes' line, once listening is off.
+  const ended = useCallNotes();
+  useEffect(() => {
+    if (mark) clearCallNotes();
+  }, [mark?.view]);
   // Stopped: the last mark stays a moment with "Stopped", then the view goes.
   const last = useRef<PanelListen | null>(null);
   const [stopped, setStopped] = useState(false);
@@ -74,6 +92,7 @@ export function ListenLive({ mark, onStop }: { mark: PanelListen | null; onStop:
     const t = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(t);
   }, [mark]);
+  if (!mark && ended) return <CallEnded notes={ended} onOpenNotes={onOpenNotes} />;
   if (!shown) return null;
   const toggle = () => setFolded((f) => !f);
   const state = !mark ? "stopped" : mark.state;
@@ -161,5 +180,55 @@ function Lines({ pic }: { pic: Live | null }) {
         </li>
       ))}
     </ol>
+  );
+}
+
+/** The live view's last state (D1792): "Call ended · Writing notes…", then
+ *  "Notes saved" with Open notes, or "Summary pending" with Summarise now. */
+function CallEnded({ notes, onOpenNotes }: { notes: CallNotes; onOpenNotes?: (path: string) => void }) {
+  const [asking, setAsking] = useState(false);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    setAsking(false);
+    setFailed(false);
+  }, [notes.state, notes.path]);
+  const summarise = () => {
+    setAsking(true);
+    setFailed(false);
+    summariseCallNow(notes.path).then(
+      () => undefined,
+      () => {
+        setAsking(false);
+        setFailed(true);
+      },
+    );
+  };
+  const busy = notes.state === "summarising" || asking;
+  return (
+    <section className={"listen-live is-ended is-" + notes.state} role="region" aria-label="The call ended" aria-live="polite">
+      <div className="listen-live-head">
+        <span className="listen-live-dot" aria-hidden="true" />
+        <span className="listen-live-title is-static">
+          <span className="listen-live-words">
+            Call ended
+            <span className={"listen-live-sub" + (notes.state === "pending" ? " is-warn" : "")}> · {asking && notes.state === "pending" ? "Writing notes…" : callNotesLine(notes.state)}</span>
+            {failed ? <span className="listen-live-sub is-warn"> · Could not start; try again</span> : null}
+          </span>
+        </span>
+        {notes.state === "pending" ? (
+          <button type="button" className="btn btn-secondary listen-live-stop" disabled={busy} onClick={summarise}>
+            Summarise now
+          </button>
+        ) : null}
+        {notes.path && onOpenNotes && !busy ? (
+          <button type="button" className="btn btn-secondary listen-live-stop" onClick={() => onOpenNotes(notes.path)}>
+            Open notes
+          </button>
+        ) : null}
+        <button type="button" className="listen-live-x" aria-label="Dismiss" data-hint="Dismiss" onClick={clearCallNotes}>
+          <X size={12} strokeWidth={2} aria-hidden="true" />
+        </button>
+      </div>
+    </section>
   );
 }

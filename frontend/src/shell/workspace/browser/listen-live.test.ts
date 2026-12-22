@@ -53,3 +53,12 @@ describe("listen live view", () => {
     clearListenLive("w9");
   });
 });
+
+describe("the ended call's line (D1792)", () => {
+  test("words per state", async () => {
+    const { callNotesLine } = await import("./listen-live");
+    expect(callNotesLine("summarising")).toBe("Writing notes…");
+    expect(callNotesLine("saved")).toBe("Notes saved");
+    expect(callNotesLine("pending")).toBe("Summary pending");
+  });
+});

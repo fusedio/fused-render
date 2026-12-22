@@ -1759,6 +1759,39 @@ export default function WorkspaceHost({
     if (folder) askClaude(folder, prompt);
   };
 
+  // A CHAT A CALL STARTED FOR A BROWSER TAB (D1791/D1792): bound to the tab
+  // as a chat started on it is (`attachWebChat`).
+  const bindTabChat = (win: Window, sid: string) => {
+    const id = st.order.find((x) => frames.get(x)?.contentWindow === win);
+    const t = id ? st.tabs.get(id) : undefined;
+    if (!id || !t || !sid) return;
+    const href = readFrameLoc(frames.get(id)) ?? t.url;
+    if (!isBrowserUrl(href) || chatOf(href)) return;
+    attachWebChat(id, sid, profileOf(href) ?? defaultProfileId(), webUrlOf(href));
+  };
+
+  // "OPEN IN CHAT" ON A QUESTION CARD (D1791): the panel on that chat.
+  const openTabChat = (win: Window, sid: string) => {
+    const id = st.order.find((x) => frames.get(x)?.contentWindow === win);
+    const t = id ? st.tabs.get(id) : undefined;
+    if (!id || !t || !sid) return;
+    const said = liveInfo(R.places.get(id), frames.get(id))?.place as RailPlace | undefined;
+    const placeNow = said ?? t.place;
+    const folder = placeNow && placeNow.kind === "folder" ? placeNow.dir : config.fused_dir;
+    const view = viewForSession(sid) ?? (folder ? { kind: "chat" as const, file: folder, query: "session_id=" + encodeURIComponent(sid) } : null);
+    if (view) void openRightView(view);
+  };
+
+  // AN ENDED CALL'S SUMMARY (D1792): the panel opens on it only when the
+  // tab is the one on screen and the panel is closed; otherwise the chat's
+  // own unread mark tells.
+  const openCallSummary = (tab: string | null, sid: string, shown: boolean) => {
+    if (!tab || !shown || tab !== st.active || parseRight(st.right)) return;
+    const frame = frames.get(tab);
+    const win = frame?.contentWindow;
+    if (win) openTabChat(win, sid);
+  };
+
   // A CANVAS TASK'S DOOR names only its session (classifyNav `session`): the
   // task is found in the shared listing (else the pulse) and its chat opens
   // on the right, with the door's other params (`query`: a `msg`, `run`,
@@ -2372,8 +2405,8 @@ export default function WorkspaceHost({
 
   // Handlers close over `st` and stable maps but are re-created per render, so
   // the effects below read them through a ref.
-  const live = useRef({ modeHost, onPopState, open, close, requestClose, openHref, openInNewTab, openRightView, takeHop, takeModeSwitch, adoptArrival, publishPlace, tabArmed, pageArm, hostUrl, replaceMirror, askClaude, runTabPill, newTab, searchKey, openTabs, switchToTab, askTasksDialog, closeTasksDialog, onShared, reopenClosed, reopenTab, activate, appendTab });
-  live.current = { modeHost, onPopState, open, close, requestClose, openHref, openInNewTab, openRightView, takeHop, takeModeSwitch, adoptArrival, publishPlace, tabArmed, pageArm, hostUrl, replaceMirror, askClaude, runTabPill, newTab, searchKey, openTabs, switchToTab, askTasksDialog, closeTasksDialog, onShared, reopenClosed, reopenTab, activate, appendTab };
+  const live = useRef({ modeHost, onPopState, open, close, requestClose, openHref, openInNewTab, openRightView, takeHop, takeModeSwitch, adoptArrival, publishPlace, tabArmed, pageArm, hostUrl, replaceMirror, askClaude, runTabPill, bindTabChat, openTabChat, openCallSummary, newTab, searchKey, openTabs, switchToTab, askTasksDialog, closeTasksDialog, onShared, reopenClosed, reopenTab, activate, appendTab });
+  live.current = { modeHost, onPopState, open, close, requestClose, openHref, openInNewTab, openRightView, takeHop, takeModeSwitch, adoptArrival, publishPlace, tabArmed, pageArm, hostUrl, replaceMirror, askClaude, runTabPill, bindTabChat, openTabChat, openCallSummary, newTab, searchKey, openTabs, switchToTab, askTasksDialog, closeTasksDialog, onShared, reopenClosed, reopenTab, activate, appendTab };
   // The rail's + (and a new tab's new chat), set where its target is known.
   const openHomeRef = useRef<(overTab?: boolean, carry?: string, landed?: () => void) => void>(noop);
   // The active tab as a web tab, read at a panel chat's first send (D1742).
@@ -2523,6 +2556,7 @@ export default function WorkspaceHost({
           // The strip redraws a driven tab's mark (D1745), a listening
           // tab's (D1781) and a sharing tab's (D1785).
           driveChanged: () => rerender(),
+          callSummary: (tab, sid, shown) => live.current.openCallSummary(tab, sid, shown),
         })
       : null;
     browserCtl.current = browser;
@@ -2567,6 +2601,8 @@ export default function WorkspaceHost({
       panelChat: () => panelChatOf(parseRight(S.current?.right ?? null)),
       panelOpen: () => !!parseRight(S.current?.right ?? null),
       runTabPill: (win, prompt) => live.current.runTabPill(win, String(prompt)),
+      bindTabChat: (win, session) => live.current.bindTabChat(win, String(session)),
+      openTabChat: (win, session) => live.current.openTabChat(win, String(session)),
       tasksDialog: (win, req) => live.current.askTasksDialog(win, req),
       closeTasksDialog: (win, id) => live.current.closeTasksDialog(win, String(id)),
       pageUrl: () => {
@@ -3329,6 +3365,7 @@ export default function WorkspaceHost({
       noBack={isTasksUrl(activeUrl) || isBotsUrl(activeUrl)}
       listening={panelListening}
       onStopListening={stopPanelListening}
+      onOpenNotes={(path) => void openInNewTab(urlForFsPath(path))}
     />
   );
 

@@ -168,7 +168,55 @@ export type BrowserNativeEvent =
     }
   /** The page entered (`on`) or left its own full screen, a video's
    *  (D1784): the suggestion pills on the page step aside while it is. */
-  | { type: "fullscreen"; id: string; on: boolean };
+  | { type: "fullscreen"; id: string; on: boolean }
+  /** The question cards over this view's page (D1791): the whole list each
+   *  time; empty takes them all away. */
+  | { type: "call-cards"; id: string; cards: CallCard[] }
+  /** A chat a call started for this view (D1791/D1792): the page binds it. */
+  | { type: "call-chat"; id: string; chat: string }
+  /** An ended call's notes (D1792): being written, saved, or pending;
+   *  `shown`: the tab was on screen as it ended. */
+  | { type: "call-notes"; id: string; state: CallNotesState; site: string; path: string; chat: string; shown: boolean };
+
+/** A question asked on the call and its answer as the chat gives it (D1791). */
+export type CallCardState = "asking" | "answering" | "waiting" | "answered" | "none" | "skipped" | "failed";
+const CALL_CARD_STATES: readonly CallCardState[] = ["asking", "answering", "waiting", "answered", "none", "skipped", "failed"];
+export interface CallCard {
+  id: string;
+  who: string;
+  question: string;
+  state: CallCardState;
+  answer: string;
+  note: string;
+  chat: string;
+  /** When it was asked, epoch seconds. */
+  at: number;
+}
+export type CallNotesState = "summarising" | "saved" | "pending";
+const CALL_NOTES_STATES: readonly CallNotesState[] = ["summarising", "saved", "pending"];
+
+/** A `call-cards` list, checked and capped (native already did; the page
+ *  checks again). */
+export function callCardsOf(v: unknown): CallCard[] {
+  if (!Array.isArray(v)) return [];
+  const out: CallCard[] = [];
+  for (const c of v.slice(-4)) {
+    if (!c || typeof c !== "object") continue;
+    const r = c as Record<string, unknown>;
+    if (typeof r.id !== "string" || !r.id || !CALL_CARD_STATES.includes(r.state as CallCardState)) continue;
+    out.push({
+      id: r.id.slice(0, 40),
+      who: (typeof r.who === "string" && r.who.trim() ? r.who : "Someone").slice(0, 60),
+      question: str(r.question).slice(0, 240),
+      state: r.state as CallCardState,
+      answer: str(r.answer).slice(0, 1200),
+      note: str(r.note).slice(0, 120),
+      chat: typeof r.chat === "string" && CHAT_ID_RE.test(r.chat) ? r.chat : "",
+      at: num(r.at),
+    });
+  }
+  return out;
+}
 
 /** The call's captions: no reader for the site, off, on, giving lines, or
  *  used as the transcript while the call's audio is silent (D1787). */
@@ -309,6 +357,22 @@ export function parseBrowserNativeEvent(detail: unknown): BrowserNativeEvent | n
         : null;
     case "share":
       return isViewId(d.id) ? { type: "share", id: d.id, on: bool(d.on) } : null;
+    case "call-cards":
+      return isViewId(d.id) ? { type: "call-cards", id: d.id, cards: callCardsOf(d.cards) } : null;
+    case "call-chat":
+      return isViewId(d.id) && typeof d.chat === "string" && CHAT_ID_RE.test(d.chat) ? { type: "call-chat", id: d.id, chat: d.chat } : null;
+    case "call-notes":
+      return isViewId(d.id)
+        ? {
+            type: "call-notes",
+            id: d.id,
+            state: CALL_NOTES_STATES.includes(d.state as CallNotesState) ? (d.state as CallNotesState) : "pending",
+            site: str(d.site).slice(0, 200),
+            path: str(d.path).slice(0, 4096),
+            chat: typeof d.chat === "string" && CHAT_ID_RE.test(d.chat) ? d.chat : "",
+            shown: d.shown === true,
+          }
+        : null;
     default:
       return null;
   }

@@ -2053,3 +2053,35 @@ html.ws-panel-detaching * {
 :root.tasks-left .modal-overlay.modal-popover.closing .modal-dialog {
   transform: translateX(-6px);
 }
+/* The ended call's line (D1792): "Call ended · Notes saved", Open notes. */
+.listen-live.is-ended .listen-live-dot {
+  background: var(--fg-muted);
+}
+.listen-live.is-ended.is-saved .listen-live-dot {
+  background: var(--success, var(--accent));
+}
+.listen-live.is-ended.is-summarising .listen-live-dot {
+  animation: listen-live-breathe 2.4s ease-in-out infinite;
+  background: var(--accent);
+}
+@media (prefers-reduced-motion: reduce) {
+  .listen-live.is-ended.is-summarising .listen-live-dot { animation: none; }
+}
+.listen-live-x {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--fg-muted);
+  cursor: pointer;
+}
+.listen-live-x:hover {
+  color: var(--fg);
+  background: color-mix(in srgb, var(--fg) 8%, transparent);
+}

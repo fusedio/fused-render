@@ -4,7 +4,7 @@
 // avatar", the shape claude.ai / v0 / ChatGPT all settled on).
 import { memo, useMemo, type MouseEvent as ReactMouseEvent } from "react";
 
-import { SquareTerminal, Undo2 } from "lucide-react";
+import { Phone, SquareTerminal, Undo2 } from "lucide-react";
 import { PickCheck, pickContextHandler, pickRootProps, type TurnPick } from "./TurnPick";
 import { cn } from "@platform/lib/utils";
 import { parseTerminalAsk } from "@platform/lib/terminalFocus";
@@ -14,6 +14,7 @@ import { splitCommand } from "../protocol/commands";
 import { liveTailFrom, type TurnPlan } from "../protocol/exchanges";
 import { unansweredNotices } from "../protocol/unanswered";
 import { CONTINUE_PROMPT_NOTE, isContinuePrompt } from "../protocol/quota";
+import { fromTheCall } from "../protocol/call-tag";
 import { INTERRUPT_MARK, isInterruptMark, isMarkerOnly, parseInbound, type AnnotationWire } from "../protocol/wire";
 import type { Viewable } from "./attachApi";
 import { MarkerText } from "./AttachIcon";
@@ -315,6 +316,15 @@ export const Turn = memo(function Turn({
               <UserBubbleBody turn={turn} notes={notes} />
             ) : isMarkerOnly(turn.text) ? (
               <MarkerText text={turn.text} />
+            ) : fromTheCall(turn.text) !== null ? (
+              // A turn a call started (D1791/D1792): a small tag, then its words.
+              <>
+                <span className="chat-call-tag">
+                  <Phone size={11} aria-hidden="true" />
+                  From the call
+                </span>
+                <UserWords text={fromTheCall(turn.text) ?? ""} />
+              </>
             ) : (
               <UserWords text={turn.text} />
             )}

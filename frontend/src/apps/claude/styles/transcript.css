@@ -3815,3 +3815,20 @@
     transition: none;
   }
 }
+
+/* A message a call sent (D1791/D1792): a small "From the call" tag on its own
+   line above the words. */
+.chat-root .turn.user .chat-call-tag {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: fit-content;
+  margin-bottom: 4px;
+  padding: 1px 6px;
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--c-fg-muted, var(--fg-muted));
+  border: 1px solid var(--c-border);
+  border-radius: 999px;
+  background: var(--c-surface);
+}

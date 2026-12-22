@@ -118,3 +118,49 @@ export function detailsLine(pic: ListenLive): string {
 export function lastLine(pic: ListenLive | null): ListenLine | null {
   return pic && pic.lines.length ? pic.lines[pic.lines.length - 1]! : null;
 }
+
+// ---- the ended call's notes (D1792 / SPEC BT-35) -----------------------------------------
+// After a call ends the live view keeps one line: "Call ended · Writing
+// notes…", then "Call ended · Notes saved" with Open notes, or "Call ended ·
+// Summary pending" with Summarise now. The newest ended call only; the view
+// hears it from `call-notes` events, kept here (outside React state, as the
+// live picture).
+
+export type CallNotesState = "summarising" | "saved" | "pending";
+export interface CallNotes {
+  view: string;
+  site: string;
+  state: CallNotesState;
+  /** The notes file. */
+  path: string;
+  chat: string;
+}
+
+let notes: CallNotes | null = null;
+
+/** Native's word on an ended call's notes. */
+export function setCallNotes(rec: CallNotes): void {
+  notes = rec;
+  changed();
+}
+
+/** The live view's × on the ended line, or a new listen starting. */
+export function clearCallNotes(): void {
+  if (!notes) return;
+  notes = null;
+  changed();
+}
+
+/** The newest ended call's notes, re-rendering on each change. */
+export function useCallNotes(): CallNotes | null {
+  return useSyncExternalStore(
+    subscribe,
+    () => notes,
+    () => null,
+  );
+}
+
+/** The ended line's words, by state. */
+export function callNotesLine(state: CallNotesState): string {
+  return state === "summarising" ? "Writing notes…" : state === "saved" ? "Notes saved" : "Summary pending";
+}

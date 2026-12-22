@@ -630,6 +630,49 @@ const ENTRIES = [
         prefs.chromium_windows.engine?.state === "ready",
     },
   },
+  // ANSWERS ON CALLS (D1791, BT-34): a question asked on a call that the
+  // person's own files could answer is answered by the tab's chat and shown
+  // over the page. On by default; in force only with Suggestion pills,
+  // Listen and Suggestions from calls on too.
+  {
+    id: "browser-call-answers",
+    group: "features",
+    section: "Other",
+    label: "Answer questions on calls",
+    description: "While Claude listens to a call, a question from the others that your files, notes or earlier chats could answer is answered in the tab's chat and shown in a small card over the page. The call's last minute of text goes to a small model and into that chat only while Listen is on in that tab. Needs Suggestions from calls on.",
+    keywords: "browser call meet meeting answer question listen active listening card overlay",
+    macOnly: true,
+    available: ({ prefs }) => !!prefs.chromium_windows?.available,
+    child: true,
+    parent: {
+      id: "browser-tabs",
+      on: (prefs) =>
+        prefs.browser_tabs?.enabled === true &&
+        prefs.chromium_windows?.enabled === true &&
+        prefs.chromium_windows.engine?.state === "ready",
+    },
+  },
+  // MEETING NOTES (D1792, BT-35): when listening ends after a couple of
+  // minutes, the tab's chat summarises the call and the notes are saved
+  // beside the transcript. On by default; needs Listen on.
+  {
+    id: "browser-call-notes",
+    group: "features",
+    section: "Other",
+    label: "Meeting notes after calls",
+    description: "When Claude stops listening to a call that lasted a couple of minutes or more, the tab's chat writes a summary in points (decisions, action items, open questions) and the notes are saved beside the call's transcript. Needs Listen on.",
+    keywords: "browser call meet meeting notes summary minutes action items transcript listen",
+    macOnly: true,
+    available: ({ prefs }) => !!prefs.chromium_windows?.available,
+    child: true,
+    parent: {
+      id: "browser-tabs",
+      on: (prefs) =>
+        prefs.browser_tabs?.enabled === true &&
+        prefs.chromium_windows?.enabled === true &&
+        prefs.chromium_windows.engine?.state === "ready",
+    },
+  },
   {
     id: "spotlight-apps",
     group: "features",

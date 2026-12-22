@@ -13,6 +13,8 @@ import {
   putBrowserPillsEnabled,
   putBrowserListenEnabled,
   putBrowserLivePillsEnabled,
+  putBrowserCallAnswersEnabled,
+  putBrowserCallNotesEnabled,
   putBrowserTabsEnabled,
   putGitAutoSyncEnabled,
   putLivePreviewsEnabled,
@@ -382,6 +384,16 @@ export function BrowserListenControl({ prefs, onChange }: PrefControlProps) {
 /** "Suggestions from calls" (D1782): on unless switched off. */
 export function BrowserLivePillsControl({ prefs, onChange }: PrefControlProps) {
   return <PrefToggleRow id="browser-live-pills" checked={prefs.browser_live_pills?.enabled !== false} put={putBrowserLivePillsEnabled} onChange={onChange} />;
+}
+
+/** "Answer questions on calls" (D1791): on unless switched off. */
+export function BrowserCallAnswersControl({ prefs, onChange }: PrefControlProps) {
+  return <PrefToggleRow id="browser-call-answers" checked={prefs.browser_call_answers?.enabled !== false} put={putBrowserCallAnswersEnabled} onChange={onChange} />;
+}
+
+/** "Meeting notes after calls" (D1792): on unless switched off. */
+export function BrowserCallNotesControl({ prefs, onChange }: PrefControlProps) {
+  return <PrefToggleRow id="browser-call-notes" checked={prefs.browser_call_notes?.enabled !== false} put={putBrowserCallNotesEnabled} onChange={onChange} />;
 }
 
 export function MonitorControl({ prefs, onChange }: PrefControlProps) {

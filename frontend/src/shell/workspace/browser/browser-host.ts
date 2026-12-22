@@ -28,7 +28,7 @@ import { isMod } from "@platform/lib/platform";
 import { defaultProfileId, lastUsedProfileId, noteProfileUsed, removeProfile } from "@platform/lib/browser-profiles";
 import { adoptIdOf, BROWSER_PAGE, browserPageUrl, chatOf, driveShown, holeTuple, isProfileMenuKey, isWebUrl, rectTuple, sameBrowserPage, slotInHost, tabProfile, type DriveMark, type ListenMark, type Rect } from "./browser-lib";
 import { ScanScheduler, scanOcclusion } from "./occluders";
-import { clearListenLive, setListenLive } from "./listen-live";
+import { clearListenLive, setCallNotes, setListenLive } from "./listen-live";
 import { historyPageUrl, historyProfileOf, isHistoryKey } from "./history-lib";
 
 /** What the controller reads off the host (WorkspaceHost). */
@@ -64,6 +64,10 @@ export interface BrowserHostAccess {
    *  switch (`listeningTabs`, D1781), or the tabs that share the screen
    *  (`sharingTabs`, D1785). */
   driveChanged?(): void;
+  /** An ended call's summary started for tab `tab` (null: closed) in chat
+   *  `chat` (D1792): the host opens the panel on it when the tab is the one
+   *  on screen and the panel is closed. */
+  callSummary?(tab: string | null, chat: string, shown: boolean): void;
 }
 
 interface Attached {
@@ -199,6 +203,8 @@ export class BrowserHostController implements WorkspaceBrowserApi {
   /** Views whose Listen switch is not off, by view id (D1781): native's
    *  `listen` events; gone with an `off` or the view's close. */
   private readonly listening = new Map<string, ListenMark>();
+  /** Ended calls whose summary the panel was opened on (once each, D1792). */
+  private readonly summaryOpened = new Set<string>();
   /** Views whose page shares the screen now (native's `share`, D1785). */
   private readonly sharing = new Set<string>();
 
@@ -542,6 +548,14 @@ export class BrowserHostController implements WorkspaceBrowserApi {
         if (this.listening.has(e.id)) {
           const { type: _t, id: _id, ...pic } = e;
           setListenLive(e.id, pic);
+        }
+        return;
+      case "call-notes":
+        // The panel's live view keeps the ended call's line (D1792).
+        setCallNotes({ view: e.id, site: e.site, state: e.state, path: e.path, chat: e.chat });
+        if (e.state === "summarising" && e.chat && !this.summaryOpened.has(e.path)) {
+          this.summaryOpened.add(e.path);
+          this.host.callSummary?.(this.tabOf(e.id) ?? null, e.chat, e.shown);
         }
         return;
       case "close": {
