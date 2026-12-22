@@ -4,24 +4,25 @@
 // still waiting ("Starting…", with what it waits for), or the error line with
 // its fix — and a press on it turns listening off. The strip's dashed outline
 // (`.ws-tab.is-listening`) and the panel's row say the same while it is on.
-// Offered only while the `browser_listen_enabled` preference is on.
+// Offered only while the `browser_listen_enabled` preference AND Browser tabs
+// are on (`listenOffered`); either going off clears every mark at once.
 import { useEffect, useState } from "react";
 import { Ear } from "lucide-react";
 import { getPrefsShared, onPrefsWrittenElsewhere } from "@platform/lib/api";
-import type { ListenMark } from "./browser-lib";
+import { listenOffered, type ListenMark } from "./browser-lib";
 
 const ICON = { size: 16, strokeWidth: 2, "aria-hidden": true } as const;
 
-/** Is Listen offered (the preference)? One read, then other documents' writes. */
+/** Is Listen offered? One read, then every prefs write (this document's too). */
 export function useListenOffered(): boolean {
   const [on, setOn] = useState(false);
   useEffect(() => {
     let live = true;
     getPrefsShared().then(
-      (p) => live && setOn(p.browser_listen?.enabled === true),
+      (p) => live && setOn(listenOffered(p)),
       () => undefined,
     );
-    const off = onPrefsWrittenElsewhere((p) => setOn(p.browser_listen?.enabled === true));
+    const off = onPrefsWrittenElsewhere((p) => setOn(listenOffered(p)));
     return () => {
       live = false;
       off();

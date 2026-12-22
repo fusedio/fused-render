@@ -167,6 +167,11 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
   // This tab's Listen switch as native last said (D1764); null = off.
   const [heard, setHeard] = useState<ListenMark | null>(null);
   const listenOffered = useListenOffered();
+  // Either switch going off (the preference, Browser tabs) clears this tab's
+  // pill at once; native ends the session too (SPEC BT-26).
+  useEffect(() => {
+    if (!listenOffered) setHeard(null);
+  }, [listenOffered]);
   const [loading, setLoading] = useState(false);
   const [canBack, setCanBack] = useState(false);
   const [canForward, setCanForward] = useState(false);
@@ -1045,7 +1050,7 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
         />
         {omni.list}
         {navButton("Open in default browser", <ExternalLink {...ICON} />, !canOpenOutside, openOutside)}
-        {(listenOffered || heard) && (
+        {listenOffered && (
           <ListenControl
             mark={heard}
             disabled={!api || !canOpenOutside}
