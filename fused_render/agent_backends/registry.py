@@ -63,6 +63,27 @@ def default_id() -> str:
     return wanted if wanted in ids else ids[0]
 
 
+def helper_id() -> str:
+    """The agent a background model call that belongs to no chat runs on (the
+    browser's pills, a call's triage; D1814): Claude while it is on, as those
+    helpers were built on, else `default_id()`. A person whose Claude is on but
+    known to be missing or signed out (the cached health, never a probe) and
+    who has another agent on gets that one."""
+    chosen = default_id()
+    ids = enabled_ids()
+    if DEFAULT not in ids:
+        return chosen
+    others = [b for b in ids if b != DEFAULT]
+    if others:
+        try:
+            health = CLAUDE.health_cached() if CLAUDE.health_cached is not None else None
+        except Exception:  # noqa: BLE001 - unknown health reads as fine
+            health = None
+        if isinstance(health, dict) and (health.get("found") is False or health.get("signed_in") is False):
+            return chosen if chosen != DEFAULT else others[0]
+    return DEFAULT
+
+
 def disabled_error(backend_id: str) -> dict:
     """The 400 body every spawn entry answers with (D17)."""
     label = get(backend_id).label

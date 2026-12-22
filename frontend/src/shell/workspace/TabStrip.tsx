@@ -95,7 +95,8 @@ import { CanvasTile } from "@apps/canvases/tile";
 import { GIT_ICON } from "@shell/nav-icons";
 import TabSearch from "./TabSearch";
 import { dragPlace, dragShift, pressMove, revealDelta, stripFull, tabFit, type DragBox, type TabKind } from "./workspace-lib";
-import { capturePhrase, DRIVEN_PHRASE, LISTENING_PHRASE, SHARING_PHRASE } from "./browser/browser-lib";
+import { agentLabel, defaultBackend } from "@platform/lib/agent-backends";
+import { capturePhrase, DRIVEN_PHRASE, listeningPhrase, SHARING_PHRASE } from "./browser/browser-lib";
 
 /** A drag under way: the tab, its group (ids, left to right) and where in
  *  it the tab started, the pointer's start, the group's resting boxes, the
@@ -228,7 +229,7 @@ export function tabHint(t: Pick<StripTab, "label" | "notes" | "driven" | "listen
     t.attention ? ATTENTION_PHRASE : "",
     t.notes ? notesPhrase(t.notes) : "",
     t.driven ? DRIVEN_PHRASE : "",
-    t.listening ? LISTENING_PHRASE : "",
+    t.listening ? listeningPhrase(agentLabel(defaultBackend())) : "",
     t.sharing ? SHARING_PHRASE : "",
     capturePhrase({ camera: !!t.camera, microphone: !!t.microphone }),
   ]

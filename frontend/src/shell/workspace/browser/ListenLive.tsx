@@ -23,6 +23,7 @@ import {
   type CallNotes,
   type ListenLive as Live,
 } from "./listen-live";
+import { agentLabel, defaultBackend, useAgentBackends } from "@platform/lib/agent-backends";
 import { mutateJson, summariseCallNow } from "@platform/lib/api";
 import { useCallLive } from "@apps/claude/ui/call-live-store";
 import { mentionLine, type CallLive } from "@apps/claude/ui/call-questions-lib";
@@ -58,6 +59,9 @@ function Level({ who, level, note, speaker }: { who: string; level: number; note
 }
 
 export function ListenLive({ mark, onStop, onOpenNotes }: { mark: PanelListen | null; onStop: () => void; onOpenNotes?: (path: string) => void }) {
+  // Named by the default agent, as the composer is (D1814).
+  useAgentBackends();
+  const agent = agentLabel(defaultBackend());
   // AFTER THE CALL (D1792): its notes' line, once listening is off.
   const ended = useCallNotes();
   useEffect(() => {
@@ -134,13 +138,13 @@ export function ListenLive({ mark, onStop, onOpenNotes }: { mark: PanelListen | 
     <section
       className={"listen-live is-" + state + (open ? " is-open" : "") + (hint ? " is-quiet-others" : "")}
       role="region"
-      aria-label="Claude is listening to this call"
+      aria-label={`${agent} is listening to this call`}
       aria-live="polite"
     >
       <div className="listen-live-head">
         <span className="listen-live-dot" aria-hidden="true" />
         {listening ? (
-          <button type="button" className="listen-live-title" aria-expanded={open} onClick={toggle} data-hint={open ? "Fold to one line" : "Show what Claude hears"}>
+          <button type="button" className="listen-live-title" aria-expanded={open} onClick={toggle} data-hint={open ? "Fold to one line" : `Show what ${agent} hears`}>
             <span className="listen-live-words">{title}</span>
             {open ? <ChevronUp size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />}
           </button>

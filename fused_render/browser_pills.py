@@ -728,10 +728,22 @@ _PENDING: set = set()
 _WORKER: dict = {"thread": None}
 
 
+#: Another agent answers through its CLI, started for the one call: more time
+#: than Claude's warm session is given (D1814).
+CLI_CALL_TIMEOUT_S = 40.0
+
+
 def _default_call(prompt: str, system_prompt: str, timeout: float) -> str:
     # The app's own small-call client, as the tool-risk check uses it (D1780).
+    from fused_render.agent_backends import registry
     from fused_render.permission_risk import _fused_ai
 
+    backend = registry.helper_id()
+    if backend != "claude":
+        # No Claude: the person's own agent, on its default model, as the
+        # session recaps run it (`agent_oneshot`, D1433; D1814).
+        return _fused_ai().text(prompt, provider=backend, effort="low", system_prompt=system_prompt,
+                                timeout=max(timeout, CLI_CALL_TIMEOUT_S))
     return _fused_ai().text(prompt, model="haiku", effort="low",
                             system_prompt=system_prompt, timeout=timeout)
 
@@ -744,7 +756,7 @@ def refine_enabled() -> bool:
     try:
         from fused_render.agent_backends import registry
 
-        return registry.is_enabled("claude")
+        return registry.is_enabled(registry.helper_id())
     except Exception:  # noqa: BLE001 — no agent registry, no refine
         return False
 

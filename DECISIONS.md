@@ -6510,5 +6510,5 @@ Amends D1801.
 
 ## D1814: Every agent has the browser and call tools, and their helpers run without Claude (2026-12-23)
 Amends D1765.
-- **Decision.** Codex, Gemini and OpenCode chats get the tools, instructions, pills and refusals Copilot's and Cursor's have, each asking as that agent asks for `terminal_send`. Codex's approval request for our own server's call becomes a card; in Auto, where Codex refuses such a call instead of running it, the browser tools alone are named as approved at spawn.
-- **Why.** Owner, 2026-12-23: these "should work across harnesses". Rejected: approving Codex's whole server (would free the terminal), and a card of our own on OpenCode, which asks for no MCP tool (stricter than its terminal).
+- **Decision.** Codex, Gemini and OpenCode chats get what Copilot's and Cursor's have, each asking as that agent asks for `terminal_send`. Codex's approval request for our own server's call becomes a card; in Auto, where Codex refuses such a call, the browser tools alone are approved at spawn. Pills and call triage run on Claude while it is on, else on the person's own agent. A call lookup stays a Claude breakout; without Claude the question goes to the tab's chat.
+- **Why.** Owner, 2026-12-23: these "should work across harnesses". Rejected: approving Codex's whole server (frees the terminal), a card of ours on OpenCode (stricter than its terminal), and a breakout on another CLI (its look-only rules are Claude's).

@@ -15981,3 +15981,12 @@ nothing of this section is drawn.
   these tools are named as approved at spawn (so switching into or out of Auto
   starts that session afresh); OpenCode never asks for an MCP tool, in any
   mode (D1814).
+  The background model calls that belong to no chat (the pills' refine, a
+  call's triage) run on Claude while it is on, exactly as before; with Claude
+  off, or on but known missing or signed out while another agent is on, they
+  run once on the person's own agent and its default model
+  (`registry.helper_id`). Meeting notes run in the tab's chat, on its agent. A
+  question's look-only breakout stays Claude's: without Claude nothing runs by
+  itself, its buttons hand the question to the tab's chat, and "Call lookups"
+  is not in Settings. The ear, the listening marks and the wake word name the
+  default agent ("Codex, …"; "Claude, …" always works) (D1814).

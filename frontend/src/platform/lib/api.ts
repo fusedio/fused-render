@@ -1729,7 +1729,8 @@ export interface Prefs {
   // Under Browser: remember voices across calls (`browser_listen_voices_enabled`, D1798; off by default).
   browser_listen_voices?: { enabled: boolean };
   // Under Browser: call lookups' model (`browser_call_lookup_model`, D1800).
-  browser_call_lookup?: { model: "fast" | "smarter" };
+  // `available` false: no Claude to run a lookup, so no row (D1814).
+  browser_call_lookup?: { model: "fast" | "smarter"; available?: boolean };
   // Stable AI titles: Tasks rows titled only by the stable `title` (`task_summary_titles_enabled`,
   // shell/prefs.py; off by default). Optional: absent reads as off.
   task_summary_titles?: { enabled: boolean };
