@@ -646,6 +646,10 @@ def delete(profile_id) -> tuple[dict | None, str | None, int]:
             return None, "No such profile.", 404
         if len(list_profiles()) <= 1:
             return None, "The last profile cannot be deleted.", 400
+        from fused_render import browser_chrome
+
+        if not browser_chrome.HOST.may_forget(row["id"]):
+            return None, "Another Fused Render on this computer is using this profile.", 409
         # Remembered voices are removed for good, not moved to the Trash
         # with the folder (D1798); if they cannot be, nothing moves.
         err = _forget_voices(row["path"])
