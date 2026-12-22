@@ -531,8 +531,8 @@ const ENTRIES = [
     group: "features",
     section: "Other",
     label: "Browser",
-    description: "Web links open as tabs in the window, on the Chromium engine. Includes Claude learning how you use sites (never what you type), suggestion pills above the chat, and Claude on calls: a tab's Listen button transcribes a call on this Mac, answers questions in small breakouts, reads what is shared and writes notes at the end. The window reloads when you switch it.",
-    keywords: "browser web tab tabs url link links github localhost dev server chromium cef webkit engine open site page learn learning browsing habits patterns expert suggestions pills quick actions prompts chips listen listening call calls meet meeting zoom teams transcribe transcript audio microphone hear live view answer questions breakout tasks wake word claude screen share notes summary minutes",
+    description: "Open web pages as tabs in the window, with Claude's help. The window reloads when you switch it.",
+    keywords: "browser web tab tabs url link links github localhost dev server chromium engine open site page",
     available: ({ prefs }) => !!prefs.chromium_windows?.available || prefs.browser?.linux === true,
   },
   // REMEMBER VOICES (D1798, BT-33): a voice signature of the people on a
@@ -828,9 +828,10 @@ export function parentOff(entry: Pick<SettingEntry, "parent">, prefs: Prefs | nu
 }
 
 /** Everything search can find on this machine: child rows included even
- *  while their parent is off (2026-11-20). */
+ *  while their parent is off (2026-11-20) — but never Browser's, which with
+ *  the switch off do not exist (D1803). */
 export function searchableSettings(ctx: SettingsContext): (SettingEntry & { id: SettingId })[] {
-  return SETTINGS.filter((e) => isVisible(e, ctx));
+  return SETTINGS.filter((e) => isVisible(e, ctx) && !(e.parent?.id === "browser" && parentOff(e, ctx.prefs)));
 }
 
 /** The rows a group draws: what search can find, less the child rows whose

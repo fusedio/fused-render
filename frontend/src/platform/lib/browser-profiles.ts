@@ -8,6 +8,7 @@
 // cannot keep profiles apart (`supported: false`) or a failed read leaves
 // `profilesOn()` false — no circle, no menu rows, and tabs behave as before.
 import { useSyncExternalStore } from "react";
+import { browserFeatureOn } from "@platform/lib/browser-flag";
 import { deepLinkScheme } from "@platform/lib/flavor";
 import {
   copyBrowserSignins,
@@ -70,6 +71,11 @@ function wire(): void {
 
 /** Read the list (now, or join the read already out). */
 export function refreshProfiles(): Promise<void> {
+  // The Browser switch off: there are none, and the server is not asked (D1803).
+  if (!browserFeatureOn()) {
+    if (state.status !== "off") set({ status: "off", data: null });
+    return Promise.resolve();
+  }
   wire();
   if (inFlight) return inFlight;
   if (state.status === "idle") set({ status: "loading" });

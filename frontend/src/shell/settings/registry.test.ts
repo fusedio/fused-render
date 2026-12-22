@@ -247,14 +247,16 @@ describe("visibility", () => {
     for (const gone of ["chromium-windows", "browser-tabs", "browser-learn", "browser-pills", "browser-listen", "browser-calls", "browser-live-pills", "browser-call-answers", "browser-call-lookup-tools", "browser-call-wake", "browser-call-screen", "browser-call-notes"]) {
       expect(ids).not.toContain(gone);
     }
-    // Search finds the Browser switch by anything it includes, even while off.
-    const pool = searchableSettings(state(false));
-    const find = (q: string) => searchSettings(pool, q).map((e) => e.id).filter((id) => id.startsWith("browser"));
-    for (const q of ["pills", "learn", "chromium", "tabs", "listen", "calls", "meet", "transcript", "wake", "notes"]) {
-      expect(find(q)[0]).toBe("browser");
+    // Browser off, search finds the switch as a browser and nothing of what it
+    // would bring (D1803); on, the two rows under it too.
+    const find = (on: boolean, q: string) =>
+      searchSettings(searchableSettings(state(on)), q).map((e) => e.id).filter((id) => id.startsWith("browser"));
+    for (const q of ["browser", "chromium", "tabs"]) expect(find(false, q)[0]).toBe("browser");
+    for (const q of ["pills", "listen", "calls", "voices", "voice signature", "sonnet", "lookup", "transcript", "wake word"]) {
+      expect(find(false, q)).toEqual([]);
     }
-    expect(find("voices")).toEqual(["browser-listen-voices"]);
-    expect(find("sonnet")).toEqual(["browser-call-lookup-model"]);
+    expect(find(true, "voices")).toEqual(["browser-listen-voices"]);
+    expect(find(true, "sonnet")).toEqual(["browser-call-lookup-model"]);
     // Without a capability its row is simply missing, and so is the group.
     expect(visibleGroups(visibleSettings(ctx())).map((g) => g.id)).not.toContain("features");
     expect(ids).not.toContain("tasks-left");
