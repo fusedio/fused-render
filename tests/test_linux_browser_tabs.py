@@ -446,3 +446,35 @@ def test_nonce_script_patches_the_handler_class_not_one_wrapper():
 
     script = browser_gtk.nonce_script("abc")
     assert "getPrototypeOf" in script and '"abc"' in script
+
+
+def test_gtk_overlay_places_view_at_exactly_its_frame():
+    """An overlay child gets its natural size, which a size request only
+    floors: the backend answers `get-child-position` with the slot's rect."""
+    from fused_render.supervisor._linux import browser_gtk as bg
+
+    class Overlay:
+        def __init__(self):
+            self.handlers = {}
+
+        def connect(self, name, fn):
+            self.handlers[name] = fn
+
+    class Alloc:
+        x = y = width = height = 0
+
+    overlay = Overlay()
+    backend = bg.GtkBrowserBackend(None, None, overlay, None, None, lambda *_a: None)
+    view, other = object(), object()
+    bview = bg._BView("b1", view, None)
+    backend._views[view] = bview
+    handler = overlay.handlers["get-child-position"]
+
+    a = Alloc()
+    assert handler(overlay, view, a) is False  # not placed yet: the overlay decides
+    bview.frame = (47, 91, 320, 1277)
+    assert handler(overlay, view, a) is True
+    assert (a.x, a.y, a.width, a.height) == (47, 91, 320, 1277)
+    assert handler(overlay, other, Alloc()) is False
+    bview.frame = None  # hidden
+    assert handler(overlay, view, Alloc()) is False

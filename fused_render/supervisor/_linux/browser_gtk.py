@@ -10,7 +10,7 @@ Layout of a window that has browser tabs::
 
 The shell stays the window's main child so its layout, its keys and its
 pointer are exactly what they are without browser tabs. A tab's view is an
-overlay child placed by margins over the slot (`place`), hidden and kept
+overlay child placed over the slot by `get-child-position` (`place`), hidden and kept
 alive while its tab is not the shown one, and closed when its tab is.
 
 THE APP'S UI STAYS ON TOP (BT-6). The shell's menus, tooltips and cards are
@@ -135,6 +135,9 @@ class GtkBrowserBackend:
         self._contexts, self.open_external, self._log = contexts, open_external, log
         self.tabs: BrowserTabs | None = None
         self._views: dict = {}  # WebView -> _BView
+        # A Gtk.Overlay gives a child its natural size, and a size request is
+        # only a floor under that: the overlay is asked where each view goes.
+        overlay.connect("get-child-position", self._child_position)
         try:
             import cairo  # noqa: PLC0415
 
@@ -298,9 +301,6 @@ class GtkBrowserBackend:
         x, y, w, h = (int(round(v)) for v in frame)
         w, h = max(1, w), max(1, h)
         handle.frame, handle.holes, handle.block, handle.dim = (x, y, w, h), list(holes), block, dim
-        view.set_margin_start(x)
-        view.set_margin_top(y)
-        view.set_size_request(w, h)
         handle.visible = True
         # A view is shown only where its cut-out can be drawn: without the
         # clip (no pycairo) the page would cover the app's own menus.
@@ -310,8 +310,17 @@ class GtkBrowserBackend:
         else:
             view.show()
         self._overlay.set_overlay_pass_through(view, block)
+        self._overlay.queue_resize()
         self._reshape(handle)
         view.queue_draw()
+
+    def _child_position(self, _overlay, child, allocation) -> bool:
+        """Exactly the slot's rectangle, whatever the page's natural size."""
+        bview = self._views.get(child)
+        if bview is None or bview.frame is None:
+            return False
+        allocation.x, allocation.y, allocation.width, allocation.height = bview.frame
+        return True
 
     def hide(self, handle) -> None:
         handle.visible = False
@@ -360,10 +369,9 @@ class GtkBrowserBackend:
         if parent is not None and parent is not self._win.window.get_window() \
                 and parent.get_width() == alloc.width and parent.get_height() == alloc.height:
             windows.append(parent)
-        region = None
+        cairo = self._cairo
+        region = cairo.Region(cairo.RectangleInt(0, 0, alloc.width, alloc.height))
         if handle.holes:
-            cairo = self._cairo
-            region = cairo.Region(cairo.RectangleInt(0, 0, alloc.width, alloc.height))
             for x, y, w, h, _r in handle.holes:
                 x0, y0 = int(x), int(y)
                 x1, y1 = int(x + w + 0.999), int(y + h + 0.999)

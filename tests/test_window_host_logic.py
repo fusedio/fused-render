@@ -813,6 +813,9 @@ def _fake_gtk_backend(tmp_path, gpu_rendering):
         connect_after = connect
 
     class FakeOverlay:
+        def connect(self, *_args):
+            pass
+
         def add(self, child):
             pass
 
