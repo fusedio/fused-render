@@ -49,6 +49,9 @@ export interface Config {
   // not only in Prefs, because the shell decides before its first render.
   // Absent (older server) reads as off.
   browser_tabs_enabled?: boolean;
+  // What this server's own app can do with browser tabs (browser_caps.py,
+  // D1810): read before the first render, as the switch is.
+  browser_caps?: unknown;
   // Self-update state (fused_render/update/mac.py) — present only when the
   // packaged mac app started the update manager; absent on dev servers and
   // the Linux package (it updates through its supervisor).
@@ -1724,11 +1727,12 @@ export interface Prefs {
   // shell/prefs.py; off by default): browser tabs, the Chromium engine for
   // windows, learning from browsing, suggestion pills and every call
   // feature. `linux`: this Linux app's native windows draw the tabs.
-  // `listen`: a tab's call can be transcribed on this machine (D1810).
+  // `listen`: a tab's call can be transcribed on this machine (D1810; null:
+  // the server does not know yet, ask again).
   // Optional: absent (older server) reads as off.
-  browser?: { enabled: boolean; linux?: boolean; listen?: boolean };
+  browser?: { enabled: boolean; linux?: boolean; listen?: boolean | null };
   // Under Browser: remember voices across calls (`browser_listen_voices_enabled`, D1798; off by default).
-  browser_listen_voices?: { enabled: boolean };
+  browser_listen_voices?: { enabled: boolean; /** Voice signatures are kept here. */ stored?: boolean };
   // Under Browser: call lookups' model (`browser_call_lookup_model`, D1800).
   browser_call_lookup?: { model: "fast" | "smarter" };
   // Stable AI titles: Tasks rows titled only by the stable `title` (`task_summary_titles_enabled`,

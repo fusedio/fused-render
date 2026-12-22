@@ -108,7 +108,7 @@ import { attachBrowserChat } from "@platform/lib/api";
 import { stagePillFollowUp } from "@platform/lib/pill-run";
 import { browserPageUrl, chatOf, isStartPage, keptOf, profileOf, runningChats, webUrlOf } from "./browser/browser-lib";
 import { BrowserHostController } from "./browser/browser-host";
-import { useBrowserCaps } from "@platform/lib/browser-caps";
+import { useBrowserGates } from "@platform/lib/browser-caps";
 import { useListenOffered } from "./browser/ListenControl";
 import type { PanelListen } from "./browser/ListenLive";
 import { stampDeskOpen } from "./newtab-rows";
@@ -2864,16 +2864,16 @@ export default function WorkspaceHost({
     return deskAppOfEntryUrl(t.url, deskApps);
   };
   // Each mark only where the tab host can do it (D1810).
-  const tabCaps = useBrowserCaps();
-  const drivenTabs = tabCaps.drive ? browserCtl.current?.drivenTabs(runningChats(taskRows)) : undefined;
+  const gates = useBrowserGates();
+  const drivenTabs = gates.driven ? browserCtl.current?.drivenTabs(runningChats(taskRows)) : undefined;
   // Tabs Claude listens to (D1781): the strip's dashed mark, the panel's row.
   // Only while Listen is offered (switch on, host able): either going off drops
   // every mark here at once, before native's own off events land.
   const listenOn = useListenOffered();
   const heardTabs = listenOn ? browserCtl.current?.listeningTabs() : undefined;
-  const sharingTabs = tabCaps.share ? browserCtl.current?.sharingTabs() : undefined;
+  const sharingTabs = gates.sharing ? browserCtl.current?.sharingTabs() : undefined;
   // Tabs using the camera / microphone now, as the engine counts it (D1788).
-  const capturingTabs = tabCaps.media ? browserCtl.current?.capturingTabs() : undefined;
+  const capturingTabs = gates.inUse ? browserCtl.current?.capturingTabs() : undefined;
   const stripNow = st.order.map((id, i) => {
     const t = st.tabs.get(id)!;
     const kind = tabKindOf(t.url, t.place);

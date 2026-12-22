@@ -6,7 +6,7 @@
 // A leaf: workspace-lib reads the web url of a tab from here, so nothing here
 // imports workspace-lib (its `BROWSER_URL` is this `BROWSER_PAGE`, a test
 // says so).
-import { isProfileId, type BrowserCaps } from "@platform/lib/browser-native";
+import { isProfileId } from "@platform/lib/browser-native";
 
 export { isProfileId, PROFILE_ID_RE } from "@platform/lib/browser-native";
 
@@ -544,8 +544,8 @@ export const LISTENING_PHRASE = "Claude is listening to this tab";
 /** Listen is offered only while the Browser switch is on (D1801, SPEC
  *  BT-26) and this window's host can hear and transcribe a tab (D1810): the
  *  ear, the pill, the strip's mark and the panel's row all follow this. */
-export function listenOffered(p: { browser?: { enabled: boolean } } | null | undefined, caps: Pick<BrowserCaps, "listen">): boolean {
-  return p?.browser?.enabled === true && caps.listen;
+export function listenOffered(p: { browser?: { enabled: boolean } } | null | undefined, can: { listen: boolean }): boolean {
+  return p?.browser?.enabled === true && can.listen;
 }
 
 /** One view's Listen switch while it is not off (D1781). */

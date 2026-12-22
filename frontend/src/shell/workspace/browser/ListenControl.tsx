@@ -9,7 +9,7 @@
 import { useEffect, useState } from "react";
 import { Ear } from "lucide-react";
 import { getPrefsShared, onPrefsWrittenElsewhere, type Prefs } from "@platform/lib/api";
-import { useBrowserCaps } from "@platform/lib/browser-caps";
+import { useBrowserGates } from "@platform/lib/browser-caps";
 import { listenOffered, type ListenMark } from "./browser-lib";
 
 const ICON = { size: 16, strokeWidth: 2, "aria-hidden": true } as const;
@@ -17,7 +17,7 @@ const ICON = { size: 16, strokeWidth: 2, "aria-hidden": true } as const;
 /** Is Listen offered? One read, then every prefs write (this document's too). */
 export function useListenOffered(): boolean {
   const [prefs, setPrefs] = useState<Prefs | null>(null);
-  const caps = useBrowserCaps();
+  const gates = useBrowserGates();
   useEffect(() => {
     let live = true;
     getPrefsShared().then(
@@ -30,7 +30,7 @@ export function useListenOffered(): boolean {
       off();
     };
   }, []);
-  return listenOffered(prefs, caps);
+  return listenOffered(prefs, gates);
 }
 
 const WORDS: Record<ListenMark["state"], string> = {

@@ -11,7 +11,7 @@ import { IS_EMBED, IS_NATIVE_WINDOW, WS_ROLE, installNavSink, viewUrlForFsPath, 
 import { isMac, isMod } from "./platform";
 import { followSearchHotkey, installSearchKey, SEARCH_REREAD_EVENT, type SearchChord } from "./search-key";
 import { isNewTabModClick, type NewTabClickGesture } from "./new-tab-gesture";
-import { NO_BROWSER_CAPS, parseBrowserNativeEvent, type BrowserCaps, type BrowserCommand, type BrowserNativeEvent } from "./browser-native";
+import { parseBrowserNativeEvent, serverBrowserCaps, type BrowserCaps, type BrowserCommand, type BrowserNativeEvent } from "./browser-native";
 
 /** WHAT A PAGE IN A TAB TELLS THE HOST'S RAIL (SPEC §56 WS-20): the rail it
  *  used to draw, as PLAIN DATA — no element and no function crosses a frame;
@@ -127,8 +127,8 @@ export interface WorkspaceBrowserApi {
   /** Does native answer a `pick` (its hello, BT-13)? False: a comment round
    *  on a tab's picture makes only spots. */
   pickNative?(): boolean;
-  /** What the tab host can do (its hello, D1810); all false until it has
-   *  said. Read it through `useBrowserCaps`. */
+  /** What the tab host can do (its hello, D1810); the server's word until it
+   *  has said. Read it through `useBrowserGates`. */
   caps?(): BrowserCaps;
   /** Close every browser tab of this window in `profile` (a deleted one;
    *  a tab naming no profile is `defaultId`'s). */
@@ -373,7 +373,7 @@ export function bootWorkspaceHost(fallback: (url: string) => void, opts?: { brow
             external: (url: string) => impl?.browser?.external(url),
             profilesNative: () => impl?.browser?.profilesNative?.() ?? null,
             pickNative: () => impl?.browser?.pickNative?.() ?? false,
-            caps: () => hostCaps,
+            caps: () => hostCaps ?? serverBrowserCaps(),
             closeProfileTabs: (profile: string, defaultId: string | null) => impl?.browser?.closeProfileTabs?.(profile, defaultId),
             deleteProfile: (profile: string, defaultId: string | null) =>
               impl?.browser?.deleteProfile ? impl.browser.deleteProfile(profile, defaultId) : Promise.reject(new Error("No browser tabs here.")),
@@ -957,7 +957,8 @@ export function onNativeWorkspaceOpen(e: Event): void {
 
 // What native's last hello said this window's tab host can do (D1810). Kept
 // here, not in the host's layout: that can come after the hello, or again.
-let hostCaps: BrowserCaps = NO_BROWSER_CAPS;
+// Null until it says: the server's word stands in (a window with the handler).
+let hostCaps: BrowserCaps | null = null;
 
 /** The hello's capabilities, told to this document and to every frame in it. */
 function noteBrowserCaps(caps: BrowserCaps): void {
@@ -1033,7 +1034,7 @@ export function resetWorkspaceHostForTests(): void {
   hostOn = false;
   impl = null;
   pendingOpens = [];
-  hostCaps = NO_BROWSER_CAPS;
+  hostCaps = null;
   if (typeof window !== "undefined") delete window._fusedWorkspace;
 }
 

@@ -39,6 +39,21 @@ export function shownKinds(perms: Record<SitePermissionKind, SitePermissionState
   return SITE_PERMISSION_KINDS.filter((k) => k === "camera" || k === "microphone" || (perms !== null && perms[k] !== "ask"));
 }
 
+const deviceGlyph = (capture: CaptureMark | null) =>
+  capture?.camera ? <Video {...ICON} /> : capture?.microphone ? <Mic {...ICON} /> : null;
+
+/** The in-use mark alone, on a host that keeps no site permissions (D1810):
+ *  the same glyph and words as the control's, and nothing to press. */
+export function InUseMark({ capture }: { capture: CaptureMark | null }) {
+  const using = capturePhrase(capture);
+  if (!using) return null;
+  return (
+    <span className="browser-in-use" role="img" aria-label={using} data-hint={using}>
+      {deviceGlyph(capture)}
+    </span>
+  );
+}
+
 export function SitePermissionsControl({
   site,
   capture,
@@ -81,7 +96,7 @@ export function SitePermissionsControl({
       if (hint) onHintDone();
     }
   };
-  const glyph = capture?.camera ? <Video {...ICON} /> : capture?.microphone ? <Mic {...ICON} /> : <SlidersHorizontal {...ICON} />;
+  const glyph = deviceGlyph(capture) ?? <SlidersHorizontal {...ICON} />;
   // Cleared by the page when it moves to another address (BrowserPage).
   const fresh = info;
   return (

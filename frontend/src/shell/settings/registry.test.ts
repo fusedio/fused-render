@@ -244,6 +244,16 @@ describe("visibility", () => {
     // neither row, nor finds them in search.
     expect(drawn(state(true, "ready", false))).toEqual(["browser"]);
     expect(searchSettings(searchableSettings(state(true, "ready", false)), "voices").map((e) => e.id)).not.toContain("browser-listen-voices");
+    // …except "Remember voices" while signatures are kept: it holds the Forget.
+    const kept = (browser: boolean, listen: boolean | null) =>
+      ctx({}, {
+        chromium_windows: { available: true, enabled: true, engine: { state: "ready" } },
+        browser: { enabled: browser, listen },
+        browser_listen_voices: { enabled: false, stored: true },
+      } as unknown as Partial<Prefs>);
+    expect(drawn(kept(true, false))).toEqual(["browser", "browser-listen-voices"]);
+    expect(drawn(kept(true, null))).toEqual(["browser", "browser-listen-voices"]);
+    expect(drawn(kept(false, false))).toEqual(["browser"]);
     // Browser on but no engine on disk: nothing under it.
     expect(drawn(state(true, "missing"))).toEqual(["browser"]);
     // The per-feature switches are gone (D1801).

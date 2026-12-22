@@ -476,6 +476,16 @@
 .bar-ctl.browser-perm-btn.is-in-use:hover:not(:disabled) {
   color: var(--rec-bg);
 }
+/* The mark alone, where the host keeps no site permissions (D1810). */
+.browser-in-use {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  color: var(--rec-bg);
+}
 .browser-perm-hint {
   min-width: 0;
   display: flex;

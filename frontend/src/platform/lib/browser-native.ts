@@ -142,6 +142,21 @@ export interface BrowserCaps {
 /** No host, no hello yet, or a hello that does not say. */
 export const NO_BROWSER_CAPS: BrowserCaps = Object.freeze({ drive: false, listen: false, perm: false, media: false, share: false });
 
+/** What THIS SERVER's own app can do with its browser tabs (`/api/config`
+ *  `browser_caps`), read once per document before its first render, beside
+ *  the Browser switch. The chat's controls follow it: they work through the
+ *  server, from a window with no tab host of its own too. A window that has
+ *  one starts on it until its hello says (no control pops in). */
+let serverCaps: BrowserCaps = NO_BROWSER_CAPS;
+
+export function seedServerBrowserCaps(config: { browser_caps?: unknown } | null | undefined): void {
+  serverCaps = capsOf(config?.browser_caps);
+}
+
+export function serverBrowserCaps(): BrowserCaps {
+  return serverCaps;
+}
+
 function capsOf(v: unknown): BrowserCaps {
   if (!v || typeof v !== "object") return NO_BROWSER_CAPS;
   const c = v as Record<string, unknown>;

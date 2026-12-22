@@ -28,7 +28,7 @@ import { ONBOARDING_PATH } from "@shell/onboarding/state";
 import { installSettingsFrame } from "@platform/lib/settings-modal";
 import { installNetTiming, shellPageIdentity } from "@platform/lib/netTiming";
 import { clearListPrefetch, getConfig, getPrefsShared } from "@platform/lib/api";
-import { BROWSER_NATIVE_EVENT, browserNativePort, startBrowserTabs } from "@platform/lib/browser-native";
+import { BROWSER_NATIVE_EVENT, browserNativePort, seedServerBrowserCaps, startBrowserTabs } from "@platform/lib/browser-native";
 import { pauseWhileHidden } from "@platform/lib/pause-while-hidden";
 import { notifyFsChanged } from "@apps/explorer/listing/fsChangeBus";
 import { hydrateBookmarks, refreshBookmarks } from "@platform/lib/bookmarks";
@@ -204,6 +204,7 @@ Promise.all([getConfig({ signal: AbortSignal.timeout(CONFIG_TIMEOUT_MS) }), uiSt
     // render, and a seed a tick later is a flash of the wrong name.
     seedFlavor(config);
     seedBrowserOn(config);
+    seedServerBrowserCaps(config);
     if (window.top === window) followBrowserSwitch(() => location.reload());
     document.title = displayName();
     // A WORKSPACE HOST (D1514) is marked now, before the first render and so

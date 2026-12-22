@@ -175,6 +175,11 @@ export const browserOn = (prefs: Prefs): boolean =>
  *  the rows about calls are drawn only then. */
 export const browserListens = (prefs: Prefs): boolean => browserOn(prefs) && prefs.browser?.listen === true;
 
+/** "Remember voices" holds the Forget controls too: also drawn wherever voice
+ *  signatures are kept, able to listen or not (D1810). */
+export const browserVoicesShown = (prefs: Prefs): boolean =>
+  browserListens(prefs) || (browserOn(prefs) && prefs.browser_listen_voices?.stored === true);
+
 const ENTRIES = [
   // ── General ──────────────────────────────────────────────────────────────
   {
@@ -551,7 +556,7 @@ const ENTRIES = [
     description: "Keeps a voice signature of the people you talk to, so later calls can name them: on this Mac only, never the audio, never sent anywhere. Remembering someone's voice may need their consent where you live.",
     keywords: "call voice voices signature fingerprint speaker who is speaking remember forget biometric consent",
     macOnly: true,
-    available: ({ prefs }) => browserListens(prefs),
+    available: ({ prefs }) => browserVoicesShown(prefs),
     child: true,
     parent: { id: "browser", on: browserOn },
   },
