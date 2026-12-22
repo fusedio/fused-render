@@ -231,15 +231,19 @@ describe("visibility", () => {
     const secs = sectionsOf(visibleSettings(on), "features");
     expect(secs.map((s) => s.section)).toEqual(["Other"]);
     const drawn = (c: ReturnType<typeof ctx>) => sectionsOf(visibleSettings(c), "features")[0].entries.map((e) => e.id);
-    const state = (browser: boolean, engine = "ready") =>
+    const state = (browser: boolean, engine = "ready", listen = true) =>
       ctx({}, {
         chromium_windows: { available: true, enabled: true, engine: { state: engine } },
-        browser: { enabled: browser },
+        browser: { enabled: browser, listen },
       } as unknown as Partial<Prefs>);
     // Browser off: its row alone.
     expect(drawn(state(false))).toEqual(["browser"]);
     // Browser on: the two ordinary call settings under it, nothing else.
     expect(drawn(state(true))).toEqual(["browser", "browser-listen-voices", "browser-call-lookup-model"]);
+    // …but only where a call can be transcribed (D1810): an older Mac has
+    // neither row, nor finds them in search.
+    expect(drawn(state(true, "ready", false))).toEqual(["browser"]);
+    expect(searchSettings(searchableSettings(state(true, "ready", false)), "voices").map((e) => e.id)).not.toContain("browser-listen-voices");
     // Browser on but no engine on disk: nothing under it.
     expect(drawn(state(true, "missing"))).toEqual(["browser"]);
     // The per-feature switches are gone (D1801).

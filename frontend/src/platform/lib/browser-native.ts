@@ -124,13 +124,38 @@ export interface BrowserPickedElement {
   rect: [number, number, number, number];
 }
 
+/** What this window's tab host can do (D1810, SPEC BT-36; the server's
+ *  `browser_caps`). A control is drawn only where its capability is true:
+ *  - `drive`: the chat's browser tools act on its tabs;
+ *  - `listen`: a tab's call can be heard and transcribed here;
+ *  - `perm`: it answers `perm` (site permissions);
+ *  - `media`: pages can use the camera and microphone;
+ *  - `share`: pages can share the screen. */
+export interface BrowserCaps {
+  drive: boolean;
+  listen: boolean;
+  perm: boolean;
+  media: boolean;
+  share: boolean;
+}
+
+/** No host, no hello yet, or a hello that does not say. */
+export const NO_BROWSER_CAPS: BrowserCaps = Object.freeze({ drive: false, listen: false, perm: false, media: false, share: false });
+
+function capsOf(v: unknown): BrowserCaps {
+  if (!v || typeof v !== "object") return NO_BROWSER_CAPS;
+  const c = v as Record<string, unknown>;
+  return { drive: c.drive === true, listen: c.listen === true, perm: c.perm === true, media: c.media === true, share: c.share === true };
+}
+
 /** Native → page, dispatched on the host document. */
 export type BrowserNativeEvent =
   /** `profiles`: native can make a view in a profile's own store (D1741);
    *  null when an older native does not say. */
   /** `pick`: native answers a `pick` (BT-13); false when an older native
    *  does not say. */
-  | { type: "hello"; v: number; profiles: boolean | null; pick: boolean }
+  /** `caps`: what the host can do (D1810). Said again when it changes. */
+  | { type: "hello"; v: number; profiles: boolean | null; pick: boolean; caps: BrowserCaps }
   | { type: "state"; id: string; url: string; title: string; loading: boolean; back: boolean; forward: boolean }
   | { type: "icon"; id: string; href: string }
   /** `url` null only with `view`: a popup opened blank that sets its own
@@ -265,7 +290,7 @@ export function parseBrowserNativeEvent(detail: unknown): BrowserNativeEvent | n
   const d = detail as Record<string, unknown>;
   switch (d.type) {
     case "hello":
-      return { type: "hello", v: num(d.v), profiles: typeof d.profiles === "boolean" ? d.profiles : null, pick: d.pick === true };
+      return { type: "hello", v: num(d.v), profiles: typeof d.profiles === "boolean" ? d.profiles : null, pick: d.pick === true, caps: capsOf(d.caps) };
     case "state":
       if (!isViewId(d.id)) return null;
       return { type: "state", id: d.id, url: str(d.url), title: str(d.title), loading: bool(d.loading), back: bool(d.back), forward: bool(d.forward) };

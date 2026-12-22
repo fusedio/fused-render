@@ -171,6 +171,10 @@ export const browserOn = (prefs: Prefs): boolean =>
   prefs.browser?.enabled === true &&
   (prefs.browser.linux === true || prefs.chromium_windows?.engine?.state === "ready");
 
+/** …and a tab's call can be heard and transcribed on this machine (D1810):
+ *  the rows about calls are drawn only then. */
+export const browserListens = (prefs: Prefs): boolean => browserOn(prefs) && prefs.browser?.listen === true;
+
 const ENTRIES = [
   // ── General ──────────────────────────────────────────────────────────────
   {
@@ -547,7 +551,7 @@ const ENTRIES = [
     description: "Keeps a voice signature of the people you talk to, so later calls can name them: on this Mac only, never the audio, never sent anywhere. Remembering someone's voice may need their consent where you live.",
     keywords: "call voice voices signature fingerprint speaker who is speaking remember forget biometric consent",
     macOnly: true,
-    available: ({ prefs }) => !!prefs.chromium_windows?.available,
+    available: ({ prefs }) => browserListens(prefs),
     child: true,
     parent: { id: "browser", on: browserOn },
   },
@@ -561,7 +565,7 @@ const ENTRIES = [
     description: "The model a call question's breakout looks the answer up with. Fast (Haiku) answers sooner; Smarter (Sonnet) reads more carefully.",
     keywords: "call lookup model haiku sonnet fast smarter answer breakout",
     macOnly: true,
-    available: ({ prefs }) => !!prefs.chromium_windows?.available,
+    available: ({ prefs }) => browserListens(prefs),
     child: true,
     parent: { id: "browser", on: browserOn },
   },

@@ -81,6 +81,7 @@ import type { OmniRow } from "./omnibox-lib";
 import { useOmnibox, type OmniPick } from "./Omnibox";
 // Browser profiles (D1741, BT-15): which profile the view is made in, and the circle.
 import { openProfileMenu, ProfileButton, ProfileGone } from "./ProfileButton";
+import { useBrowserCaps } from "@platform/lib/browser-caps";
 import { ListenControl, useListenOffered } from "./ListenControl";
 import { originOf, permHintText, rawHostOf, type CaptureMark, type ListenMark } from "./browser-lib";
 import { SitePermissionsControl, type SitePerms } from "./SitePermissions";
@@ -194,6 +195,9 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
   const [permHint, setPermHint] = useState<string | null>(null);
   const endPermHint = useCallback(() => setPermHint(null), []);
   const listenOffered = useListenOffered();
+  // What this window's tab host can do (D1810): a control it cannot serve
+  // is not drawn.
+  const caps = useBrowserCaps();
   // THE PILLS ON THE PAGE (D1784): the panel's state, the page's own full
   // screen, the preference, and this session's dismissed sites.
   const panelOpen = usePanelOpen(!!api);
@@ -1007,7 +1011,7 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
   // closed (its block is the one place then).
   const dismissedKey = dismissKey(url, startPage);
   const pillsAsk =
-    !!api && tab.on && !tab.gone && !!dismissedKey && pagePillsAsk({ on: pagePillsOn, panelOpen, fullscreen, dismissed: pillsHidden.has(dismissedKey) });
+    !!api && caps.drive && tab.on && !tab.gone && !!dismissedKey && pagePillsAsk({ on: pagePillsOn, panelOpen, fullscreen, dismissed: pillsHidden.has(dismissedKey) });
   const callAsk = !!api && tab.on && !tab.gone && pagePillsOn && !!heard && heard.state !== "error" && !startPage;
   const pollTarget: PillTarget | null = pillsAsk || callAsk ? { url: url ?? "", profile: tab.profile, start: startPage, site: null } : null;
   const pollRef = useRef(pollTarget);
@@ -1145,11 +1149,12 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
             : navButton("Reload", <RotateCw {...ICON} />, !api || !url, () => nav("reload"))}
         </div>
         {/* Chrome's tune icon: the site's permissions, and what the page
-            uses now (D1788). On a web page only, never a start page. */}
-        {canOpenOutside && !startPage && (
+            uses now (D1788). On a web page only, never a start page, and
+            only on a host that answers it (D1810). */}
+        {caps.perm && canOpenOutside && !startPage && (
           <SitePermissionsControl
             site={hostOf(shownAddress) ?? ""}
-            capture={capture}
+            capture={caps.media ? capture : null}
             info={sitePerms}
             hint={permHint}
             disabled={!api}
@@ -1219,7 +1224,7 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
             profile switches it in place. */}
         {/* Browser tabs switched on after this run's engine started (D1749):
             one quiet line where the profile circle would be. */}
-        {profilesNeedRestart(profiles) && (
+        {api && profilesNeedRestart(profiles) && (
           <span className="browser-restart-line" role="status">
             <span className="browser-restart-text">Restart {displayName()} to use profiles</span>
             <button type="button" className="btn btn-secondary browser-restart-btn" onClick={() => restartForProfiles()}>

@@ -4,31 +4,33 @@
 // still waiting ("Starting…", with what it waits for), or the error line with
 // its fix — and a press on it turns listening off. The strip's dashed outline
 // (`.ws-tab.is-listening`) and the panel's row say the same while it is on.
-// Offered only while the Browser switch is on (`listenOffered`, D1801);
-// it going off clears every mark at once.
+// Offered only while the Browser switch is on and the tab host can listen
+// (`listenOffered`, D1801, D1810); either going off clears every mark at once.
 import { useEffect, useState } from "react";
 import { Ear } from "lucide-react";
-import { getPrefsShared, onPrefsWrittenElsewhere } from "@platform/lib/api";
+import { getPrefsShared, onPrefsWrittenElsewhere, type Prefs } from "@platform/lib/api";
+import { useBrowserCaps } from "@platform/lib/browser-caps";
 import { listenOffered, type ListenMark } from "./browser-lib";
 
 const ICON = { size: 16, strokeWidth: 2, "aria-hidden": true } as const;
 
 /** Is Listen offered? One read, then every prefs write (this document's too). */
 export function useListenOffered(): boolean {
-  const [on, setOn] = useState(false);
+  const [prefs, setPrefs] = useState<Prefs | null>(null);
+  const caps = useBrowserCaps();
   useEffect(() => {
     let live = true;
     getPrefsShared().then(
-      (p) => live && setOn(listenOffered(p)),
+      (p) => live && setPrefs(p),
       () => undefined,
     );
-    const off = onPrefsWrittenElsewhere((p) => setOn(listenOffered(p)));
+    const off = onPrefsWrittenElsewhere((p) => setPrefs(p));
     return () => {
       live = false;
       off();
     };
   }, []);
-  return on;
+  return listenOffered(prefs, caps);
 }
 
 const WORDS: Record<ListenMark["state"], string> = {

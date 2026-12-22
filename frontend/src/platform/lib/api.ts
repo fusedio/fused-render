@@ -1724,8 +1724,9 @@ export interface Prefs {
   // shell/prefs.py; off by default): browser tabs, the Chromium engine for
   // windows, learning from browsing, suggestion pills and every call
   // feature. `linux`: this Linux app's native windows draw the tabs.
+  // `listen`: a tab's call can be transcribed on this machine (D1810).
   // Optional: absent (older server) reads as off.
-  browser?: { enabled: boolean; linux?: boolean };
+  browser?: { enabled: boolean; linux?: boolean; listen?: boolean };
   // Under Browser: remember voices across calls (`browser_listen_voices_enabled`, D1798; off by default).
   browser_listen_voices?: { enabled: boolean };
   // Under Browser: call lookups' model (`browser_call_lookup_model`, D1800).
