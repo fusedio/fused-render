@@ -318,7 +318,10 @@ def _decrypt_v10(blob: bytes, key: bytes, host: str) -> str | None:
     from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
     dec = Cipher(algorithms.AES(key), modes.CBC(_IV)).decryptor()
-    plain = dec.update(blob[3:]) + dec.finalize()
+    try:
+        plain = dec.update(blob[3:]) + dec.finalize()  # finalize raises on a non-block-size blob
+    except ValueError:
+        return None  # a malformed row is skipped, never aborts the whole import
     if not plain:
         return None
     pad = plain[-1]
@@ -337,6 +340,7 @@ def _cookie_rows(db_path: str):
     exist in it (schema differs across Chrome versions)."""
     con = sqlite3.connect(db_path)  # a throwaway copy; RW lets SQLite read committed WAL frames
     try:
+        con.execute("PRAGMA trusted_schema=OFF")  # a crafted jar must not run views/triggers
         have = {r[1] for r in con.execute("PRAGMA table_info(cookies)")}
         want = ["host_key", "name", "value", "encrypted_value", "path", "expires_utc",
                 "is_secure", "is_httponly", "samesite", "is_persistent", "priority",
@@ -401,7 +405,11 @@ def read_chrome(dir_name: str) -> list[dict]:
     root = bot.chrome_dir()
     name = os.path.basename(dir_name or "")
     src = os.path.join(root, name)
-    if not name or name in (".", "..") or not os.path.isfile(os.path.join(src, "Preferences")):
+    # Only a profile the picker actually lists: this rejects `System Profile`,
+    # `Guest Profile`, and any symlinked directory that happens to hold a
+    # `Preferences` file, not just path traversal.
+    if not name or name in (".", "..") or name not in {s["id"] for s in chrome_sources()} \
+            or not os.path.isfile(os.path.join(src, "Preferences")):
         raise Refused("That Chrome profile was not found.", 404)
     if sys.platform != "darwin":
         raise Refused("Copying sign-ins from a Chrome profile works only on a Mac.")
