@@ -67,58 +67,57 @@ def test_claude_keeps_its_own_call_whatever_the_default_is(asked):
         asked.clear()
 
 
+@pytest.fixture()
+def ran(monkeypatch):
+    """The one-shot runner's own `prepare`, its process alone replaced."""
+    from fused_render import agent_oneshot
+
+    runs = []
+    monkeypatch.setattr(agent_oneshot, "_bin", lambda agent, backend: "/bin/" + backend)
+
+    def run(spec, timeout):
+        spec.cleanup()
+        runs.append((spec.backend, spec.model, spec.stdin, timeout))
+        return "yes"
+
+    monkeypatch.setattr(agent_oneshot, "run_sync", run)
+    return runs
+
+
 @pytest.mark.parametrize("backend,model", [("copilot", "gpt-5.4-mini"), ("codex", "gpt-6-luna"),
                                            ("gemini", "gemini-2.5-flash-lite")])
-def test_without_claude_the_call_goes_to_the_persons_own_agent(asked, monkeypatch, backend, model):
-    from fused_render.server.common import AI_AGENT_PROVIDERS, AI_PROVIDERS
-
-    assert backend in AI_PROVIDERS and backend in AI_AGENT_PROVIDERS      # `/api/ai` answers 400 to any other
+def test_without_claude_the_call_goes_to_the_persons_own_agent(asked, ran, monkeypatch, backend, model):
     _agents(backend, claude=False, **{backend: True})
     assert browser_pills.refine_enabled() and 0 < lp.triage_cap() < lp.TRIAGE_PER_HOUR
     here = registry.get(backend)
     monkeypatch.setitem(registry.BACKENDS, backend, replace(here, discovered_models=None))
-    lp._default_call("p", "s", 12.0)
-    assert asked.pop() == {"prompt": "p", "provider": backend, "model": model, "effort": "low",
-                           "system_prompt": "s", "timeout": browser_pills.CLI_CALL_TIMEOUT_S}
+    assert lp._default_call("p", "s", 12.0) == browser_pills._default_call("p", "s", 40.0) == "yes"
+    assert ran == [(backend, model, "s\n\np", 20.0)] * 2 and asked == []
     # A cheap model the account does not list: the agent's own default.
     monkeypatch.setitem(registry.BACKENDS, backend, replace(here, discovered_models=lambda h: (Model("big", "Big"),)))
     lp._default_call("p", "s", 12.0)
-    assert asked.pop()["model"] is None
+    assert ran[-1][1] == here.default_model
 
 
-def test_the_real_route_takes_every_helper_the_registry_can_name(tmp_path, monkeypatch):
-    """Through `/api/ai` itself, the CLI run alone replaced."""
-    from fastapi.testclient import TestClient
+def test_a_hung_helper_is_killed_when_its_time_is_up(monkeypatch, tmp_path):
+    import subprocess
+    import time
 
     from fused_render import agent_oneshot
-    from fused_render.server import create_app
 
-    client = TestClient(create_app(start_dir=str(tmp_path)))
-    ran = []
-
-    async def run(spec, timeout, on_spawn=None):
-        ran.append((spec.backend, spec.model))
-        return "yes"
-
-    monkeypatch.setattr(agent_oneshot, "prepare", lambda backend, model, *a, **k: agent_oneshot.OneShot(
-        backend=backend, model=model, argv=[], env={}, stdin="", stdout=None, stderr=None, parse=None,
-        cleanup=lambda: None))
-    monkeypatch.setattr(agent_oneshot, "run_async", run)
-
-    class _Client:
-        @staticmethod
-        def text(prompt, model=None, provider=None, effort=None, system_prompt=None, timeout=0):
-            body = {"prompt": prompt, "provider": provider, "effort": effort, "systemPrompt": system_prompt}
-            r = client.post("/api/ai", headers={"X-Fused": "1"}, json={**body, **({"model": model} if model else {})})
-            assert r.status_code == 200, r.text
-            return r.json()["result"]["text"]
-
-    monkeypatch.setattr(permission_risk, "_fused_ai", lambda: _Client)
-    for backend in registry.ORDER[1:]:
-        _agents(backend, claude=False, **{backend: True})
-        if registry.helper_id():
-            assert browser_pills._default_call("p", "s", 25.0) == "yes"
-    assert [b for b, _m in ran] == ["copilot", "codex", "gemini"]
+    mark = tmp_path / "pid"
+    monkeypatch.setattr(browser_pills, "CLI_CALL_TIMEOUT_S", 1.0)
+    monkeypatch.setattr(agent_oneshot, "prepare", lambda *a, **k: agent_oneshot.OneShot(
+        backend="codex", model="m", argv=["/bin/sh", "-c", "echo $$ > %s; exec sleep 60" % mark], env={}, stdin="",
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, parse=None, cleanup=lambda: None))
+    _agents("codex", claude=False, codex=True)
+    began = time.monotonic()
+    with pytest.raises(agent_oneshot.OneShotError):
+        browser_pills._default_call("p", "s", 40.0)
+    assert time.monotonic() - began < 10
+    with pytest.raises(ProcessLookupError):
+        import os
+        os.kill(int(mark.read_text()), 0)
 
 
 @pytest.mark.parametrize("backend", ["opencode", "cursor"])
@@ -142,7 +141,7 @@ def test_a_default_that_is_off_names_no_helper():
 def test_claude_switched_on_is_the_helper_whatever_its_health(monkeypatch, health):
     _health(monkeypatch, health)
     _agents("codex", codex=True)
-    assert registry.helper_id() == "claude" and prefs._call_lookups_available()
+    assert registry.helper_id() == "claude"
     assert lp.triage_cap() == lp.TRIAGE_PER_HOUR
 
 
@@ -202,12 +201,6 @@ def test_the_watchdog_stops_runs_once_not_every_tick(monkeypatch):
     assert ca.stop_if_disabled() and stopped == [1]
 
 
-def test_the_lookup_setting_says_whether_a_lookup_can_run():
-    assert prefs._call_lookups_available()
-    _agents("codex", claude=False, codex=True)
-    assert not prefs._call_lookups_available()
-
-
 def test_the_assistant_answers_to_the_persons_agents_name():
     def plain():
         return (tr.agent_word() == "Claude" and tr.triage_prompt({}).endswith(tr._CUES)
@@ -237,10 +230,10 @@ def test_the_notes_file_names_the_chats_own_agent():
     assert job._writer({"vid": "v1"}) == "Gemini" and job._writer({"vid": "v2"}) == "Codex"
 
 
-# ---- starting to listen needs a card of its own (Codex, Gemini, OpenCode) -------------------------
+# ---- only the person starts listening (Codex, Gemini, OpenCode) -----------------------------------
 
 
-def _server_of(tmp_path, monkeypatch, backend, mode, stub):
+def _server_of(tmp_path, monkeypatch, backend, mode, stub, session="sess-1"):
     """The tool server as `backend`'s own spawn in `mode` configures it, its calls going to `stub`."""
     import json
     import os
@@ -259,7 +252,7 @@ def _server_of(tmp_path, monkeypatch, backend, mode, stub):
     (run_dir / "perm").mkdir(parents=True)
     target = tmp_path / "t"
     target.mkdir()
-    getattr(agent, "_%s_argv" % backend)(str(run_dir), False, mode, "sess-1", "", "", [], str(target))
+    getattr(agent, "_%s_argv" % backend)(str(run_dir), False, mode, session, "", "", [], str(target))
     spec = json.load(open(run_dir / "mcp.json"))["mcpServers"][agent.PERMISSION_SERVER]
     s = MCPServer([sys.executable, os.path.abspath(SERVER), str(run_dir / "perm"), "--no-approve"],
                   env={"FUSED_EXPERT_UNATTENDED": "", **spec["env"]})
@@ -267,21 +260,14 @@ def _server_of(tmp_path, monkeypatch, backend, mode, stub):
     return s, run_dir / "perm"
 
 
-def _card(perm, name, decision="allow", on=True, tool="browser_listen", age=0.0, **extra):
-    import json
-    import os
-    import time
-
-    (perm / (name + ".req.json")).write_text(json.dumps(
-        {"id": name, "tool": "mcp__fused_render__" + tool, "input": {"on": on}}))
-    res = perm / (name + ".res.json")
-    res.write_text(json.dumps({"decision": decision, **extra}))
-    os.utime(res, (time.time() - age,) * 2)
+EAR = "Listening was not started: only the person can start it, so ask them to press the ear in the tab's bar."
 
 
 @pytest.mark.parametrize("mode", ["default", "acceptEdits", "auto"])
 @pytest.mark.parametrize("backend", ["codex", "gemini", "opencode"])
-def test_listening_starts_only_on_a_card_the_person_just_allowed(tmp_path, monkeypatch, backend, mode):
+def test_a_chat_never_starts_listening_by_itself(tmp_path, monkeypatch, backend, mode):
+    import json
+
     from test_browser_drive import _Stub
 
     stub = _Stub(body={"listening": True, "lines": []})
@@ -290,43 +276,39 @@ def test_listening_starts_only_on_a_card_the_person_just_allowed(tmp_path, monke
     def call(name="browser_listen", **args):
         return s.call("tools/call", {"name": name, "arguments": args})["result"]
 
-    def refused():
-        res = call(on=True)
-        return res.get("isError") and "press the ear" in res["content"][0]["text"] and stub.requests == []
-
     try:
-        assert refused()                                    # Auto, or any call no card was shown for
-        _card(perm, "a1", decision="deny")
-        _card(perm, "a2", tool="browser_click")
-        _card(perm, "a3", on=False)                         # allowed to STOP
-        _card(perm, "a4", on="false")                       # Gemini's card carries the title's bare text
-        _card(perm, "a5", age=600.0)                        # an old Allow
-        assert refused()
+        # A card the agent's shell could have written changes nothing.
+        (perm / "a.req.json").write_text('{"tool": "mcp__fused_render__browser_listen", "input": {"on": true}}')
+        (perm / "a.res.json").write_text('{"decision": "allow"}')
+        for args in ({"on": True}, {}, {"on": "true"}, {"on": 1}):
+            res = call(**args)
+            assert res["isError"] and json.loads(res["content"][0]["text"]) == {"error": EAR}
+        assert stub.requests == []
         # Reading and stopping are as they were.
         assert not call("browser_transcript").get("isError") and not call(on=False).get("isError")
-        assert [r[2]["op"] for r in stub.requests] == ["transcript", "off"]
-        stub.requests.clear()
-        _card(perm, "b1", scope="session")
-        if backend == "gemini":                             # its card names the tool alone
-            (perm / "b1.req.json").write_text('{"tool": "browser_listen(on: true)", "input": {"on": "true"}}')
-        assert not call(on=True).get("isError")
-        assert [r[2] for r in stub.requests] == [{"op": "on", "chat": "sess-1"}]
-        stub.requests.clear()
-        assert refused()                                    # one Allow, one start; an "always" is not a card
+        assert [r[2] for r in stub.requests] == [{"op": "transcript", "chat": "sess-1"}, {"op": "off", "chat": "sess-1"}]
+        said = {t["name"]: t["description"] for t in s.call("tools/list")["result"]["tools"]}["browser_listen"]
+        assert "press the ear" in said and "card" not in said
     finally:
         s.close()
         stub.close()
 
 
 @pytest.mark.parametrize("backend", ["copilot", "cursor"])
-def test_copilot_and_cursor_listen_as_before(tmp_path, monkeypatch, backend):
+@pytest.mark.parametrize("fresh", [True, False])
+def test_copilot_and_cursor_listen_as_before_under_their_real_id(tmp_path, monkeypatch, backend, fresh):
+    """A fresh chat's id is the agent's own, on the run's first row, as the browser tools name it."""
     from test_browser_drive import _Stub
 
     stub = _Stub(body={"listening": True, "lines": []})
-    s, _perm = _server_of(tmp_path, monkeypatch, backend, "auto", stub)
+    s, perm = _server_of(tmp_path, monkeypatch, backend, "auto", stub, session="" if fresh else "sess-1")
+    if fresh:
+        (perm.parent / "out.jsonl").write_text('{"type": "system", "subtype": "init", "session_id": "minted-1"}\n')
+    chat = "minted-1" if fresh else "sess-1"
     try:
-        assert not s.call("tools/call", {"name": "browser_listen", "arguments": {"on": True}})["result"].get("isError")
-        assert [r[2] for r in stub.requests] == [{"op": "on", "chat": "sess-1"}]
+        for name, args in (("browser_listen", {"on": True}), ("browser_transcript", {})):
+            assert not s.call("tools/call", {"name": name, "arguments": args})["result"].get("isError")
+        assert [r[2] for r in stub.requests] == [{"op": "on", "chat": chat}, {"op": "transcript", "chat": chat}]
     finally:
         s.close()
         stub.close()
@@ -350,5 +332,7 @@ def test_opencodes_config_asks_for_every_browser_tool(tmp_path, monkeypatch, mod
         env = {}
         agent._opencode_env(env, str(run_dir))
         rows = json.loads(env[cfg.CONTENT_ENV])["permission"]
-        want = {"fused_render_" + t: "ask" for t in agent.BROWSER_ROSTER} if on and asks else {}
+        # Not `browser_listen`: it can only stop, or be refused.
+        want = {"fused_render_" + t: "ask" for t in agent.BROWSER_ROSTER if t != "browser_listen"} \
+            if on and asks else {}
         assert rows == {**cfg.PERMISSIONS[mode], **want}

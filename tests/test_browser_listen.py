@@ -1344,6 +1344,11 @@ def test_after_the_call_closes_no_voices_are_made_and_no_audio_is_kept(voices):
     assert s._by_voice(0.0, 1.0, "Ada") == "Ada"
 
 
+from fused_render import browser_drive as _drive  # noqa: E402
+
+_REAL_CHAT_TAB = _drive._chat_tab
+
+
 def _chats_tabs(monkeypatch, on_screen, listening):
     """Tabs w1 (chat A's), w2 (chat B's) and mail (nobody's); `listening` are heard. -> started, tool(op, chat)"""
     from fused_render import browser_drive as drive
@@ -1401,3 +1406,47 @@ def test_a_chat_never_hears_or_starts_on_another_chats_tab(monkeypatch):
 def test_a_tab_the_person_switched_on_is_still_read(monkeypatch):
     _views, _started, tool, _drive = _chats_tabs(monkeypatch, "mail", {"mail"})
     assert tool("transcript", "chat-aa")["lines"] == ["mail"] and tool("transcript", "chat-cc")["lines"] == ["mail"]
+
+
+def test_a_chat_can_always_stop_what_it_started(monkeypatch):
+    """Its tab taken since, it may not start or read, but the listening it began is its to end."""
+    from types import SimpleNamespace
+
+    views, _started, tool, drive = _chats_tabs(monkeypatch, "mail", set())
+    owner, sessions, stopped = drive._BOUND["chat-aa"][0](), {}, []
+
+    def start(o, vid, by=""):
+        sessions[(id(o), vid)] = SimpleNamespace(owner=o, vid=vid)
+        return {"state": bl.LISTENING}
+
+    monkeypatch.setattr(bl, "_SESSIONS", sessions)
+    monkeypatch.setattr(bl, "session_of", lambda o, vid: sessions.get((id(o), vid)))
+    monkeypatch.setattr(bl, "start", start)
+    monkeypatch.setattr(bl, "stop", lambda o, vid, why: stopped.append(vid) or sessions.pop((id(o), vid)))
+    tool("on", "chat-aa")
+    drive._BOUND.pop("chat-aa")
+    drive._TAKEN.add("chat-aa")
+    with pytest.raises(bl.Refused):
+        tool("transcript", "chat-aa")
+    drive._LOST.add("chat-cc")
+    with pytest.raises(bl.Refused):
+        tool("off", "chat-cc")                               # not its own, and it lost its tab
+    assert tool("off", "chat-aa") == {"listening": False, "state": bl.OFF} and stopped == ["w1"]
+    # One the person's ear started is not the chat's, even when the chat asked for it again.
+    sessions[(id(owner), "w2")] = SimpleNamespace(owner=owner, vid="w2")
+    tool("on", "chat-bb")
+    assert getattr(sessions[(id(owner), "w2")], "chat", "") == ""
+
+
+def test_a_new_chat_on_a_tab_an_earlier_chat_drove_reads_it(monkeypatch):
+    """The person opens a new chat on the tab and presses the ear. The tab's address names the new chat from its
+    start (`attachWebChat`); the earlier one is still bound to the tab, and both may read it."""
+    from fused_render import browser_views
+
+    views, _started, tool, drive = _chats_tabs(monkeypatch, "w1", {"w1"})
+    owner = drive._BOUND["chat-aa"][0]()
+    monkeypatch.setattr(browser_views, "chat_tab", lambda chat: (owner, "w1") if chat == "chat-nn" else None)
+    monkeypatch.setattr(drive, "_chat_tab", _REAL_CHAT_TAB)
+    assert tool("transcript", "chat-nn")["lines"] == ["w1"] and tool("transcript", "chat-aa")["lines"] == ["w1"]
+    with pytest.raises(bl.Refused):
+        tool("transcript", "chat-cc")                        # a chat that is not on that tab

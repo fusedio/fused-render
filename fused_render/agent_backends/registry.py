@@ -69,7 +69,8 @@ def helper_id() -> str:
     is switched on, as those helpers were built, whatever its health says; else
     the person's default agent, and no other: what these calls carry (a call's
     words, page and chat titles) goes only to an agent the person chose. ""
-    when `/api/ai` cannot run that agent (OpenCode, Cursor)."""
+    when that agent is none the app makes text calls on (`/api/ai`'s list:
+    not OpenCode, not Cursor)."""
     if is_enabled(DEFAULT):
         return DEFAULT
     from fused_render.server.common import AI_AGENT_PROVIDERS

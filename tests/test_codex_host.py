@@ -26,6 +26,8 @@ import sys
 import time
 import uuid
 
+from types import SimpleNamespace
+
 import pytest
 
 from fused_render import session_liveness, tasks_store
@@ -129,7 +131,8 @@ class Session:
             agent._write_inbox_entry(self.run_dir, text)
         # The argv `agent._codex_argv` builds starts `codex app-server`; the
         # host runs whatever it is handed, verbatim.
-        argv = [sys.executable, FAKE, "app-server", "--log", self.log,
+        # A stand-in on disk, so a test can take the binary away.
+        argv = [self._binary(), "app-server", "--log", self.log,
                 "--check-echo", os.path.join(self.run_dir, "out.jsonl"),
                 "--dump-env", self.env_dump] + list(fake_args)
         if browser:
@@ -155,6 +158,14 @@ class Session:
                                      stderr=self.err, env=host_env)
         self.proc.stdin.write(json.dumps(req).encode("utf-8"))
         self.proc.stdin.close()
+
+    def _binary(self):
+        path = os.path.join(self.run_dir, "codex")
+        with open(path, "w") as fh:
+            fh.write("#!/bin/sh\n[ -e '%s/no-binary' ] && exit 127\nexec '%s' '%s' \"$@\"\n"
+                     % (self.run_dir, sys.executable, FAKE))
+        os.chmod(path, 0o755)
+        return path
 
     # --- what the host wrote
     @property
@@ -1567,12 +1578,13 @@ def test_auto_runs_a_browser_call_unasked_on_its_grant(start):
     assert _launches(s) == 1
 
 
-def test_auto_never_starts_listening(start):
-    """`browser_listen` is not in the grant: Codex refuses it itself."""
-    s = start(fake_args=["--ask-mcp", "fused_render:browser_listen"], cli_mode="auto", browser=True)
+@pytest.mark.parametrize("mode", [None, "acceptEdits", "auto"])
+def test_listen_reaches_our_server_unasked_which_refuses_every_start(start, mode):
+    """A card for a call that can only be refused would ask the person for nothing."""
+    s = start(fake_args=["--ask-mcp", "fused_render:browser_listen"], cli_mode=mode, browser=True)
     s.say("listen")
     s.wait_results(1)
-    assert _mcp_calls(s) == ["failed"] and s.perm_requests() == []
+    assert _mcp_calls(s) == ["completed"] and s.perm_requests() == []
 
 
 def test_a_card_that_lets_codex_decide_gives_the_held_message_the_grant(start):
@@ -1632,15 +1644,45 @@ def test_with_the_browser_off_a_mode_switch_never_relaunches(start):
     assert _launches(s) == 1 and [t["approvalPolicy"] for t in s.turn_starts()] == ["untrusted", "never"]
 
 
-def test_a_relaunch_that_fails_says_so_and_loses_no_message_silently(start):
-    s = start(fake_args=CLICKS, browser=True)
+def _said(rows):
+    return [r["message"]["content"][0]["text"] for r in rows if r.get("type") == "user"
+            and isinstance(r["message"]["content"], list) and r["message"]["content"][0].get("type") == "text"]
+
+
+@pytest.mark.parametrize("before,after,again", [(None, "auto", "never"), ("auto", "default", "untrusted"),
+                                                ("auto", "acceptEdits", "untrusted")])
+@pytest.mark.parametrize("how", ["refuse-start", "refuse-resume", "no-binary"])
+def test_a_relaunch_that_fails_runs_nothing_and_keeps_the_words(start, before, after, again, how):
+    """Never in another mode than the stored one. The message is in the chat with the reason under it, the
+    session is still up, and the next message tries again."""
+    s = start(cli_mode=before, browser=True)
     s.say("one")
-    assert _wait_for(lambda: s.perm_requests())
-    s.decide(s.perm_requests()[0]["id"], decision="allow")
     s.wait_results(1)
-    s.agent  # the CLI is gone from disk by the time it is wanted again
-    open(os.path.join(s.run_dir, "refuse-start"), "w").close()
-    s.control("set_permission_mode", mode="auto")
+    block = os.path.join(s.run_dir, how)
+    open(block, "w").close()
+    s.control("set_permission_mode", mode=after)
     s.say("two")
-    s.wait_results(2)
-    assert s.results()[-1]["is_error"] is True and s.inbox_pending() == []
+    rows = s.wait_results(2)
+    assert rows[-1]["is_error"] is True and "was not run. Send it again" in rows[-1]["result"]
+    assert "Auto" in rows[-1]["result"] if after == "auto" else "Auto" not in rows[-1]["result"]
+    assert _said(s.out()) == ["one", "two"] and "two" in _said(s.tx())
+    assert len(s.turn_starts()) == 1 and s.inbox_pending() == []       # nothing ran, in any mode
+    os.kill(s.cli_pid(), 0)
+    os.remove(block)
+    s.say("three")
+    rows = s.wait_results(3)
+    assert not rows[-1]["is_error"] and [t["approvalPolicy"] for t in s.turn_starts()][1:] == [again]
+
+
+def test_a_codex_that_cannot_be_spawned_fails_the_turn_in_both_directions(agent, host_mod, monkeypatch):
+    """`_spawn_cli` itself raising: the CLI that is up stays, and the turn is told not to go."""
+    def boom(*a):
+        raise OSError("gone")
+
+    monkeypatch.setattr(host_mod, "_spawn_cli", boom)
+    for mode, granted in (("auto", False), ("prompt", True), ("acceptEdits", True)):
+        cli, peer = object(), object()
+        host = SimpleNamespace(browser=True, granted=granted, mode=mode, agent=agent, req={}, argv=["codex"],
+                               cli=cli, peer=peer)
+        assert "was not run" in host_mod._Host._match_grant(host)
+        assert host.cli is cli and host.peer is peer and host.granted is granted and host.mode == mode

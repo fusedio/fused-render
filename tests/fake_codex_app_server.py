@@ -273,6 +273,8 @@ def _serve(msg):
         result["thread"]["model"] = result["model"]
         _reply(rid, result)
         _notify("thread/started", thread=_thread())
+    elif method == "thread/resume" and LOG and os.path.exists(os.path.join(os.path.dirname(LOG), "refuse-resume")):
+        _error(rid, -32600, "no rollout found")
     elif method == "thread/resume":
         THREAD_ID = str(params.get("threadId") or "")
         _reply(rid, {"thread": _thread(_replay_turns()), "model": DEFAULT_MODEL,

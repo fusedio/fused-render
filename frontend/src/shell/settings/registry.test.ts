@@ -244,7 +244,7 @@ describe("visibility", () => {
     const noClaude = ctx({}, {
       chromium_windows: { available: true, enabled: true, engine: { state: "ready" } },
       browser: { enabled: true },
-      browser_call_lookup: { model: "smarter", available: false },
+      agents: { claude: false, codex: true, default: "codex" },
     } as unknown as Partial<Prefs>);
     expect(drawn(noClaude)).toEqual(["browser", "browser-listen-voices"]);
     // Browser on but no engine on disk: nothing under it.

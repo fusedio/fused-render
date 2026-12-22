@@ -2549,6 +2549,13 @@ def tool(body: dict, main=None) -> dict:
         main = drive._engine_main()
     chat = body.get("chat")
     chat = chat if isinstance(chat, str) and drive._CHAT_RE.match(chat) else ""
+    if op == "off":
+        # What this chat started it can always stop, whoever has the tab now.
+        with _LOCK:
+            mine = [s for s in _SESSIONS.values() if chat and getattr(s, "chat", "") == chat]
+        if mine:
+            main(lambda: [stop(s.owner, s.vid, "off") for s in mine])
+            return {"listening": False, "state": OFF}
     tabs = _candidate_tabs(main, chat)
     if op == "transcript":
         since = body.get("since")
@@ -2566,9 +2573,13 @@ def tool(body: dict, main=None) -> dict:
     if op == "off":
         main(lambda: stop(tab.owner, tab.vid, "off"))
         return {"listening": False, "state": OFF}
+    on_already = session_of(tab.owner, tab.vid) is not None
     out = main(lambda: start(tab.owner, tab.vid, by="chat"))
     if out.get("error"):
         raise Refused(out["error"], 409)
+    session = session_of(tab.owner, tab.vid)
+    if session is not None and not on_already:
+        session.chat = chat
     drive._bind(chat, tab)
     return {"listening": out["state"] == LISTENING, **out,
             "note": ("The person sees a live view of what you hear. Tell them in one short line "

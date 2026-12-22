@@ -2994,13 +2994,13 @@ def _browser_note(backend: str = "", listen: "bool | None" = None) -> str:
                else "WebSearch and WebFetch are")
             # D1781: one sentence, only where the listen tools are offered.
             + (" When the person asks you to join, sit in on or listen to a call in a browser "
-               "tab, that means the tab they are already in the call on: call browser_listen there "
-               "and reply in one short line; then answer questions about "
+               "tab, that means the tab they are already in the call on: "
+               + ("you cannot start listening, so ask them to press the ear in that tab's bar"
+                  if backend in ("codex", "gemini", "opencode") else
+                  "call browser_listen there and reply in one short line")
+               + "; then answer questions about "
                "the call from browser_transcript, with a screenshot only when they ask about what "
                "is on screen. Only listen and show them things, never speak or post in the call."
-               # Starting needs a card there (D1814), and Codex's own refusal does not say what to do.
-               + (" If starting to listen is refused, ask them to press the ear in the tab's bar."
-                  if backend in ("codex", "gemini", "opencode") else "")
                if (_listen_tools_supported() if listen is None else listen) else ""))
 
 
@@ -3113,10 +3113,10 @@ BROWSER_ROSTER = tuple("browser_" + op for op in (
     "read", "open", "find", "click", "type", "select", "press", "scroll", "hover", "back",
     "forward", "wait", "highlight", "screenshot", "click_at", "tabs", "use_tab", "show",
     "listen", "transcript")) + ("calls_list",)
-# Codex, Gemini and OpenCode: `browser_listen` starts only on a card the person
-# allowed for that call (permission_server `_listen_card`), since in Auto, or
-# after an "always", these agents run a call with no card (D1814).
-_LISTEN_CARD_ENV = {"FUSED_RENDER_LISTEN_NEEDS_CARD": "1"}
+# Codex, Gemini and OpenCode: only the person starts listening, with the ear
+# in the tab's bar (permission_server `LISTEN_EAR_ONLY`), since no card these
+# agents raise can be trusted to be the person's yes to it (D1814).
+_LISTEN_EAR_ENV = {"FUSED_RENDER_LISTEN_EAR_ONLY": "1"}
 
 
 def _canvases_pref() -> bool:
@@ -6893,11 +6893,12 @@ def _codex_auto_grant() -> list:
     process, for Auto only (D1814). Codex's `never` policy REFUSES a tool call
     that would need asking instead of running it (0.163.0 source,
     `maybe_request_mcp_tool_approval`), so they are named one by one, never the
-    whole server, and never `browser_listen`, whose start is the person's to
-    allow. A launch-time grant: codex_host adds or drops it by relaunching its
+    whole server. (`browser_listen` too: its start is refused by our server
+    whatever is approved, with the sentence that says what to do.) A
+    launch-time grant: codex_host adds or drops it by relaunching its
     CLI between turns (`_match_grant`)."""
     return ["-c", f"mcp_servers.{PERMISSION_SERVER}.tools=" + _toml_inline(
-        {t: {"approval_mode": "approve"} for t in BROWSER_ROSTER if t != "browser_listen"})]
+        {t: {"approval_mode": "approve"} for t in BROWSER_ROSTER})]
 
 
 def _codex_argv(run_dir: str, pane: bool, cli_mode: str | None,
@@ -6942,7 +6943,7 @@ def _codex_argv(run_dir: str, pane: bool, cli_mode: str | None,
         with open(_write_mcp_config(run_dir, pane, approve=False,
                                     canvas=canvas, s3=s3,
                                     chat_id=session_id, browser=browser,
-                                    extra_env=_LISTEN_CARD_ENV if browser else None),
+                                    extra_env=_LISTEN_EAR_ENV if browser else None),
                   encoding="utf-8") as fh:
             server = json.load(fh)["mcpServers"][PERMISSION_SERVER]
         prefix = f"mcp_servers.{PERMISSION_SERVER}."
@@ -7083,7 +7084,7 @@ def _gemini_argv(run_dir: str, pane: bool, cli_mode: str | None,
     if pane or _terminal_tools_supported() or canvas or browser:
         _write_mcp_config(run_dir, pane, approve=False, canvas=canvas, s3=s3,
                           chat_id=session_id, browser=browser,
-                          extra_env=_LISTEN_CARD_ENV if browser else None)
+                          extra_env=_LISTEN_EAR_ENV if browser else None)
     return cmd
 
 
@@ -7198,7 +7199,8 @@ def _opencode_argv(run_dir: str, pane: bool, cli_mode: str | None,
                    "instructions": os.path.join(ctx, "AGENTS.md"),
                    # The tools the modes that ask must ask for (D1814): an MCP
                    # tool the config does not name runs with no card.
-                   **({"ask_tools": [f"{PERMISSION_SERVER}_{t}" for t in BROWSER_ROSTER]}
+                   # Not `browser_listen`: it can only stop, or be refused.
+                   **({"ask_tools": [f"{PERMISSION_SERVER}_{t}" for t in BROWSER_ROSTER if t != "browser_listen"]}
                       if browser else {}),
                    # A canvas session's screenshot outlasts OpenCode's own MCP
                    # call ceiling: the config's global one is raised above it
@@ -7211,7 +7213,7 @@ def _opencode_argv(run_dir: str, pane: bool, cli_mode: str | None,
     if pane or _terminal_tools_supported() or canvas or browser:
         _write_mcp_config(run_dir, pane, approve=False, canvas=canvas, s3=s3,
                           chat_id=session_id, browser=browser,
-                          extra_env=_LISTEN_CARD_ENV if browser else None)
+                          extra_env=_LISTEN_EAR_ENV if browser else None)
     return cmd
 
 

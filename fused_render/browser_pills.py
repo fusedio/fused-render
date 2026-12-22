@@ -728,9 +728,10 @@ _PENDING: set = set()
 _WORKER: dict = {"thread": None}
 
 
-#: A helper other than Claude is a CLI started for the one call (D1814). At
-#: least this long is waited for it: a call's suggestions go one at a time, so
-#: a hung one holds them this long and no more.
+#: A helper other than Claude is a CLI started for the one call (D1814), and
+#: killed when it takes longer than this: a call's suggestions go one at a
+#: time, so a hung one holds them this long and no more, and none is left
+#: running behind. One pills run and one triage run at a time, at most.
 CLI_CALL_TIMEOUT_S = 20.0
 #: The cheapest models the catalog names, best first; none of them on the
 #: account's own list: that agent's default model.
@@ -753,10 +754,12 @@ def _default_call(prompt: str, system_prompt: str, timeout: float) -> str:
     if backend != "claude":
         # No Claude: the person's own agent, tool-less and session-free, as
         # the session recaps run it (`agent_oneshot`, D1433; D1814).
+        from fused_render import agent_oneshot
+
         ids = registry.get(backend).model_ids(discovered=True)
-        model = next((m for m in HELPER_MODELS.get(backend, ()) if m in ids), None)
-        return _fused_ai().text(prompt, model=model, provider=backend, effort="low",
-                                system_prompt=system_prompt, timeout=max(timeout, CLI_CALL_TIMEOUT_S))
+        model = next((m for m in HELPER_MODELS.get(backend, ()) if m in ids), "")
+        spec = agent_oneshot.prepare(backend, model, system_prompt, prompt, effort="low")
+        return agent_oneshot.run_sync(spec, CLI_CALL_TIMEOUT_S)
     return _fused_ai().text(prompt, model="haiku", effort="low",
                             system_prompt=system_prompt, timeout=timeout)
 

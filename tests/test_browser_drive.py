@@ -1069,7 +1069,7 @@ def _no_approve_call(tmp_path, stub, env=None, tool=CLICK):
     perm.mkdir(exist_ok=True)
     s = MCPServer([sys.executable, os.path.abspath(SERVER), str(perm), "--no-approve"],
                   env={"FUSED_RENDER_BROWSER_ORIGIN": stub.origin, "FUSED_RENDER_TERMINAL_ORIGIN": "",
-                       "FUSED_RENDER_BROWSER_LISTEN": "1", "FUSED_RENDER_LISTEN_NEEDS_CARD": "1",
+                       "FUSED_RENDER_BROWSER_LISTEN": "1", "FUSED_RENDER_LISTEN_EAR_ONLY": "1",
                        "FUSED_EXPERT_UNATTENDED": "", "FUSED_RENDER_BROWSER_CHAT": "", **(env or {})})
     try:
         s.initialize()
@@ -1140,8 +1140,8 @@ def test_every_other_agent_is_offered_the_browser_and_told_of_it(tmp_path, monke
     assert server["env"].get("FUSED_RENDER_BROWSER_ORIGIN") == ("http://127.0.0.1:1777" if on else None)
     assert server["env"].get("FUSED_RENDER_BROWSER_CHAT") == ("sess-1" if on else None)
     assert server["env"].get("FUSED_RENDER_BROWSER_LISTEN") == ("1" if on else None)
-    # Starting to listen needs a card of its own on these three; Copilot and Cursor are as they were.
-    assert server["env"].get("FUSED_RENDER_LISTEN_NEEDS_CARD") == (
+    # Only the person starts listening on these three; Copilot and Cursor are as they were.
+    assert server["env"].get("FUSED_RENDER_LISTEN_EAR_ONLY") == (
         "1" if on and backend not in ("copilot", "cursor") else None)
     if backend == "codex":
         # Its MCP config is argv, its prompt the host's developer instructions, both off this mcp.json. The
@@ -1157,7 +1157,7 @@ def test_every_other_agent_is_offered_the_browser_and_told_of_it(tmp_path, monke
                                run_dir=str(run_dir))
         text = codex_host._Host._developer_instructions(host)
         assert ("mcp__fused_render__browser_open" in text) is on
-        assert ("call browser_listen there" in text) is on and ("press the ear" in text) is on
+        assert "call browser_listen there" not in text and ("press the ear" in text) is on
         return
     prompt, name = {
         "gemini": (run_dir / "gemini" / "GEMINI.md", "mcp_fused_render_browser_open"),
@@ -1167,7 +1167,8 @@ def test_every_other_agent_is_offered_the_browser_and_told_of_it(tmp_path, monke
     }[backend]
     text = prompt.read_text()
     assert (name in text) is on and "mcp__fused_render__browser" not in text
-    assert ("call browser_listen there" in text) is on
+    ear = backend not in ("copilot", "cursor")
+    assert ("call browser_listen there" in text) is (on and not ear) and ("press the ear" in text) is (on and ear)
 
 
 @pytest.mark.parametrize("mode,on,granted", [("auto", True, True), ("auto", False, False),
@@ -1187,8 +1188,7 @@ def test_codex_in_auto_names_only_the_browser_tools_as_approved(tmp_path, monkey
     assert bool(said) is granted
     if granted:
         tools = tomllib.loads("tools = " + said[0].split("=", 1)[1])["tools"]
-        # Never the one that starts listening: that is the person's to allow.
-        assert set(tools) == set(ps.BROWSER_TOOLS + (ps.TRANSCRIPT_TOOL, ps.CALLS_TOOL))
+        assert set(tools) == set(ps.BROWSER_TOOLS + ps.LISTEN_TOOLS + (ps.CALLS_TOOL,))
         assert {json.dumps(t) for t in tools.values()} == {'{"approval_mode": "approve"}'}
 
 
@@ -1209,6 +1209,18 @@ def test_only_a_title_with_our_servers_name_is_drawn_as_ours(monkeypatch):
     assert name(gemini_host, "browser_click(ref: sb1)") == "browser_click(ref: sb1)"
     assert name(gemini_host, "browser_back (fused_render MCP Server)") == "mcp__fused_render__browser_back"
     assert name(gemini_host, "browser_back (playwright MCP Server)") == "playwright-browser_back"
+    # Its call id opens with the tool's qualified name: ours is ours by that, only when offered.
+    ours = "mcp_fused_render_browser_type__call_1"
+
+    def by_id(title, call_id):
+        return gemini_host._map_tool("other", title, None, [], "", None, call_id)
+
+    assert by_id("browser_type(ref: sb1, text: hi, all)", ours)[0] == "browser_type(ref: sb1, text: hi, all)"
+    monkeypatch.setattr(gemini_host, "_BROWSER_TOOLS", frozenset(_agent().BROWSER_ROSTER))
+    got, inp = by_id("browser_type(ref: sb1, text: hi, all)", ours)
+    assert got == "mcp__fused_render__browser_type" and (inp["ref"], inp["text"]) == ("sb1", "hi, all")
+    for foreign in ("mcp_playwright_browser_type__call_1", "call_1", "", "mcp_fused_render_browser_click__1"):
+        assert by_id("browser_type(ref: e1)", foreign)[0] == "browser_type(ref: e1)"
     # The browser switched off: nothing of ours is claimed.
     assert name(opencode_host, "fused_render_browser_click") == "fused_render_browser_click"
     monkeypatch.setattr(opencode_host, "_BROWSER_TOOLS", frozenset(_agent().BROWSER_ROSTER))
