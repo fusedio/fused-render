@@ -5,7 +5,7 @@ import { captionsLine, clearListenLive, detailsLine, elapsedText, lastLine, notH
 
 const pic = (over: Partial<ListenLive> = {}): ListenLive => ({
   others: 0, you: 0, heardOthers: false, heardYou: false, youMuted: false, youOn: true, sources: 1, since: 1000, lines: [],
-  captions: "none", diag: { streams: 1, arriving: null, captured: false, way: "clone" }, ...over,
+  captions: "none", diag: { streams: 1, arriving: null, captured: false, way: "clone" }, speaking: null, ...over,
 });
 
 describe("listen live view", () => {

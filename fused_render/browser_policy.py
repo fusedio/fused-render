@@ -537,6 +537,7 @@ def listen_live_event(vid: str, pic: dict) -> dict:
             "sources": int(sources) if isinstance(sources, int) and not isinstance(sources, bool) and 0 <= sources < 1000 else 0,
             "since": float(since) if isinstance(since, (int, float)) and not isinstance(since, bool) else 0.0,
             "lines": lines, "captions": pic.get("captions") if pic.get("captions") in LISTEN_CAPTIONS else "none",
+            "speaking": _text(pic.get("speaking"), 60) or None,
             "diag": diag}
 
 

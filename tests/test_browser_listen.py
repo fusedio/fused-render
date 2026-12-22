@@ -618,7 +618,8 @@ def test_the_capture_runs_in_the_pages_main_world_and_hooks_webrtc():
         assert part in js, part
     # never the page's own microphone, never an output device
     assert "local.has(t)" in js and "isDevice" in js and "ctx.destination" not in js
-    assert "createIsolatedWorld" not in open(bl.__file__, encoding="utf-8").read()
+    # the audio capture is never in an isolated world (only the speaker adapter is, D1787)
+    assert "createIsolatedWorld" not in js
 
 
 def test_the_tab_source_injects_into_the_main_world_and_pulls(monkeypatch):
@@ -795,7 +796,7 @@ def test_captions_are_the_transcript_while_the_audio_is_silent(listen):
     assert got["lines"][0]["text"] == "Shall we start?" and got["lines"][0]["speaker"] == "Ada Lovelace"
     assert got["lines"][0]["source"] == "captions" and got["lines"][0]["who"] == "Others" and not got["hearing_now"]
     text = open(s.file, encoding="utf-8").read()
-    assert "**Others · Ada Lovelace:** Shall we start?" in text
+    assert "**Ada Lovelace:** Shall we start?" in text
 
 
 def test_audio_words_win_and_captions_only_name_the_speaker(listen):
@@ -868,3 +869,96 @@ def test_the_captions_reader_is_a_per_site_table_and_never_clicks():
     for part in ("inbound-rtp", "totalAudioEnergy", "getSynchronizationSources", "createAnalyser", '"srcObject"',
                  "AudioDestinationNode", "AN.prototype.connect = new Proxy", "OfflineAudioContext", "mute.gain.value = 0"):
         assert part in bl.HOOK_JS, part
+
+
+# ---- who is speaking, from the page (D1787) --------------------------------------------------
+
+
+def test_the_dominant_speaker_of_a_window():
+    tl = [(100.0, ["Ada"]), (102.0, ["Ada", "Grace"]), (103.0, ["Grace"]), (106.0, [])]
+    assert bl.dominant(tl, 100.5, 102.5) == "Ada"
+    assert bl.dominant(tl, 103.0, 105.5) == "Grace"
+    assert bl.dominant(tl, 101.5, 104.5) == "Grace"       # overlap: each counts its own time
+    assert bl.dominant(tl, 107.0, 109.0) is None and bl.dominant([], 1, 2) is None
+
+
+def _spk_session(owner_url="https://meet.google.com/abc-defg-hij"):
+    owner = _Owner(owner_url)
+    bl.start(owner, "w1")
+    return owner, bl.session_of(owner, "w1"), _Src.made[0]
+
+
+def test_others_lines_carry_the_name_the_page_marked_speaking(listen):
+    owner, s, tab_src = _spk_session()
+    import time as _t
+    t0 = _t.time() - 7.0   # the audio clock started 7 s ago: the lines are in the past
+    tab_src.info({"taps": 1, "spk": {"tl": [[t0 + 0.0, ["Sina Kashuk"], ["ring"]], [t0 + 3.0, ["Grace"], ["captions"]],
+                                            [t0 + 6.0, [], []]],
+                                     "now": ["Grace"], "me": "Akshil", "joined": [], "left": []}})
+    s._clock0[bl.WHO_TAB] = t0
+    _Rec.made[0].on_segment(0.2, 2.5, "first point", True)
+    _Rec.made[0].on_segment(3.2, 5.5, "second point", True)
+    lines = bl.transcript(owner, "w1")["lines"]
+    assert [(l["speaker"], l["text"]) for l in lines] == [("Sina Kashuk", "first point"), ("Grace", "second point")]
+    pic = s.live()
+    assert pic["speaking"] == "Grace" and pic["lines"][-1]["speaker"] == "Grace"
+    assert bp.listen_live_event("w1", pic)["speaking"] == "Grace"
+    assert "**Grace:** second point" in open(s.file, encoding="utf-8").read()
+
+
+def test_no_one_marked_is_someone_on_a_site_that_tells_and_nothing_elsewhere(listen):
+    owner, s, tab_src = _spk_session()
+    _Rec.made[0].on_segment(0, 1, "before the page named anyone", True)
+    assert "speaker" not in bl.transcript(owner, "w1")["lines"][0]
+    tab_src.info({"spk": {"tl": [[1.0, ["Ada"], ["ring"]], [2.0, [], []]], "now": []}})
+    _Rec.made[0].on_segment(0, 1, "who said that", True)
+    assert bl.transcript(owner, "w1")["lines"][1]["speaker"] == bl.SOMEONE
+    bl.stop(owner, "w1")
+    _Rec.made.clear()
+    _Src.made.clear()
+    owner, s, tab_src = _spk_session("https://example.com/call")
+    _Rec.made[0].on_segment(0, 1, "plain line", True)
+    assert "speaker" not in bl.transcript(owner, "w1")["lines"][0]
+
+
+def test_joins_and_leaves_are_call_lines_in_the_transcript_not_the_live_view(listen):
+    owner, s, tab_src = _spk_session()
+    import time as _t
+    now = _t.time()
+    tab_src.info({"taps": 0, "spk": {"tl": [], "now": [], "me": "", "joined": [[now, "Sina Kashuk"]], "left": [[now + 1, "Bob"]]}})
+    lines = bl.transcript(owner, "w1")["lines"]
+    assert [(l["who"], l["text"], l["event"]) for l in lines] == [("Call", "Sina Kashuk joined", "joined"), ("Call", "Bob left", "left")]
+    assert s.live()["lines"] == []
+    assert "_Sina Kashuk joined_" in open(s.file, encoding="utf-8").read()
+
+
+def test_the_speaker_adapter_runs_in_an_isolated_world_and_is_made_again(monkeypatch):
+    class _World(_DevOwner):
+        def __init__(self):
+            super().__init__()
+            self.worlds = 0
+
+        def devtools(self, vid, method, params=None, timeout=10.0):
+            self.calls.append((method, params))
+            if method == "Page.getFrameTree":
+                return {"frameTree": {"frame": {"id": "F1"}}}
+            if method == "Page.createIsolatedWorld":
+                self.worlds += 1
+                return {"executionContextId": 40 + self.worlds}
+            if method == "Runtime.evaluate" and (params or {}).get("contextId"):
+                if self.worlds == 1 and "__frspk.take" in params["expression"]:
+                    raise RuntimeError("Cannot find context")   # a navigation
+                return {"result": {"value": {"tl": [], "now": ["Ada"], "me": "", "joined": [], "left": []}}}
+            return super().devtools(vid, method, params, timeout)
+
+    owner = _World()
+    src = bl.TabSource(owner, "w1", "meet.google.com", lambda pcm: None, lambda why: None)
+    assert src._speakers()["now"] == ["Ada"] and owner.worlds == 1
+    assert src._speakers() is None and src._spk_ctx is None      # gone: made again, not at once
+    src._spk_next = 0
+    assert src._speakers()["now"] == ["Ada"] and owner.worlds == 2
+    first = [p for m, p in owner.calls if m == "Runtime.evaluate"][0]
+    assert first["contextId"] == 41 and "__frspk" in first["expression"] and "data-participant-id" in first["expression"]
+    assert bl.TabSource(owner, "w1", "example.com", lambda pcm: None, lambda why: None)._speakers() is None
+    for part in ("MutationObserver", "getComputedStyle", "joined", "(you|du"):
+        assert part in bl.speaker_js("meet.google.com"), part

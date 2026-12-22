@@ -15630,7 +15630,13 @@ nothing of this section is drawn.
   them on itself): while the call's audio gives no words they are the
   "Others" lines, named by speaker, and the view says "Using the call’s
   captions"; with captions off and no sound the line is "Not hearing the
-  others yet. Turn on captions in the call and I’ll read those." (D1787) It folds to one line (dot · Listening · time · last words); each new
+  others yet. Turn on captions in the call and I’ll read those." On such a
+  site the page also names who speaks (its tiles' speaking marks, the People
+  panel, the captions; read in an isolated world, never a screenshot): each
+  "Others" line carries the name of whoever was marked speaking for most of
+  it ("Someone" once the page has named anyone), the "Others" level shows
+  the current speaker's name, and "Sina joined" / "Sina left" lines land in
+  the transcript (not in the live view). (D1787) It folds to one line (dot · Listening · time · last words); each new
   listen opens unfolded. It also says "Starting to listen…" with what it
   waits for, "Can’t listen" with the reason (Dismiss), and "Stopped
   listening" for a moment. A press on the pill or Stop turns it off. The chat's `browser_listen` (when the person asks it to join, sit in on

@@ -1022,8 +1022,13 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  min-width: 0;
 }
 .listen-live-who {
+  max-width: 160px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   color: var(--fg-muted);
 }
 .listen-live-level.is-live .listen-live-who {
@@ -1089,6 +1094,10 @@
 }
 .listen-live-hint:not(.is-quiet) {
   color: var(--fg);
+}
+/* The page's current speaker beside "Others" (D1787). */
+.listen-live-speaker {
+  font-weight: 400;
 }
 /* "Details" under not hearing the others (D1787): the capture's facts, quiet. */
 .listen-live-details {
