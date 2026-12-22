@@ -82,6 +82,17 @@ def test_refine_input_carries_only_the_allowed_fields():
     assert inp["path"] == "/s?k&session"
     assert inp["site"] == "amazon.com" and inp["kind"] == "results"
 
+    # A maps-style path carries what was typed and where: only its shape goes,
+    # and a title repeating the typed place loses it too.
+    maps = bpl.refine_input(
+        "google.com", "Secret Path Typed - Google Maps", "travel",
+        "https://www.google.com/search/SECRET+PATH+TYPED/@12.9716,77.5946,15z?entry=ttu&8812=1")
+    blob = json.dumps(maps) + bpl.refine_prompt(maps)
+    for secret in ("SECRET", "Secret", "PATH", "TYPED", "12.9716", "77.5946", "8812", "ttu"):
+        assert secret not in blob
+    assert maps["path"] == "/search/*/*?entry"
+    assert bpl.refine_input("x.com", "", "", "https://x.com/John%20Doe/status/1")["path"] == "/*/*/*"
+
 
 def test_the_live_refine_never_sends_page_text_or_typed_text(tmp_path, monkeypatch, env):
     p = _profile()
