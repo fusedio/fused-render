@@ -43,8 +43,11 @@ THE PIECES:
     in a frame, nor the peer connections: on a real Meet it heard nothing.)
   * Microphone (`MicSource`): AVAudioEngine in this process; macOS's own
     microphone permission (the app already asks it for pages, D1750).
-  * Recogniser (`AppleRecognizer`): Apple's on-device SpeechAnalyzer through
-    the app's `fused-apple-ai listen` helper (stdin = PCM, stdout = text).
+  * Recogniser (`recognizer`): Apple's on-device SpeechAnalyzer through the
+    app's `fused-apple-ai listen` helper (`AppleRecognizer`; stdin = PCM,
+    stdout = text) where it can run, else a small streaming model on the CPU
+    (`browser_listen_local.LocalRecognizer`, D1811): older and Intel Macs,
+    Linux, Windows.
   Each is a factory in `FACTORIES`, so tests swap in stubs.
 
 The panel's live view gets both channels' levels and the last lines
@@ -1516,8 +1519,32 @@ class AppleRecognizer:
             pass
 
 
+#: Tests only, not a setting: "local" uses the second engine on a machine
+#: that could run Apple's.
+ENGINE_ENV = "FUSED_RENDER_LISTEN_ENGINE"
+
+
+def _recognizer_class():
+    """Apple's recogniser where it can run, else the local one (D1811)."""
+    if os.environ.get(ENGINE_ENV) != "local" and AppleRecognizer.problem() is None:
+        return AppleRecognizer
+    from fused_render.browser_listen_local import LocalRecognizer
+
+    return LocalRecognizer
+
+
+def recognizer(on_segment, on_state, locale: str | None = None):
+    """The recogniser for this machine."""
+    return _recognizer_class()(on_segment, on_state, locale)
+
+
+#: CAN A RECOGNISER RUN ON THIS MACHINE: None, or why not in one line. The one
+#: answer (a tab host's `listen` capability asks it too), and cheap.
+recognizer.problem = lambda: _recognizer_class().problem()
+
+
 #: Swapped by tests (a stub recogniser, a wav-fed microphone).
-FACTORIES = {"recognizer": AppleRecognizer, "tab": TabSource, "mic": MicSource}
+FACTORIES = {"recognizer": recognizer, "tab": TabSource, "mic": MicSource}
 
 
 def _spawn_end(fn) -> None:
@@ -1930,7 +1957,7 @@ class Session:
             self._set(LISTENING, self.detail if self.detail and "microphone" in self.detail else None)
         elif st == "installing" and self.state != LISTENING:
             # (one side already listening stays so while the other gets ready)
-            self._set(STARTING, "Getting Apple's speech model for this Mac (once)…")
+            self._set(STARTING, detail or "Getting Apple's speech model for this Mac (once)…")
         elif st == "error":
             logger.info("listen: the recogniser failed for %s", who)
             if who == WHO_MIC and self.state == LISTENING:

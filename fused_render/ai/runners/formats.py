@@ -972,6 +972,23 @@ def text_embed_scheme(model_id: str) -> str:
             return scheme
     return "none"
 
+#: The live speech engine's models (`sherpa_listen/`, D1811), by language: the
+#: repo, the pinned commit, the bytes fetched. Kroko's community streaming
+#: models, by Banafo, CC BY-SA, in the sherpa-onnx export.
+LISTEN_MODELS = {
+    "en": ("csukuangfj/sherpa-onnx-streaming-zipformer-en-kroko-2025-08-06",
+           "572aaf4e2e0c603c3fc2a574d096e755a178faa1", 71_050_000),
+    "de": ("csukuangfj/sherpa-onnx-streaming-zipformer-de-kroko-2025-08-06",
+           "887db3d083240198c2d2b99fb66cfcfe6948ced8", 71_051_000),
+    "es": ("csukuangfj/sherpa-onnx-streaming-zipformer-es-kroko-2025-08-06",
+           "20cf7a4921613397841d31168796cade5b866585", 155_839_000),
+    "fr": ("csukuangfj/sherpa-onnx-streaming-zipformer-fr-kroko-2025-08-06",
+           "08b84b7b7cf519be9817e9c16919d96a7a8bad91", 71_052_000),
+}
+#: …and the files of one: everything but its test recordings.
+LISTEN_FILES = ("encoder.onnx", "decoder.onnx", "joiner.onnx", "tokens.txt")
+
+
 #: Repo id -> the ONE file this app fetches out of it, and what it is a part of.
 #:
 #: **Repos the user never chose.** They land in the Hub cache because a runner
@@ -1067,6 +1084,21 @@ COMPONENT_REPOS = {
             "download it again."
         ),
     },
+    # Four files each (`LISTEN_FILES`); the encoder is the weights.
+    **{repo: {
+        "file": LISTEN_FILES[0],
+        "of": None,
+        "owner": "Claude listens",
+        "part": "live speech model",
+        "what": (
+            "The streaming speech model that transcribes a call in a browser "
+            "tab on this computer where Apple's cannot run, not a model you "
+            "can load on its own. Kroko ASR's community model, by Banafo "
+            "(CC BY-SA), in the ONNX export sherpa-onnx reads. Fetched the "
+            "first time a tab listens; deleting it makes the next one "
+            "download it again."
+        ),
+    } for repo, _commit, _size in LISTEN_MODELS.values()},
 }
 
 

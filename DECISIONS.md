@@ -6402,7 +6402,7 @@ Amends D1745.
 - **Why.** Owner, 2026-12-21: follow the precedent. In Auto these agents run `terminal_send` (D1326) with no card, and a bot set to "Never ask" drives its browser without one. Rejected: a card from the tool server in every mode (stricter than the terminal, and could be approved after the agent gave up). Accepted: neither agent has a safety check of its own in Auto, as Claude has.
 
 ## D1781: Claude listens to a browser tab's call, transcribed on this Mac, one switch per tab (2026-12-22)
-Amended by D1786, D1782, D1783, D1792.
+Amended by D1786, D1782, D1783, D1792, D1811.
 Amended by D1801.
 - **Decision.** Behind `browser_listen_enabled` (off), a tab's Listen switch transcribes the tab's audio ("Others") and the microphone ("You") with Apple's on-device SpeechAnalyzer (the `fused-apple-ai listen` helper). Tab audio is captured by a script in the page that taps its call's audio (D1786), pulled over DevTools; CEF's own audio handler is not used because it mutes playback while it captures (measured on CEF 139). `browser_listen` asks on the card; `browser_transcript` is pre-allowed and refused unless the switch is on. Listen only: no speaking, no posting; no notice to the others yet (one hook). The switch lives in memory and dies with the tab.
 - **Why.** Owner, 2026-12-22: Claude should "sit with me on call", listen and transcribe in real time like an intern; audio stays on the Mac.
@@ -6506,3 +6506,7 @@ Amends D1800.
 Amends D1801.
 - **Decision.** With `browser_enabled` off the app is as if the family were never built. One gate per layer: every `/api/browser/*` route answers 409 with one sentence (`server/browser_gate.py`); the shell asks `browserFeatureOn()` (`browser-flag.ts`, read once per document); native refuses a page's hello. What is left on disk stays and is plain: folders without avatars, `.fusedsite` as text, transcripts as markdown, still never shared. An old chat's call line keeps its file links and loses Open. Web tabs, pins and closed tabs are not shown. The shipped Browser expert is in no list and learns nothing until the switch is back. Settings search finds only the switch. Turning it off closes every window's web tabs, stops listening, pills and notes, and reloads the windows; no restart. New windows keep the engine `chromium_windows_enabled` says (D1801).
 - **Why.** Owner, 2026-12-23: "hide all the issues that happen when we turn off the browser flag". Each feature gated its own drawing, so reads, history writes, search and the expert leaked.
+## D1811: Listen gets a second, on-device speech engine for machines Apple's cannot run on (2026-12-23)
+Amends D1781.
+- **Decision.** Apple's recogniser where it runs, else sherpa-onnx with Kroko's 71 MB streaming models (en, de, es, fr), CPU, one worker per channel, in its own on-demand runner environment (`ai/runners/sherpa_listen`); nothing in the base install. Streaming, not voice-cut utterances. Model commits are pinned. It runs on Intel Macs although other local AI is off there: these wheels exist. No setting; `FUSED_RENDER_LISTEN_ENGINE=local` is for tests.
+- **Why.** Owner, 2026-12-23: browser features "should work for all users across platform". Parakeet v3 (runner-up: 25 languages, CC BY 4.0) made as many errors on the test speech but is 671 MB, up to 1.9 GB of memory per process, and answers only after a pause.

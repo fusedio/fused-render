@@ -210,7 +210,7 @@ def test_a_noncurated_diffusers_repo_ignores_foreign_exports(monkeypatch):
 
 def test_every_auxiliary_component_is_ONE_file_fetched_with_download_file():
     """silero-vad, pyannote segmentation, the speaker embedding and the GGUF FLUX
-    transformer are each a single named file: `vad.py`/`diarize.py` call
+    transformer are each a single named file (the live speech models have four, D1811): `vad.py`/`diarize.py` call
     `download_file(repo, FILE)`, never `download_snapshot`, so there is no repo
     to over-fetch. Pinned by the table having a `file` per repo."""
     from fused_render.ai.runners import diarize, vad
