@@ -79,7 +79,7 @@ import { TasksDialogHost } from "./TasksDialogHost";
 import { TasksDialogDesk, type DeskTell } from "./tasks-dialog-desk";
 import { TASKS_PATH, WS_TASKS_DIALOG_EVENT, isTasksUrl, type TasksDialogAnswer } from "@shell/tasks-tab-lib";
 import { isBotsPath } from "@apps/bots/routes";
-import { nodeName, placeRoot, type RailPlace } from "@shell/claude-rail/claude-rail-lib";
+import { nodeName, placeRoot, webChatHref, type RailPlace } from "@shell/claude-rail/claude-rail-lib";
 import { botsTabsOf, type BotsTabs } from "@shell/claude-rail/rail-inbox";
 import { panelTakesDraft, type RailPanel, type RailPanelShows } from "@shell/claude-rail/rail-panel";
 import { PanelHomeContext, primePaneNoun, type AnnPage, type PanelHome } from "@apps/claude";
@@ -1871,6 +1871,51 @@ export default function WorkspaceHost({
     return row?.web?.profile ?? null;
   };
 
+  // A CHAT DOOR THAT ASKED FOR BOTH PANES (`_pane=both`, classifyNav `both`):
+  // the file on the LEFT and the chat in the panel, the way a fresh arrival on
+  // the same URL splits (`splitArrival`) and the two steps the rail takes by
+  // hand (`showPlaceTab` + `openChat`). The left REUSES a tab already on that
+  // page whatever its query — the rail's `showPlaceTab` rule — so a press while
+  // that file is already open does not pile up a second tab of it each time
+  // (Akshil 2026-12-22); only a page not open yet makes a tab. One helper so
+  // the host's own doors (`openHref`) and a frame's hop (`takeHop`) agree.
+  const bothPanesPath = (u: string): string => {
+    const p = u.replace(/[?#].*$/, "").replace(/\/+$/, "");
+    try { return decodeURIComponent(p); } catch { return p; }
+  };
+  // A WEB CHAT'S PLACE is its browser tab (D1742; claude-rail `webChatHref`, the
+  // rail's own door), never its site file: that file turns itself into a
+  // `/browser` tab naming no chat (SiteFileGate), so no later press found it
+  // and each one made another tab. The open rules show the tab already on this
+  // chat, wherever it has browsed to since.
+  // One history step for both (`joinRightUntil`) when the left moved. Null: no
+  // chat in the door; else whether the panel went (`openRightView`).
+  const openChatBothPanes = (url: string): Promise<boolean> | null => {
+    const { keep, right } = splitArrival(url);
+    if (right?.kind !== "chat") return null;
+    const sid = new URLSearchParams(right.query).get("session_id");
+    // Either store may be the first to know the chat is a web one.
+    const web = [...(readListing() ?? []), ...readTasksRows()]
+      .filter((t) => !!sid && t.session_id === sid)
+      .map(webChatHref)
+      .find((href) => href !== null);
+    const was = st.active;
+    let moved = false;
+    if (web) {
+      moved = chatOf(st.tabs.get(was)?.url ?? HOME_URL) !== sid;
+      if (moved) open(web);
+    } else {
+      const want = bothPanesPath(keep);
+      const on = (id: string) => bothPanesPath(st.tabs.get(id)?.url ?? HOME_URL) === want;
+      const onIt = on(st.active) ? st.active : st.order.find(on);
+      if (onIt === undefined) open(keep);
+      else if (onIt !== st.active) activate(onIt, "push");
+      moved = st.active !== was;
+    }
+    if (moved) R.joinRightUntil = performance.now() + 1500;
+    return openRightView(right);
+  };
+
   // WHERE A URL GOES (WS-15): the host sink, the rail's and the panel's doors.
   // A hop the PANEL takes answers whether it went (`openRightView`: a chat
   // there may refuse the leave) — what a rail card's Open waits for before it
@@ -1911,21 +1956,10 @@ export default function WorkspaceHost({
       // (claude-rail `showPlaceTab`, `openPlaceAndChat`).
       if (place.side === "right") {
         takeArmedHandoff();
-        // A DOOR THAT ASKED FOR BOTH PANES (`_pane=both`, classifyNav `both`):
-        // the file on the left AND the chat in the panel, the way a fresh
-        // arrival on the same URL splits (`splitArrival`) and the way the rail
-        // opens a chat by hand (`showPlaceTab` + `openChat`). Without this an
-        // in-app open of a chat door only ever swapped the panel, so a Recent
-        // chats press moved the right side and left the main pane where it was
-        // (Akshil 2026-12-22). `keep` is the file's own URL, the marker spent;
-        // `right` is the same chat view `place.view` names.
-        if (place.both) {
-          const split = splitArrival(n.url);
-          if (split.right) {
-            open(split.keep);
-            return thenLeave(openRightView(split.right));
-          }
-        }
+        // Both panes when the door asked (`openChatBothPanes`): the file on the
+        // left without piling up a duplicate tab, the chat in the panel.
+        const both = place.both ? openChatBothPanes(n.url) : null;
+        if (both) return thenLeave(both);
         return thenLeave(openRightView(place.view));
       }
       if (place.side === "session") {
@@ -2031,6 +2065,11 @@ export default function WorkspaceHost({
     }
     const place = classifyNav(url);
     if (place.side === "right") {
+      // Both panes when the door asked (`_pane=both`): the panel's Recent chats
+      // press hops here as a frame (`role:"panel"`), where without this a chat
+      // door opened the panel ONLY and left the main pane where it was (Akshil
+      // 2026-12-22). `openChatBothPanes` reuses the file's tab, no duplicate.
+      if (place.both && openChatBothPanes(url)) return true;
       void openRightView(place.view);
       return true;
     }
