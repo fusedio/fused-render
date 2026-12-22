@@ -24,9 +24,8 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Bell, Check, ChevronLeft, ChevronRight, Copy, CornerDownLeft, ListTodo, Loader2, MessageSquarePlus, Mic, MoreHorizontal, PanelTopOpen, Play, RotateCcw, Search, ThumbsDown, X } from "lucide-react";
 import { mutateJson } from "@platform/lib/api";
-import { openCallBreakout } from "@platform/lib/call-breakouts";
+import { canOpenCallBreakout, openCallBreakout } from "@platform/lib/call-breakouts";
 import { copyToClipboard } from "@platform/lib/clipboard";
-import { NO_SHELL_CHROME } from "@platform/lib/router";
 import { openFileInWorkspaceTab } from "@platform/lib/workspace-bridge";
 import { paneSrcFor } from "../pane/paneUrl";
 import {
@@ -301,7 +300,7 @@ function Block({
   const reminded = remind ?? !!q.remind;
   const taskStarted = !!q.taskChat || started;
   // A window to open: the question's breakout exists and the shell draws it.
-  const canOpen = !!q.breakout && !NO_SHELL_CHROME;
+  const canOpen = !!q.breakout && canOpenCallBreakout();
   // The person's own question flashes only for a solid answer.
   const flash = !q.quiet || (done && answer?.conf === "solid");
   const copy = () => {

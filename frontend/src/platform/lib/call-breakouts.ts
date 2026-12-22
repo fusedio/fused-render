@@ -65,9 +65,51 @@ export const useCallBreakouts = (): readonly CallBreakoutWindow[] =>
 
 const keyOf = (items: readonly CallBreakoutItem[]): string => items.map((i) => i.session).join(",");
 
-/** Open a window on `req.items` (none valid: nothing, ""). The same set of
- *  breakouts answers with the window already open, raised and refreshed. */
+/** The shell's own store, published on its window so a block drawn inside a
+ *  frame (the card over a browser tab's page, the panel's chat) opens the
+ *  window in the shell, over everything (same origin). */
+const HOOK = "__fusedCallBreakouts";
+type Hook = { open: (req: CallBreakoutRequest) => string };
+
+/** The shell mounts the windows (`CallBreakoutCards`): publish the store. */
+export function publishCallBreakouts(win: Window = window): () => void {
+  (win as unknown as Record<string, Hook | undefined>)[HOOK] = { open: openHere };
+  return () => {
+    delete (win as unknown as Record<string, Hook | undefined>)[HOOK];
+  };
+}
+
+/** The window that draws the breakouts: this one, or the nearest ancestor
+ *  that published the store; null when none can. */
+function hostHook(): Hook | null {
+  let w: Window | null = typeof window === "undefined" ? null : window;
+  for (let i = 0; w && i < 6; i += 1) {
+    try {
+      const h = (w as unknown as Record<string, Hook | undefined>)[HOOK];
+      if (h && typeof h.open === "function") return h;
+    } catch {
+      return null;
+    }
+    if (w.parent === w) break;
+    w = w.parent;
+  }
+  return null;
+}
+
+/** Can a breakout window open from here (a shell that draws it)? */
+export function canOpenCallBreakout(): boolean {
+  return hostHook() !== null;
+}
+
+/** Open a window on `req.items` (none valid: nothing, ""), in the shell that
+ *  draws the windows. The same set of breakouts answers with the window
+ *  already open, raised and refreshed. */
 export function openCallBreakout(req: CallBreakoutRequest): string {
+  const hook = hostHook();
+  return hook ? hook.open(req) : openHere(req);
+}
+
+function openHere(req: CallBreakoutRequest): string {
   const items = req.items.filter((i) => !!i.session && !!i.file);
   if (!items.length) return "";
   const index = Math.max(0, Math.min(items.length - 1, req.index ?? 0));

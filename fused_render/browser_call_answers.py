@@ -623,9 +623,15 @@ def _approaches_from(tri: dict) -> list[dict]:
                                                          and best not in ("notes", "chats")):
             continue
         seen.add(src)
-        label = lp._label(a.get("label")) or SOURCE_LABELS[src][1]
+        label = _bare(lp._label(a.get("label")) or SOURCE_LABELS[src][0])
         out.append({"kind": src, "label": label})
     return out[:lp.MAX_APPROACHES + 1]
+
+
+def _bare(label: str) -> str:
+    """A way's label without a trailing "instead" (the block adds it)."""
+    label = str(label or "").strip()
+    return label[:-len(" instead")].rstrip() if label.lower().endswith(" instead") else label
 
 
 class Answers:
@@ -812,8 +818,8 @@ class Answers:
         site = next((q["site"] for q in self.qs.values() if q["vid"] == vid), "") or \
             str((self.facts(vid) or {}).get("site") or "")
         tri = {"restated": offer.get("text") or "", "best_source": "page",
-               "alternatives": [{"source": "code", "label": SOURCE_LABELS["code"][1]},
-                                {"source": "github", "label": SOURCE_LABELS["github"][1]}]}
+               "alternatives": [{"source": "code", "label": SOURCE_LABELS["code"][0]},
+                                {"source": "github", "label": SOURCE_LABELS["github"][0]}]}
         return self.surface(vid, site, "On screen", tri, {"action": "show", "block": "question", "mode": "offer",
                                                           "quiet": False})
 
@@ -1442,7 +1448,7 @@ class Answers:
             srcs = ["web"]
         srcs = [s for s in srcs if s in SOURCE_LABELS] or ["web"]
         tri = {"restated": text, "best_source": srcs[0],
-               "alternatives": [{"source": s, "label": SOURCE_LABELS[s][1]} for s in srcs[1:]]}
+               "alternatives": [{"source": s, "label": SOURCE_LABELS[s][0]} for s in srcs[1:]]}
         qid = self.surface(vid, site, "You", tri, {"action": "show", "block": "question", "mode": "lookup",
                                                    "quiet": True}, heard=text)
         return {"ok": bool(qid), "id": qid} if qid else {"ok": False, "error": "Asked a moment ago."}

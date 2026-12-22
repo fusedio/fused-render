@@ -8,14 +8,14 @@
 // closes the window. Close only closes; the block (and, after the call, the
 // call-end line) opens it again. Several breakouts (the call-end line's) page
 // ‹ n/m › in the head.
-import { useCallback, useRef, useState, type ComponentProps, type ComponentType } from "react";
+import { useCallback, useEffect, useRef, useState, type ComponentProps, type ComponentType } from "react";
 import { createPortal } from "react-dom";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { ChatMount } from "@apps/claude";
 import type { Turn } from "@apps/claude/protocol/controller-api";
 import { addToChatText, type Conf } from "@apps/claude/ui/call-questions-lib";
 import { useBreakouts } from "@platform/lib/breakouts";
-import { closeCallBreakout, stepCallBreakout, useCallBreakouts, type CallBreakoutItem, type CallBreakoutWindow } from "@platform/lib/call-breakouts";
+import { closeCallBreakout, publishCallBreakouts, stepCallBreakout, useCallBreakouts, type CallBreakoutItem, type CallBreakoutWindow } from "@platform/lib/call-breakouts";
 import { FloatingCard } from "./BreakoutCards";
 
 const CONFS: ReadonlySet<string> = new Set(["solid", "likely", "research", "guess"]);
@@ -123,6 +123,9 @@ export function CallBreakoutCard({
 
 export default function CallBreakoutCards() {
   const wins = useCallBreakouts();
+  // Blocks drawn in frames (the card over a tab's page, the panel's chat)
+  // open their window here, over everything.
+  useEffect(() => publishCallBreakouts(), []);
   // Stacked after the plain breakout cards, so a new window never lands
   // exactly on one of them.
   const under = useBreakouts().length;
