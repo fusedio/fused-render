@@ -6382,7 +6382,7 @@ Amended by D1765.
 - **Why.** Owner, 2026-12-22: mp4 and Instagram reels did not play (official CEF has no H.264/AAC). He approved using this release only; our own build (~18 h on CI) comes later.
 
 ## D1764: Claude listens to a browser tab's call, transcribed on this Mac, one switch per tab (2026-12-22)
-Amended by D1765.
+Amended by D1765, D1766.
 - **Decision.** Behind `browser_listen_enabled` (off), a tab's Listen switch transcribes the tab's audio ("Others") and the microphone ("You") with Apple's on-device SpeechAnalyzer (the `fused-apple-ai listen` helper). Tab audio is captured by a script in an isolated world of the page that mixes its media streams, pulled over DevTools; CEF's own audio handler is not used because it mutes playback while it captures (measured on CEF 139). `browser_listen` asks on the card; `browser_transcript` is pre-allowed and refused unless the switch is on. Listen only: no speaking, no posting; no notice to the others yet (one hook). The switch lives in memory and dies with the tab.
 - **Why.** Owner, 2026-12-22: Claude should "sit with me on call", listen and transcribe in real time like an intern; audio stays on the Mac.
 
@@ -6390,3 +6390,8 @@ Amended by D1765.
 Amends D1763, D1764.
 - **Decision.** While a tab listens, each final line from "Others" goes through a local detector (question mark, interrogative or request opening, the person's first name from the Mac account). A hit asks haiku (the pills refine's client) for 0-3 pills from the last 60 s of lines: an action, whose click runs a prompt with that minute attached, or a short answer, shown as the label with the full answer on hover. One call at a time, at least 8 s apart, 40 an hour; pills lead the row, newest first, and expire after 2 min or when the switch goes off. "Suggestions from calls", on by default, in force with pills and Listen on.
 - **Why.** Owner, 2026-12-22: during Meet the pills "update from the live stream (someone asks him a question → suggested action or even the answer)". Turning Listen on is consent for this; nothing is sent while it is off, audio never.
+
+## D1766: A "screen changed" line in the call transcript, from tiny frames sampled in the page (2026-12-23)
+Amends D1764.
+- **Decision.** While a tab listens, the capture script in the page's isolated world draws the largest playing <video> into a 32x18 grayscale canvas that never enters the page, every 2 s, and hands the bytes over with the audio. A big change that then settles is one "[screen changed HH:MM:SS]" line from "Screen" in `browser_transcript` and the call file; the chat may then call `browser_screenshot`. No picture goes to the model on its own. Cross-origin (tainted) video is skipped with one log line, not screenshotted. Nothing runs while listening is off.
+- **Why.** Owner, 2026-12-22: Claude should "see the stream video" like an intern. A marker costs about nothing; sending frames would cost tokens and privacy on every slide.

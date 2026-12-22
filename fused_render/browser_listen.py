@@ -38,8 +38,16 @@ THE PIECES:
 Later steps hang off `subscribe` (live segments: the call's suggestion pills,
 `browser_live_pills`, D1765) and `tell_others_on_call` (the notice to the
 others on the call: NOT BUILT).
-Frames on change (a screen share or the main video changing a lot) are not
-built yet: the chat sees the call with `browser_screenshot` when it asks.
+
+THE SHARED SCREEN CHANGING (D1766, SPEC BT-28): the same isolated-world
+script samples the page's largest playing <video> (the shared screen or the
+main speaker) every SAMPLE_S into a 32x18 grayscale canvas that never enters
+the page, and hands the 576 bytes over with the audio. `ScreenWatch` decides:
+a big change that then settles (a slide change) is one "[screen changed
+HH:MM:SS]" line in the transcript, which the chat reads with
+`browser_transcript` and can follow with `browser_screenshot`. No picture is
+ever sent to the model by this. A video whose frames are cross-origin
+(tainted) is skipped, with one log line. Nothing runs while listening is off.
 """
 from __future__ import annotations
 
@@ -154,21 +162,46 @@ CAPTURE_JS = r"""(() => {
   }
   const timer = setInterval(scan, 1000);
   scan();
+  // THE SHARED SCREEN (D1766): the largest playing <video>, 32x18 gray.
+  let cv = null, g2 = null, frame = null, frameNew = false, tainted = false, cost = 0, samples = 0;
+  function sample() {
+    if (stopped) return;
+    const t0 = performance.now();
+    let best = null, area = 0;
+    for (const v of document.querySelectorAll("video")) {
+      if (v.paused || v.readyState < 2 || !v.videoWidth) continue;
+      const r = v.getBoundingClientRect(), a = r.width * r.height;
+      if (a > area) { area = a; best = v; }
+    }
+    if (best && area >= 14400) {
+      if (!cv) { cv = document.createElement("canvas"); cv.width = 32; cv.height = 18; g2 = cv.getContext("2d", {willReadFrequently: true}); }
+      try {
+        g2.drawImage(best, 0, 0, 32, 18);
+        const d = g2.getImageData(0, 0, 32, 18).data, out = new Uint8Array(576);
+        for (let i = 0; i < 576; i++) out[i] = (d[4 * i] * 77 + d[4 * i + 1] * 150 + d[4 * i + 2] * 29) >> 8;
+        frame = out; frameNew = true; tainted = false;
+      } catch (_) { tainted = true; frame = null; }
+    }
+    cost += performance.now() - t0; samples++;
+  }
+  const frameTimer = setInterval(sample, SAMPLE_MS);
   function b64(u8) { let s = ""; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); }
   window[K] = {
     state() { return {sources: seen.size, ctx: ctx ? ctx.state : null}; },
     take() {
-      if (!chunks.length) return {pcm: "", sources: seen.size, dropped};
+      const screen = {frame: frameNew && frame ? b64(frame) : "", tainted, cost, samples};
+      frameNew = false;
+      if (!chunks.length) return {pcm: "", sources: seen.size, dropped, screen};
       const n = chunks.reduce((a, c) => a + c.length, 0), all = new Int16Array(n);
       let o = 0; for (const c of chunks) { all.set(c, o); o += c.length; }
       chunks = [];
-      return {pcm: b64(new Uint8Array(all.buffer)), sources: seen.size, dropped};
+      return {pcm: b64(new Uint8Array(all.buffer)), sources: seen.size, dropped, screen};
     },
-    stop() { stopped = true; clearInterval(timer); for (const [, v] of seen) try { v.node.disconnect(); } catch (_) {}
+    stop() { stopped = true; clearInterval(timer); clearInterval(frameTimer); for (const [, v] of seen) try { v.node.disconnect(); } catch (_) {}
              seen.clear(); chunks = []; if (ctx) ctx.close(); ctx = null; delete window[K]; return true; },
   };
   return window[K].state();
-})()"""
+})()""".replace("SAMPLE_MS", "2000")
 TAKE_JS = "window.__fusedListen ? window.__fusedListen.take() : null"
 STOP_JS = "window.__fusedListen ? window.__fusedListen.stop() : true"
 
@@ -183,6 +216,9 @@ class TabSource:
         self._feed, self._left = feed, left
         self._stop = threading.Event()
         self._ctx = None
+        #: `on_frame(frame_bytes, info)` for each new screen sample (D1766);
+        #: set by the session.
+        self.on_frame = None
         self._thread = threading.Thread(target=self._run, name="listen-tab", daemon=True)
 
     def start(self) -> None:
@@ -230,6 +266,10 @@ class TabSource:
                     pcm = value.get("pcm") or ""
                     if pcm:
                         self._feed(base64.b64decode(pcm))
+                    screen = value.get("screen")
+                    if isinstance(screen, dict) and self.on_frame is not None:
+                        raw = screen.get("frame") or ""
+                        self.on_frame(base64.b64decode(raw) if raw else b"", screen)
             except RuntimeError as exc:
                 # The world went with a navigation ("Cannot find context"), or
                 # the tab is gone (`has_view` decides at the next inject).
@@ -424,6 +464,59 @@ class AppleRecognizer:
 FACTORIES = {"recognizer": AppleRecognizer, "tab": TabSource, "mic": MicSource}
 
 
+# ---- the shared screen changing (D1766) -------------------------------------------------
+
+#: How often the page samples its largest video (seconds; CAPTURE_JS's SAMPLE_MS).
+SAMPLE_S = 2.0
+FRAME_BYTES = 32 * 18
+
+
+def frame_diff(a: bytes, b: bytes) -> float:
+    """Mean absolute difference (0-255) of two 32x18 grayscale frames."""
+    if len(a) != len(b) or not a:
+        return 255.0
+    return sum(abs(x - y) for x, y in zip(a, b)) / len(a)
+
+
+class ScreenWatch:
+    """A slide change, from tiny frames: a big step (>= HIGH) starts a
+    change; the first quiet step after it (<= LOW) is the change settled,
+    and when the settled frame differs a lot from the one before the change
+    it is ONE marker. A still screen gives none; a moving one (a camera)
+    never settles, so gives none either. A still screen drifting slowly is
+    followed (its reference moves while quiet)."""
+
+    HIGH = 14.0
+    LOW = 3.0
+
+    def __init__(self):
+        self.ref: bytes | None = None
+        self.prev: bytes | None = None
+        self.moving = False
+
+    def feed(self, frame: bytes, t: float) -> float | None:
+        """The marker's time when this frame ends a change, else None."""
+        if len(frame) != FRAME_BYTES:
+            return None
+        if self.prev is None:
+            self.prev = self.ref = frame
+            return None
+        step = frame_diff(frame, self.prev)
+        self.prev = frame
+        if step >= self.HIGH:
+            self.moving = True
+            return None
+        if step > self.LOW:
+            return None
+        if self.moving:
+            self.moving = False
+            changed = frame_diff(frame, self.ref) >= self.HIGH
+            self.ref = frame
+            return t if changed else None
+        self.ref = frame
+        return None
+
+
 # ---- one tab's listening ----------------------------------------------------------------
 
 
@@ -446,6 +539,8 @@ class Session:
         self._recs: dict = {}
         self._clock0: dict = {}
         self._closed = False
+        self._screen = ScreenWatch()
+        self.screen = {"samples": 0, "cost_ms": 0.0, "tainted": False, "markers": 0}
 
     # -- running
     def start(self) -> None:
@@ -458,6 +553,7 @@ class Session:
         tab = FACTORIES["tab"](self.owner, self.vid, self.site, lambda pcm: self._feed(WHO_TAB, pcm),
                                self._left)
         self._sources.append(tab)
+        tab.on_frame = self._frame
         tab.start()
         tell_others_on_call(self)
         self._start_mic()
@@ -530,6 +626,36 @@ class Session:
             self.detail = line
         self._tell()
 
+    # -- the shared screen (D1766)
+    def _frame(self, frame: bytes, info: dict) -> None:
+        if self._closed:
+            return
+        tainted = bool(info.get("tainted"))
+        if tainted and not self.screen["tainted"]:
+            logger.info("listen: tab %s video frames are cross-origin; screen changes not watched", self.vid)
+        self.screen.update(samples=int(info.get("samples") or 0),
+                           cost_ms=round(float(info.get("cost") or 0), 2), tainted=tainted)
+        if not frame:
+            return
+        at = self._screen.feed(frame, time.time())
+        if at is not None:
+            self.screen_changed(at)
+
+    def screen_changed(self, t: float) -> None:
+        """One "[screen changed HH:MM:SS]" line in the transcript."""
+        stamp = time.strftime("%H:%M:%S", time.localtime(t))
+        seg = {"t": round(t, 2), "who": "Screen", "text": "[screen changed %s]" % stamp,
+               "final": True, "kind": "screen"}
+        with self._lock:
+            if self._closed:
+                return
+            seg["id"] = self.next_id
+            self.next_id += 1
+            self.segments.append(seg)
+            self.screen["markers"] += 1
+        self._write(seg)
+        _publish({"type": "screen", "tab": self.key(), "site": self.site, "segment": dict(seg)})
+
     # -- segments
     def _segment(self, who: str, start_s: float, end_s: float, text: str, final: bool) -> None:
         text = _clean(text)
@@ -572,8 +698,11 @@ class Session:
             with open(path, "a", encoding="utf-8") as fh:
                 if fresh:
                     fh.write("# Call on %s, %s\n\n" % (self.site, time.strftime("%Y-%m-%d %H:%M", time.localtime(self.started))))
-                fh.write("- %s **%s:** %s\n" % (time.strftime("%H:%M:%S", time.localtime(seg["t"])),
-                                                 seg["who"], seg["text"].replace("\n", " ")))
+                if seg.get("kind") == "screen":
+                    fh.write("- %s _screen changed_\n" % time.strftime("%H:%M:%S", time.localtime(seg["t"])))
+                else:
+                    fh.write("- %s **%s:** %s\n" % (time.strftime("%H:%M:%S", time.localtime(seg["t"])),
+                                                     seg["who"], seg["text"].replace("\n", " ")))
             self.file = path
         except OSError:
             logger.info("listen: the transcript file could not be written")
@@ -639,7 +768,8 @@ class Session:
     def snapshot(self) -> dict:
         with self._lock:
             return {"state": self.state, "detail": self.detail, "site": self.site,
-                    "since": self.started, "lines": len(self.segments), "file": self.file}
+                    "since": self.started, "lines": len(self.segments), "file": self.file,
+                    "screen": dict(self.screen)}
 
 
 # ---- the module's API -------------------------------------------------------------------

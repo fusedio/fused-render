@@ -15621,3 +15621,15 @@ links go to the default browser (§12), and nothing of this section is drawn.
   right before each call; nothing is sent while it is off; audio never is.
   The model sees only the site key, the person's first name when known and
   the last minute's lines (who and text) (D1765).
+
+- **BT-28 The shared screen changing.** While a tab's Listen switch is on,
+  the capture script (BT-26, in the page's isolated world) samples the
+  page's largest playing <video> (the shared screen or the main speaker)
+  every 2 s into a 32x18 grayscale canvas that never enters the page. A big
+  change that then settles (a slide change) adds one line from "Screen",
+  "[screen changed HH:MM:SS]", to the transcript `browser_transcript` reads
+  and to the call's file; a still screen gives none, and so does a picture
+  that keeps moving. The chat can then look with `browser_screenshot`; no
+  picture is sent to the model by this. A video whose frames are
+  cross-origin is skipped, with one log line. Nothing samples while
+  listening is off (D1766).
