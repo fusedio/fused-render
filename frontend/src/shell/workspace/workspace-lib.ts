@@ -1806,7 +1806,13 @@ export function chatHoldKey(
  *  left (the tab rules). */
 export type NavPlace =
   | { side: "left" }
-  | { side: "right"; view: RightView }
+  // `both`: the door asked for its FILE on the left too, not only the chat in
+  // the panel (`_pane=both`; Recent chats' press, Akshil 2026-12-22). An
+  // in-app open of such a door splits like a fresh arrival (`splitArrival`):
+  // the file as a tab, the chat beside it — the two the rail opens by hand
+  // (`showPlaceTab` + `openChat`). Absent on every other chat door, so none of
+  // them moves the left side.
+  | { side: "right"; view: RightView; both?: boolean }
   | { side: "session"; sessionId: string; query: string };
 
 const EXPLORER_VIEW = "/explorer/view";
@@ -1902,7 +1908,8 @@ export function classifyNav(url: string): NavPlace {
     // With, the install page's "Ask Claude about this file", an old link):
     // in a workspace that chat lives in the panel.
     if (params.get("_side") === "claude" || params.get("_mode") === "claude") {
-      return { side: "right", view: { kind: "chat", file: fsPath, query: chatDoorQuery(query) } };
+      const both = params.get("_pane") === "both";
+      return { side: "right", view: { kind: "chat", file: fsPath, query: chatDoorQuery(query) }, ...(both ? { both: true } : {}) };
     }
     return { side: "left" };
   }
@@ -2080,6 +2087,9 @@ export function splitArrival(url: string): { keep: string; right: RightView | nu
   const drop = (seg: string): boolean => {
     const { name, value } = readSegment(seg);
     if (name === "_side" || name === "_mode") return value === "claude";
+    // `_pane=both` is the door's split intent, spent once it has split; it has
+    // no business on the file tab's own URL (Akshil 2026-12-22).
+    if (name === "_pane") return value === "both";
     return (CHAT_DOOR_PARAMS as readonly string[]).includes(name);
   };
   const query = querySegments(parts.query).filter((s) => !drop(s)).join("&");

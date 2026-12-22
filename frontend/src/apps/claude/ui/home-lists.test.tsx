@@ -827,9 +827,34 @@ test("a recent chat opens as a tab (both panes), like the rail — this pane or 
   press("s1"); // the chat about this pane still navigates (both sides)
   expect(hops.length).toBe(1);
   expect(hops[0]).toContain("session_id=s1");
+  // `_pane=both` is the ask that makes the host open the file too, not only the
+  // panel — the whole point of this press (WorkspaceHost openHref `both`).
+  expect(hops[0]).toContain("_pane=both");
+  expect(hops[0]).toContain("/explorer/view/repo/x.py");
   press("s2"); // one about another file hops to that file
   expect(hops.length).toBe(2);
-  expect(hops[1]).toContain("other.py");
+  expect(hops[1]).toContain("/explorer/view/repo/other.py");
+  expect(hops[1]).toContain("_pane=both");
+});
+
+test("a folder chat opens its folder on the left, not nothing", () => {
+  // A chat whose target IS its project (taskPane answers "" for it): the place
+  // the press carries is that folder, so the left side lands on the folder and
+  // the ask to open both panes still rides (Akshil 2026-12-22).
+  const hops: string[] = [];
+  const r = mount(
+    <Lists
+      {...TABBED}
+      recent={[chat("s3", { key: "s3", session_id: "s3", target: "/repo", project: "/repo" })]}
+      onOpen={() => {}}
+      onNavigate={(u) => hops.push(u)}
+    />,
+  );
+  const link = r.root.findAll((n) => n.type === "a").find((l) => String((l.props as { href: string }).href).includes("session_id=s3"))!;
+  act(() => (link.props as { onClick(e: unknown): void }).onClick({ preventDefault() {}, button: 0 }));
+  expect(hops.length).toBe(1);
+  expect(hops[0]).toContain("/explorer/view/repo?");
+  expect(hops[0]).toContain("_pane=both");
 });
 
 test("without a navigator, a recent chat about this pane opens in place", () => {

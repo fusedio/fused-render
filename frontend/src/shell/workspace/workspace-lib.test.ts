@@ -742,6 +742,24 @@ describe("classifyNav", () => {
       view: { kind: "chat", file: "/Users/me/a.html", query: "session_id=s2" },
     });
   });
+  test("_pane=both marks the door as wanting the file on the left too", () => {
+    expect(classifyNav("/explorer/view/Users/me/dir?_side=claude&_pane=both&session_id=s1")).toEqual({
+      side: "right",
+      both: true,
+      view: { kind: "chat", file: "/Users/me/dir", query: "session_id=s1" },
+    });
+    // The marker is the door's, not the chat's: it never rides the panel query.
+    expect(classifyNav("/explorer/view/Users/me/a.html?_mode=claude&_pane=both&session_id=s2")).toEqual({
+      side: "right",
+      both: true,
+      view: { kind: "chat", file: "/Users/me/a.html", query: "session_id=s2" },
+    });
+    // Any other value is no ask, and the door stays panel-only.
+    expect(classifyNav("/explorer/view/Users/me/dir?_side=claude&_pane=one&session_id=s1")).toEqual({
+      side: "right",
+      view: { kind: "chat", file: "/Users/me/dir", query: "session_id=s1" },
+    });
+  });
   test("Git is the page's own mode: left (WS-25)", () => {
     expect(classifyNav("/explorer/view/Users/me/dir?_side=git")).toEqual({ side: "left" });
     expect(classifyNav("/explorer/view/Users/me/a.py?_mode=git")).toEqual({ side: "left" });
@@ -779,6 +797,12 @@ describe("classifyNav", () => {
 describe("splitArrival", () => {
   test("a chat pane on a folder: right chat, the tab keeps the folder", () => {
     expect(splitArrival(FOLDER + "?sort=name&_side=claude&session_id=s1")).toEqual({
+      keep: FOLDER + "?sort=name",
+      right: { kind: "chat", file: "/Users/me/dir", query: "session_id=s1" },
+    });
+  });
+  test("_pane=both is spent in the split: the chat goes right, the tab keeps the folder without it", () => {
+    expect(splitArrival(FOLDER + "?sort=name&_side=claude&_pane=both&session_id=s1")).toEqual({
       keep: FOLDER + "?sort=name",
       right: { kind: "chat", file: "/Users/me/dir", query: "session_id=s1" },
     });
