@@ -1582,6 +1582,28 @@ def test_browser_linux_flag_follows_native_windows(tmp_path, monkeypatch):
     assert client.get("/api/prefs").json()["browser"]["linux"] is False
 
 
+def test_browser_listen_flag_follows_the_engine_and_the_recogniser(tmp_path, monkeypatch):
+    """Settings' call rows (D1810): only with Browser on, the engine on disk
+    and a recogniser that runs here; never asked otherwise."""
+    from fused_render import browser_caps
+
+    client, _home = _client(tmp_path, monkeypatch)
+    asked = []
+    can = {"rec": True, "engine": "ready"}
+    monkeypatch.setattr(browser_caps, "recogniser_runs", lambda wait_s=0: asked.append(1) or can["rec"])
+    monkeypatch.setattr(prefs_mod, "_chromium_windows_state", lambda: {
+        "enabled": True, "available": True, "engine": {"state": can["engine"]}, "stale_windows": 0})
+    listens = lambda: client.get("/api/prefs").json()["browser"]["listen"]  # noqa: E731
+    assert listens() is False and asked == []       # Browser is off
+    prefs_mod.write_pref(prefs_mod.BROWSER_KEY, True)
+    assert listens() is True
+    can["rec"] = False
+    assert listens() is False
+    asked.clear()
+    can.update(rec=True, engine="missing")
+    assert listens() is False and asked == []
+
+
 #: Every feature the one Browser switch carries (D1801).
 _BROWSER_FEATURES = ("browser_tabs_enabled", "browser_learn_enabled", "browser_pills_enabled",
                      "browser_listen_enabled", "browser_live_pills_enabled",
@@ -1594,7 +1616,7 @@ def test_browser_switch_defaults_off_saves_alone_and_rejects_junk(tmp_path, monk
     """The one Browser switch (D1801): only a stored `true` is on; a PUT of it
     alone reaches the disk; /api/config carries the tabs answer."""
     client, home = _client(tmp_path, monkeypatch)
-    assert client.get("/api/prefs").json()["browser"] == {"enabled": False, "linux": False}
+    assert client.get("/api/prefs").json()["browser"] == {"enabled": False, "linux": False, "listen": False}
     for value in (True, False, True):
         body = client.put("/api/prefs", json={"browser_enabled": value}, headers=FUSED).json()
         assert body["browser"]["enabled"] is value

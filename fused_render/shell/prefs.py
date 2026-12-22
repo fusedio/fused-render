@@ -1461,8 +1461,10 @@ def _prefs_response() -> dict:
         # The one Experimental "Browser" switch (`browser_enabled`, D1801; off
         # by default). `linux`: this Linux app shows native windows, which
         # draw the tabs' pages as web views of their own (no Chromium engine
-        # to wait for).
-        "browser": {"enabled": browser_enabled(), "linux": _browser_tabs_on_linux()},
+        # to wait for). `listen`: a tab's call can be heard and transcribed on
+        # this machine (D1810); Settings draws the call rows only then.
+        "browser": {"enabled": browser_enabled(), "linux": _browser_tabs_on_linux(),
+                    "listen": _browser_listens()},
         # Under Browser: remember voices (`browser_listen_voices_enabled`;
         # off by default, D1798) and call lookups' model (D1800).
         "browser_listen_voices": {"enabled": browser_listen_voices_enabled()},
@@ -1575,6 +1577,22 @@ def _browser_tabs_on_linux() -> bool:
         return False
     state = _native_windows_state()
     return bool(state["available"] and state["enabled"])
+
+
+def _browser_listens() -> bool:
+    """Whether a browser tab's call can be transcribed on this machine
+    (`browser_caps`, D1810 / SPEC BT-36): the macOS app's Chromium engine on
+    disk and a recogniser that runs here. Never asked while Browser is off
+    (D1803). The recogniser's word is waited for briefly: normally a few
+    file checks, but a checkout may compile its helper first."""
+    if not browser_enabled():
+        return False
+    state = _chromium_windows_state()
+    if not state["available"] or state["engine"]["state"] != "ready":
+        return False
+    from fused_render import browser_caps
+
+    return browser_caps.recogniser_runs(wait_s=0.5)
 
 
 def _native_windows_state() -> dict:

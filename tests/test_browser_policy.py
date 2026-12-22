@@ -482,7 +482,8 @@ def test_a_view_names_its_profile_by_id_and_a_bad_one_drops_the_view():
 
 
 def test_hello_says_whether_the_engine_keeps_profiles_apart():
-    assert bp.hello_event(True) == {"type": "hello", "v": bp.PROTOCOL_VERSION, "profiles": True, "pick": False}
+    assert bp.hello_event(True) == {"type": "hello", "v": bp.PROTOCOL_VERSION, "profiles": True, "pick": False,
+                                       "caps": dict.fromkeys(("drive", "listen", "perm", "media", "share"), False)}
     assert bp.hello_event(0)["profiles"] is False
     assert bp.hello_event(True, True)["pick"] is True
 

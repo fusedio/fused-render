@@ -58,6 +58,7 @@ from AppKit import (
 )
 from Foundation import NSKeyValueObservingOptionNew, NSURL, NSURLRequest
 
+from fused_render import browser_caps as bc
 from fused_render import browser_policy as bp
 from fused_render import window_policy
 
@@ -803,6 +804,12 @@ class BrowserViews:
         self._pending_keys: dict[int, object] = {}
         self._key_seq = 0
         self._popup_seq = 0
+        # The hello being answered, and the recogniser's word it was told (D1810).
+        # Asked now, so it is normally known by the time the page says hello.
+        self._hello_n = 0
+        self._hello_listen = False
+        if _switch_on():
+            bc.recogniser_runs()
         # A `load` asked for a view the next sync will make.
         self._first_loads: dict[str, str] = {}
         # A site's answers, by browser profile, origin and kind, as this
@@ -851,7 +858,7 @@ class BrowserViews:
             self.enabled = True
             self._keys = frozenset(msg["keys"])
             _install_key_monitor()
-            self._emit(bp.hello_event(self._profiles_ready(), True))
+            self._say_hello()
             return
         if op == "bye":
             self.close_all()
@@ -884,6 +891,30 @@ class BrowserViews:
             self._listen(msg["id"], msg["on"])
         elif op == "perm":
             self._perm(msg)
+
+    def _say_hello(self) -> None:
+        """The answer to `hello`, with what this host can do here (D1810 /
+        SPEC BT-36). Whether a recogniser runs is asked off the main thread:
+        said at once as last known, and again only if the answer differs."""
+        from PyObjCTools import AppHelper
+
+        self._hello_n += 1
+        turn = self._hello_n
+        said = bc.recogniser_runs(
+            then=lambda now: AppHelper.callAfter(self._recogniser_known, turn, now))
+        self._emit_hello(said)
+
+    def _recogniser_known(self, turn: int, now: bool) -> None:
+        if self.enabled and turn == self._hello_n and now != self._hello_listen:
+            self._emit_hello(now)
+
+    def _emit_hello(self, recogniser: bool) -> None:
+        from fused_render import browser_drive
+
+        self._hello_listen = recogniser
+        caps = bc.host_caps(bc.CHROMIUM, drive=browser_drive.available() is None,
+                            recogniser=recogniser)
+        self._emit(bp.hello_event(self._profiles_ready(), True, caps))
 
     def _listen(self, vid: str, on: bool) -> None:
         """The tab bar's Listen switch (D1781 / SPEC BT-26): the person turns
