@@ -320,3 +320,101 @@ def test_the_voices_file_is_never_exported_zipped_or_shared(tmp_path, monkeypatc
     # Share, and the LAN door.
     assert share_file._resolve_path(path)[0] is None
     assert lan._inside_root(path, [str(tmp_path)]) is False
+
+
+# ---- review hardening: races, deletion failures, aliases -----------------------------------
+
+
+def test_a_forget_while_an_enrolment_is_in_flight_never_puts_it_back(tmp_path, on, monkeypatch):
+    path = str(tmp_path / "calls" / bv.FILE)
+    v = bv.Voices(path, "meet.google.com")
+    assert v.hear("Ada", voice(110, A, 24, 1)) == "learnt"
+    assert v.hear("Bo", voice(210, B, 8, 3)) == "heard"
+    monkeypatch.setattr(bv, "_profiles", lambda: [("bp_a", "Personal", str(tmp_path))])
+    # The forget lands before this call's own "drop it" callback runs.
+    bv._HOOKS.remove(v.forget)
+    assert bv.forget_all() == 1
+    assert v.hear("Bo", voice(212, B, 14, 4)) == "learnt"
+    assert not os.path.exists(path)                                   # its stale copy is not written back
+    # It re-reads next time and writes only what it learns from then on.
+    assert v.hear("Bo", voice(211, B, 22, 5)) == "learnt"
+    assert set(json.load(open(path))["voices"]) == {"Bo"}
+
+
+def test_two_calls_on_one_profile_keep_each_others_voices(tmp_path, on):
+    path = str(tmp_path / "calls" / bv.FILE)
+    one, two = bv.Voices(path, "a"), bv.Voices(path, "b")
+    assert one.known() == two.known() == 0                            # both read the empty file
+    assert one.hear("Ada", voice(110, A, 24, 1)) == "learnt"
+    assert two.hear("Bo", voice(210, B, 24, 3)) == "learnt"
+    assert set(json.load(open(path))["voices"]) == {"Ada", "Bo"}
+
+
+def test_turning_remembering_off_stops_a_write_in_flight(tmp_path, on):
+    path = str(tmp_path / "calls" / bv.FILE)
+    v = bv.Voices(path, "a")
+    assert v.known() == 0                                             # read while on
+    on["on"] = False
+    bv.opted_out()
+    assert v.hear("Ada", voice(110, A, 24, 1)) == "learnt" and not os.path.exists(path)
+    on["on"] = True                       # back on: it re-reads, and what it learnt while off stays unsaved
+    assert v.hear("Bo", voice(210, B, 24, 3)) == "learnt"
+    assert set(json.load(open(path))["voices"]) == {"Bo"}
+
+
+def test_a_closed_call_learns_and_names_nothing(tmp_path, on):
+    v = bv.Voices(str(tmp_path / "calls" / bv.FILE), "a")
+    v.close()
+    assert v.hear("Ada", voice(110, A, 24, 1)) == "skipped"
+    assert v.name_for(voice(110, A, 3, 2)) == (None, None)
+    assert v.known() == 0 and v._clusters == [] and v.forget not in bv._HOOKS
+
+
+def test_a_voices_file_that_cannot_be_removed_is_never_reported_forgotten(profiles_env, tmp_path, monkeypatch):
+    client, bp, personal, work = profiles_env
+    H = {"X-Fused": "1"}
+    path = _plant(work["path"])
+    real_remove = os.remove
+
+    def stuck(p, *a, **k):
+        if bv.is_voices_file(p) and os.path.exists(p):
+            raise PermissionError(13, "denied")
+        return real_remove(p, *a, **k)
+
+    monkeypatch.setattr(os, "remove", stuck)
+    with pytest.raises(OSError):
+        bv.forget_file(path)
+    assert client.post(f"/api/browser/profiles/{work['id']}/reset-store", headers=H).status_code == 500
+    assert client.post("/api/browser/history/clear", headers=H, json={"profile": work["id"]}).status_code == 500
+    assert client.delete(f"/api/browser/profiles/{work['id']}", headers=H).status_code == 500
+    assert os.path.exists(path) and os.path.isdir(work["path"])       # nothing moved, nothing claimed
+    assert client.post("/api/browser/listen/voices/forget", headers=H, json={}).status_code == 500
+
+
+def test_the_voices_file_never_leaves_by_another_role_or_name(tmp_path):
+    import zipfile
+
+    from fused_render import export
+    from fused_render.server import fs_mutate
+
+    folder = tmp_path / "Personal"
+    (folder / "calls").mkdir(parents=True)
+    path = _plant(str(folder))
+    (folder / "calls" / "voices.json.tmp").write_text("{}")
+    (folder / "public.json").symlink_to(path)
+    (folder / "index.html").write_text('<script>fused.runPython("calls/voices.json"); '
+                                       'fused.readFile("public.json")</script>')
+    assert bv.is_voices_file(path + ".tmp") and bv.is_voices_file(str(folder / "public.json"))
+    plan = export.plan_export((folder / "index.html").read_text(), str(folder))
+    assert plan.entrypoints == [] and plan.assets == []
+    assert any("voices" in w for w in plan.warnings)
+    # A zip of a link to the calls folder, and a folder copy.
+    (tmp_path / "alias").symlink_to(folder / "calls")
+    out = str(tmp_path / "a.zip")
+    fs_mutate._zip_tree(str(tmp_path / "alias"), out + ".tmp", out)
+    assert not [n for n in zipfile.ZipFile(out + ".tmp").namelist() if "voices" in n]
+    got = fs_mutate._fs_copy({"src": str(folder), "dst": str(tmp_path / "Copy")}, "1")
+    assert not isinstance(got, fs_mutate.JSONResponse)
+    assert os.path.isfile(tmp_path / "Copy" / "index.html")
+    assert not os.path.exists(tmp_path / "Copy" / "calls" / bv.FILE)
+    assert not os.path.exists(tmp_path / "Copy" / "calls" / "voices.json.tmp")

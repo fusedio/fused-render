@@ -65,11 +65,16 @@ def api_browser_listen_voices_forget(body: dict = Body(default={}), x_fused: str
     from fused_render import browser_voices
 
     profile, name = body.get("profile"), body.get("name")
-    if profile is None and name is None:
-        return {"forgotten": browser_voices.forget_all()}
-    if not isinstance(profile, str) or not isinstance(name, str) or not name.strip():
-        return _error("'profile' and 'name' must be strings.")
-    return {"forgotten": int(browser_voices.forget(profile, name))}
+    if profile is not None or name is not None:
+        if not isinstance(profile, str) or not isinstance(name, str) or not name.strip():
+            return _error("'profile' and 'name' must be strings.")
+    try:
+        if profile is None and name is None:
+            return {"forgotten": browser_voices.forget_all()}
+        return {"forgotten": int(browser_voices.forget(profile, name))}
+    except OSError:
+        # Never reported done while a signature stays on disk.
+        return _error("Some remembered voices could not be removed.", 500)
 
 
 @router.post("/api/browser/listen/notes")

@@ -1252,6 +1252,11 @@ def _fs_rename(body: dict, x_fused: str | None, *, settle: bool = True):
     return _stat_payload(dst, os.path.isdir(dst))
 
 
+def _skip_voices(dirpath: str, names: list[str]) -> list[str]:
+    """copytree's ignore: a profile's remembered voices (D1798)."""
+    return [n for n in names if is_voices_file(os.path.join(dirpath, n))]
+
+
 def _fs_copy(body: dict, x_fused: str | None):
     # Copy src -> dst. File via copy2 (preserves metadata), dir via copytree.
     # Same error contract as rename (400 relative, 404 missing src, 409 dst
@@ -1307,7 +1312,9 @@ def _fs_copy(body: dict, x_fused: str | None):
                     shutil.rmtree(dst)
                 else:
                     os.remove(dst)
-            shutil.copytree(src, dst)
+            # Remembered voices never ride along in a folder copy (D1798):
+            # a copy would escape "Forget", and over LAN be readable.
+            shutil.copytree(src, dst, ignore=_skip_voices)
             _remint_copied_app(dst)
         else:
             # copy2 onto an existing dir would drop the file inside it; a

@@ -26,8 +26,9 @@ USE (browser_listen.Session):
   * a final "Others" line the page marks ONE person speaking throughout
     teaches that person's signature (`Voices.hear`); the first signature
     needs ENROL_S seconds of their voiced speech, each further REFRESH_S
-    refreshes it. A line whose voice is surely someone else's (CONFLICT)
-    teaches nothing: the page's name stays on the line.
+    refreshes it. A line whose voice is surely someone else's (CONFLICT, a
+    stricter bar than MATCH on purpose: between the two the page's word is
+    trusted and the line teaches) teaches nothing: the page's name stays.
   * a line the page names no one for is named by the closest known voice
     ("Ada (by voice)", MATCH plus MARGIN over the next), else gets this
     call's "Speaker 1", "Speaker 2"… (CLUSTER), in memory only.
@@ -86,6 +87,22 @@ BY_VOICE = " (by voice)"
 _NOT_A_VOICE = re.compile(r"^(you|me|someone|speaker \d+|call|others)$", re.I)
 _CTRL = re.compile(r"[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]")
 _LOCK = threading.RLock()
+#: Bumped (under _LOCK) by every forget and by turning remembering off: a
+#: call writes the file only while the generation it read it at still holds,
+#: so an enrolment in flight never puts back what was just forgotten.
+_GEN = 0
+
+
+def _invalidate() -> None:
+    global _GEN
+    with _LOCK:
+        _GEN += 1
+
+
+def opted_out() -> None:
+    """"Remember voices across calls" went off: waits for a write in flight,
+    and no call writes again on what it had read before (D1798)."""
+    _invalidate()
 
 
 def enabled() -> bool:
@@ -229,14 +246,30 @@ def clean_name(name) -> str:
     return _CTRL.sub("", str(name or "")).strip()[:60]
 
 
+def _names_voices(p: str) -> bool:
+    p = os.path.normpath(p)
+    return (os.path.basename(p).casefold() in (FILE, FILE + ".tmp")
+            and os.path.basename(os.path.dirname(p)).casefold() == CALLS_DIR)
+
+
 def is_voices_file(path) -> bool:
-    """Whether ``path`` is a profile's voices file (`<…>/calls/voices.json`):
-    the share, export and zip paths never carry it."""
+    """Whether ``path`` is a profile's voices file (`<…>/calls/voices.json`,
+    or the `.tmp` a save left), by its name or by what it resolves to (a
+    link to it, or a path through a linked `calls` folder): the share,
+    export, copy and zip paths never carry it."""
     if not isinstance(path, str) or not path:
         return False
-    p = os.path.normpath(path)
-    return (os.path.basename(p).casefold() == FILE
-            and os.path.basename(os.path.dirname(p)).casefold() == CALLS_DIR)
+    if _names_voices(path):
+        return True
+    try:
+        # Resolve only what could alias it (cheap for big trees): a link, or
+        # a voices.json under some other folder name (a linked `calls`).
+        if (os.path.basename(path).casefold() not in (FILE, FILE + ".tmp")
+                and not os.path.islink(path)):
+            return False
+        return _names_voices(os.path.realpath(path))
+    except (OSError, ValueError):
+        return False
 
 
 def voices_path(profile_folder: str) -> str:
@@ -287,21 +320,36 @@ def save(path: str, data: dict) -> None:
     """Atomic, readable by this user only; the folder is made if needed."""
     os.makedirs(os.path.dirname(path), exist_ok=True)
     tmp = path + ".tmp"
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as fh:
-        json.dump(data, fh)
-    os.replace(tmp, path)
+    try:
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump(data, fh)
+        os.replace(tmp, path)
+    except BaseException:
+        # A half-written copy of the signatures is never left behind.
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise
 
 
 def forget_file(path: str) -> bool:
+    """The voices file (and any `.tmp` a save left) go. True when the file
+    was there; raises OSError when either is there and cannot be removed:
+    a forget is never reported done while signatures stay on disk."""
     with _LOCK:
-        gone = False
+        gone, failed = False, None
         for p in (path, path + ".tmp"):
             try:
                 os.remove(p)
                 gone = gone or p == path
-            except OSError:
+            except FileNotFoundError:
                 pass
+            except OSError as e:
+                failed = failed or e
+        if failed is not None:
+            raise failed
         return gone
 
 
@@ -353,9 +401,18 @@ def _tell_sessions(name: str | None) -> None:
 def forget_all() -> int:
     """"Forget all voices": every profile's file goes at once (whatever the
     preference), and open calls drop what they learnt. How many files."""
-    n = sum(1 for _, _, folder in _profiles() if forget_file(voices_path(folder)))
+    n, failed = 0, 0
+    with _LOCK:
+        _invalidate()
+        for _, _, folder in _profiles():
+            try:
+                n += forget_file(voices_path(folder))
+            except OSError:
+                failed += 1
     _tell_sessions(None)
-    logger.info("voices: forgot every voice (%d files)", n)
+    logger.info("voices: forgot every voice (%d files, %d not removed)", n, failed)
+    if failed:
+        raise OSError("%d voices file(s) could not be removed" % failed)
     return n
 
 
@@ -365,35 +422,41 @@ def forget(profile_id: str, name: str) -> bool:
     if not name:
         return False
     gone = False
-    for pid, _, folder in _profiles():
-        if pid != profile_id:
-            continue
-        path = voices_path(folder)
-        with _LOCK:
-            if not os.path.isfile(path):
+    try:
+        for pid, _, folder in _profiles():
+            if pid != profile_id:
                 continue
-            try:
-                with open(path, encoding="utf-8") as fh:
-                    data = json.load(fh)
-            except (OSError, ValueError):
-                continue
-            rows = data.get("voices") if isinstance(data, dict) else None
-            if isinstance(rows, dict) and name in rows:
-                rows.pop(name)
-                if rows:
-                    save(path, data)
-                else:
-                    forget_file(path)
-                gone = True
-    _tell_sessions(name)
+            path = voices_path(folder)
+            with _LOCK:
+                _invalidate()
+                if not os.path.isfile(path):
+                    continue
+                try:
+                    with open(path, encoding="utf-8") as fh:
+                        data = json.load(fh)
+                except (OSError, ValueError):
+                    continue
+                rows = data.get("voices") if isinstance(data, dict) else None
+                if isinstance(rows, dict) and name in rows:
+                    rows.pop(name)
+                    if rows:
+                        save(path, data)
+                    else:
+                        forget_file(path)
+                    gone = True
+    finally:
+        _tell_sessions(name)
     return gone
 
 
 def forget_profile(folder: str) -> bool:
     """A profile's Clear browsing data, or its deletion: its voices go."""
-    gone = forget_file(voices_path(folder))
-    _tell_sessions(None)
-    return gone
+    try:
+        with _LOCK:
+            _invalidate()
+            return forget_file(voices_path(folder))
+    finally:
+        _tell_sessions(None)
 
 
 # ---- one call's voices --------------------------------------------------------------------
@@ -414,17 +477,22 @@ class Voices:
         self._meta: dict = {}      # name -> {"first", "site"} from the file
         self._clusters: list = []  # [[label, Stats]]
         self._file = None          # the saved voices, read once while on
+        self._gen = None           # _GEN when _file was read
         self._closed = False
         _HOOKS.append(self.forget)
 
     def close(self) -> None:
-        """The call ended: everything in memory goes."""
-        if self.forget in _HOOKS:
+        """The call ended: everything in memory goes, and stays gone."""
+        try:
             _HOOKS.remove(self.forget)
-        self._closed = True
-        self.forget(None)
+        except ValueError:
+            pass
         with self._lock:
+            self._closed = True
+            for d in (self._pending, self._learnt, self._meta):
+                d.clear()
             self._clusters.clear()
+            self._file = None
 
     def forget(self, name: str | None) -> None:
         with self._lock:
@@ -442,6 +510,7 @@ class Voices:
         if self._file is None:
             with _LOCK:
                 self._file = load(self.path)["voices"]
+                self._gen = _GEN
         return self._file
 
     def _known(self) -> dict:
@@ -472,6 +541,8 @@ class Voices:
             return "skipped"
         vec = st.vector()
         with self._lock:
+            if self._closed:
+                return "skipped"
             known = self._known()
             own = similarity(vec, known[name]) if name in known else None
             other = max((similarity(vec, v) for n, v in known.items() if n != name), default=0.0)
@@ -493,23 +564,32 @@ class Voices:
         return "learnt"
 
     def _store(self, name: str) -> None:
-        """Into the file, only while the preference is on (lock held)."""
-        if not self.path or self._closed or not enabled():
+        """Into the file, only while the preference is on (lock held). Under
+        the storage lock: refused when remembering went off or anything was
+        forgotten since this call read the file (its copy may hold what was
+        forgotten; it re-reads next time), and merged into the file as it is
+        now, so another call's voices are kept."""
+        if not self.path or self._closed:
             return
-        saved = self._saved()
-        now = time.time()
-        st = self._learnt[name]
-        saved[name] = {"vector": [round(float(x), 5) for x in st.vector()], "seconds": round(st.seconds, 1),
-                       "first": (self._meta.get(name) or {}).get("first") or (saved.get(name) or {}).get("first") or now,
-                       "last": now, "site": self.site}
-        if len(saved) > MAX_VOICES:
-            for gone in sorted(saved, key=lambda n: saved[n]["last"])[: len(saved) - MAX_VOICES]:
-                saved.pop(gone, None)
-        try:
-            with _LOCK:
+        with _LOCK:
+            if not enabled() or self._gen is None or self._gen != _GEN:
+                self._file = None
+                return
+            saved = load(self.path)["voices"]
+            now = time.time()
+            st = self._learnt[name]
+            saved[name] = {"vector": [round(float(x), 5) for x in st.vector()], "seconds": round(st.seconds, 1),
+                           "first": (self._meta.get(name) or {}).get("first") or (saved.get(name) or {}).get("first") or now,
+                           "last": now, "site": self.site}
+            if len(saved) > MAX_VOICES:
+                for gone in sorted(saved, key=lambda n: saved[n]["last"])[: len(saved) - MAX_VOICES]:
+                    saved.pop(gone, None)
+            try:
                 save(self.path, {"v": 2, "voices": saved})
-        except OSError:
-            logger.info("voices: the voices file could not be written")
+            except OSError:
+                logger.info("voices: the voices file could not be written")
+                return
+            self._file = saved
 
     def name_for(self, pcm: bytes) -> tuple:
         """For a line the page named no one for: (name, "voice") for the
@@ -520,6 +600,8 @@ class Voices:
             return None, None
         vec = st.vector()
         with self._lock:
+            if self._closed:
+                return None, None
             scores = sorted(((similarity(vec, v), n) for n, v in self._known().items()), reverse=True)
             if scores and scores[0][0] >= MATCH and (len(scores) == 1 or scores[0][0] - scores[1][0] >= MARGIN):
                 return scores[0][1], "voice"

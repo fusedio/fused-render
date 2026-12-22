@@ -1492,6 +1492,8 @@ class Session:
         """The "Others" audio the recogniser is given, kept RING_S in memory
         by its place in the recogniser's clock (D1798); never written."""
         with self._lock:
+            if self._closed:   # close() emptied the ring: nothing is kept after it
+                return
             self._ring.append((self._ring_n, time.time(), pcm))
             self._ring_n += len(pcm) // 2
             self._ring_bytes += len(pcm)
@@ -1525,6 +1527,9 @@ class Session:
         return browser_voices.voices_path(row["path"]) if row and row.get("path") else None
 
     def _voices_of(self):
+        """This call's voices, made at first use; None once the call closed
+        (made under the lock with that check, so close() always sees and
+        closes what it must)."""
         if self._voices is None:
             from fused_render import browser_voices
 
@@ -1532,7 +1537,11 @@ class Session:
                 path = self._voices_path()
             except Exception:  # noqa: BLE001 — no profile folder: memory only
                 path = None
-            self._voices = browser_voices.Voices(path, self.site, me=lambda: self._me)
+            with self._lock:
+                if self._closed:
+                    return None
+                if self._voices is None:
+                    self._voices = browser_voices.Voices(path, self.site, me=lambda: self._me)
         return self._voices
 
     def _single(self, a: float, b: float) -> str | None:
@@ -1564,6 +1573,8 @@ class Session:
         if not pcm:
             return name
         voices = self._voices_of()
+        if voices is None:
+            return name
         if name and name != SOMEONE:
             if self._single(wa, wb) == name:
                 voices.hear(name, pcm)
@@ -1907,8 +1918,9 @@ class Session:
             self.partial.clear()
             self._ring.clear()
             self._ring_bytes = 0
-        if self._voices is not None:
-            self._voices.close()   # this call's voices leave memory (D1798)
+            voices = self._voices
+        if voices is not None:
+            voices.close()   # this call's voices leave memory (D1798)
         logger.info("listen: tab %s off (%s)", self.vid, reason)
         self._tell()
         _publish(dict({"type": "state", "tab": self.key(), "site": self.site, "state": OFF},

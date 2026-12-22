@@ -463,7 +463,9 @@ def post_clear(body: Any = Body(default=None), x_fused: str | None = Header(defa
         # All time: the voices remembered from this profile's calls go too (D1798).
         from fused_render.shell import browser_profiles
 
-        browser_profiles._forget_voices(folder)
+        err = browser_profiles._forget_voices(folder)
+        if err is not None:
+            return JSONResponse({"error": err}, status_code=500)
     return {"ok": True, "removed": removed}
 
 
