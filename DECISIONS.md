@@ -6363,3 +6363,10 @@ Amends D1745.
 Amends D1745.
 - **Decision.** The chat's browser tools treat a one-time code or PIN field as the person's: `browser_type` there is refused with a line telling the model to highlight the field with a short label and ask the person, and to type only when the person explicitly asked it to type that code, then with `user_asked: true`. That flag never opens a password or payment card field. The typed code is never logged or kept, and no answer, snapshot or screenshot shows it.
 - **Why.** Owner, 2026-12-22: instruct the agent to highlight those fields rather than type, unless the person asks it to type.
+## D1750: A browser tab's permission request waits for the answer; a yes is remembered (2026-12-22)
+- **Decision.** The engine's media and permission callbacks answer later (`chromiumView:requestPermissions:forOrigin:completion:`), so the page's request waits on one sheet per request (camera and microphone together) instead of being refused with "try again". A yes is kept per profile, site and kind across windows and launches; a no only for the window, since no screen takes one back. After a yes to the camera or microphone the app asks macOS itself (the capture runs in a helper); a macOS refusal is explained once with a way to System Settings.
+- **Why.** Owner, 2026-12-22: "When I am in Google Meet it doesn't open the camera": the first request was refused and the panel said to try again, twice for camera plus microphone.
+
+## D1751: The user-agent names a current Chrome major, not the engine's (2026-12-22)
+- **Decision.** The engine takes a whole product starting "Chrome/" (`+chromeMajorVersion` says it can); the app passes Chrome's release-train major for today, two behind, never below the engine's, then `FusedRender/<version>`. Client hints are unchanged.
+- **Why.** Owner, 2026-12-22: Slack "couldn't open in the browser tab". Slack's sign-in answered "your browser is not supported" for Chrome 142 and below and opened from 143 with or without our token; the engine is 139.

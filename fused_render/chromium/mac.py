@@ -134,7 +134,7 @@ def _load() -> None:
     # tab too (SPEC §58), whose messages go to that view's own delegate
     # (`browser_views._BrowserDelegate`), never to a window's.
     engine = engine_cls.startWithEngineDirectory_cachePath_userAgentProduct_scriptMessageHandlerNames_(
-        engine_dir, cache, USER_AGENT_MARKER,
+        engine_dir, cache, _user_agent_product(engine_cls, USER_AGENT_MARKER),
         [THEME_HANDLER_NAME, window_policy.WORKSPACE_HANDLER_NAME, browser_policy.HANDLER_NAME])
     if engine is None:
         raise RuntimeError(engine_cls.lastError() or "CEF failed to start")
@@ -142,6 +142,22 @@ def _load() -> None:
         _loaded["engine"] = engine
     logger.info("chromium engine started: CEF %s from %s", engine.cefVersion(), engine_dir)
     _register_store_release()
+
+
+def _user_agent_product(engine_cls, marker: str) -> str:
+    """The product the engine's user-agent ends with. An engine that says
+    its Chromium major (`+chromeMajorVersion`) takes a whole product with a
+    current Chrome token (D1751); an older one prefixes its own token to the
+    marker, as before."""
+    from fused_render import browser_policy
+
+    try:
+        answers = getattr(engine_cls, "respondsToSelector_", None)
+        if answers is not None and answers(b"chromeMajorVersion"):
+            return browser_policy.user_agent_product(marker, int(engine_cls.chromeMajorVersion()))
+    except Exception:  # noqa: BLE001 — the marker alone still starts the engine
+        logger.warning("chromium: could not read the engine's Chrome version", exc_info=True)
+    return marker
 
 
 def _register_store_release() -> None:

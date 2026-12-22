@@ -424,3 +424,18 @@ def test_every_page_gets_the_browser_channel(mac, monkeypatch, tmp_path):
     monkeypatch.setattr(mac.objc, "lookUpClass", lambda name: engine_cls)
     assert mac.available() is True
     assert browser_policy.HANDLER_NAME in started[0][3]
+
+
+def test_the_user_agent_names_a_current_chrome_when_the_engine_lets_it(mac, monkeypatch):
+    """D1751: an engine that says its Chromium major takes the whole product
+    (a current Chrome token, then the marker); an older one gets the marker
+    alone and adds its own token, as before."""
+    from fused_render import browser_policy
+
+    monkeypatch.setattr(browser_policy, "user_agent_chrome_major", lambda major, today=None: max(major, 155))
+    new = types.SimpleNamespace(respondsToSelector_=lambda sel: sel == b"chromeMajorVersion",
+                                chromeMajorVersion=lambda: 139)
+    assert mac._user_agent_product(new, "FusedRender/1") == "Chrome/155.0.0.0 FusedRender/1"
+    old = types.SimpleNamespace(respondsToSelector_=lambda sel: False)
+    assert mac._user_agent_product(old, "FusedRender/1") == "FusedRender/1"
+    assert mac._user_agent_product(types.SimpleNamespace(), "FusedRender/1") == "FusedRender/1"

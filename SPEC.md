@@ -15130,14 +15130,9 @@ links go to the default browser (§12), and nothing of this section is drawn.
   (as the app's own) what the reader pressed for, plus one file per page
   nobody pressed for; show `alert` / `confirm` / `prompt` under its host's
   name, the second one on a page offering "Don't let this page show more
-  dialogs"; pick files. Camera, microphone, location and clipboard read are
-  asked of the reader once per site (scheme, host and port) and kind, for as
-  long as the window lives: the request that raised the question is refused
-  and the answer counts from the page's next try (the engine wants its
-  answer at once, and a panel inside its callback would freeze every
-  window); the camera's question names screen recording too, and the
-  microphone's the Mac's sound, since the engine reports them as one.
-  Notifications are refused. A link to another app (`mailto:`, `vscode:`)
+  dialogs"; pick files. Camera, microphone, screen sharing, location and
+  clipboard read are asked of the reader as BT-23 says. Notifications are
+  refused. A link to another app (`mailto:`, `vscode:`)
   asks first, and only on a click. It never reaches a local file, a
   `javascript:` or `data:` address, or the engine's own pages.
 - **BT-10 What a web page may not reach.** The app. Only the window's own top
@@ -15521,3 +15516,23 @@ links go to the default browser (§12), and nothing of this section is drawn.
   now button, and a browser tab's bar shows "Restart Fused Render to use
   profiles" with the same action where the profile circle would be. Nothing
   restarts without the click; turning Browser tabs off asks nothing (D1749).
+- **BT-23 Site permissions.** A web page's camera, microphone, screen
+  sharing, location or clipboard request waits while the reader is asked,
+  in a sheet on the window: one question per request ("meet.google.com
+  wants to use your camera and microphone", Allow / Don’t Allow; "macOS may
+  ask you too, once." under a camera or microphone question). The page's
+  first try gets the answer; nothing says "try again". Asked once per site
+  (scheme, host and port), kind and profile: a yes is remembered for every
+  window and launch (`<app home>/browser_profiles/permissions.json`), and
+  goes with the profile's deletion or its cleared site data; a no lasts as
+  long as the window. After a yes to the camera or microphone the app asks
+  macOS once, for itself, when macOS has not decided; when macOS refuses,
+  the page gets "Permission denied" and the window says once "Fused Render
+  can’t use your camera" with Open System Settings / Not Now. A screen
+  share is asked the same way; the engine has no source picker (D1750).
+- **BT-24 The user-agent.** A browser tab's user-agent names a current
+  Chrome major, counted from Chrome's four-week release train by date (two
+  behind it) and never below the engine's own, then `FusedRender/<version>`;
+  the client hints still name the engine's Chromium. Sites that turn away
+  an old Chrome by its user-agent (Slack's "your browser is not supported"
+  at Chrome 142 and below) open (D1751).

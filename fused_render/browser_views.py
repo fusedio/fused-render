@@ -616,6 +616,27 @@ class _BrowserDelegate(NSObject):
             return False
         return owner.allow_permission(str(kind or ""), _url_string(origin), self._id)
 
+    @_sig(b"v@:@@@@?")
+    def chromiumView_requestPermissions_forOrigin_completion_(self, view, kinds, origin, completion):
+        # Answered later (D1750): the engine holds the page's request until
+        # `completion` runs — never into Chromium with an exception, and
+        # never left unanswered.
+        def done(ok: bool) -> None:
+            try:
+                completion(bool(ok))
+            except Exception:  # noqa: BLE001
+                logger.exception("browser permission answer failed")
+        try:
+            owner = self._owner
+            if owner is None:
+                done(False)
+                return
+            owner.request_permissions([str(k) for k in (kinds or [])], _url_string(origin),
+                                      self._id, done)
+        except Exception:  # noqa: BLE001
+            logger.exception("browser permission request failed")
+            done(False)
+
     # ---- the right-click menu ---------------------------------------------------------
 
     @_sig(b"@@:@@@@@@")
@@ -706,10 +727,14 @@ class BrowserViews:
         self._popup_seq = 0
         # A `load` asked for a view the next sync will make.
         self._first_loads: dict[str, str] = {}
-        # A site's answers, by browser profile, origin and kind, for as long
-        # as the window lives — and the questions on their way to the reader.
+        # A site's answers, by browser profile, origin and kind. A no lasts
+        # as long as the window; a yes is remembered for good
+        # (`browser_site_permissions`, D1750). The questions on screen, by
+        # profile, origin and kinds, with every request waiting on each.
         self._permissions: dict[tuple[str | None, str, str], bool] = {}
-        self._asking: set[tuple[str | None, str, str]] = set()
+        self._asking: dict[tuple, list] = {}
+        # The macOS refusals already explained in this window, by kind.
+        self._explained: set[str] = set()
         # A `focus` the host asked for that could not be given yet: the
         # view's browser was not up, or it was not on screen (`_settle`).
         self._focus_pending: str | None = None
@@ -1774,40 +1799,150 @@ class BrowserViews:
 
             _open_external(url)
 
-    def allow_permission(self, kind: str, origin: str | None, vid: str | None = None) -> bool:
-        """A web page's permission request (from web view ``vid``), answered
-        at once from what the reader already said for that site (origin) and
-        kind in that view's browser profile (D1741): an answer given in one
-        profile is never another's. Not said yet:
-        THIS request is refused and the reader is asked on the next turn of
-        the run loop — the engine wants its answer inside its own callback,
-        where a modal panel would freeze every window — so the answer
-        counts from the page's next try (the panel says so). The system's
-        own prompt still gates the camera and the microphone."""
-        question = bp.permission_prompt(kind, origin)
+    def _said(self, profile: str | None, origin: str, kind: str) -> bool | None:
+        """The reader's answer for ``kind`` on ``origin`` in ``profile``: a
+        remembered yes (`browser_site_permissions`, every window, every
+        launch), a no given in this window, or None (not asked yet)."""
+        if (profile, origin, kind) in self._permissions:
+            return self._permissions[(profile, origin, kind)]
+        try:
+            from fused_render.shell import browser_site_permissions
+
+            if browser_site_permissions.allowed(profile, origin, kind):
+                return True
+        except Exception:  # noqa: BLE001 — unreadable: ask again
+            logger.warning("browser: site permissions unreadable", exc_info=True)
+        return None
+
+    def _record(self, profile: str | None, origin: str, kinds, answer: bool) -> None:
+        for kind in kinds:
+            self._permissions[(profile, origin, kind)] = answer
+        if answer:
+            try:
+                from fused_render.shell import browser_site_permissions
+
+                browser_site_permissions.allow(profile, origin, kinds)
+            except Exception:  # noqa: BLE001 — still allowed for this window
+                logger.warning("browser: could not remember site permissions", exc_info=True)
+
+    def request_permissions(self, kinds, origin: str | None, vid: str | None, done) -> None:
+        """A web page's permission request (from web view ``vid``) — one
+        request's kinds together, e.g. camera AND microphone — answered by
+        ``done(allowed)`` once the reader and macOS have (D1750). The engine
+        holds the page's request meanwhile, so the page's first try works:
+        no "try again". Asked once per site (origin) and browser profile
+        (D1741); a yes is remembered across windows and launches, a no for
+        this window. A kind macOS gates (camera, microphone) is then asked
+        of macOS once (`browser_media_access`); one macOS refused is
+        explained, with the way to System Settings."""
+        ks = bp.permission_kinds(kinds)
+        question = bp.permission_question(ks, origin)
         if question is None:
-            logger.info("%s permission request from %s -> deny", kind, bp.host_of(origin) or "?")
+            logger.info("%s permission request from %s -> deny", "+".join(ks), bp.host_of(origin) or "?")
+            done(False)
+            return
+        profile, okey = self._profile_of(vid), bp.origin_key(origin)
+        said = [self._said(profile, okey, k) for k in ks]
+        if any(a is False for a in said):
+            done(False)
+            return
+        if all(a is True for a in said):
+            self._system_gate(ks, done)
+            return
+        key = (profile, okey, tuple(sorted(ks)))
+        waiting = self._asking.get(key)
+        if waiting is not None:
+            waiting.append(done)
+            return
+        self._asking[key] = [done]
+        from PyObjCTools import AppHelper
+
+        AppHelper.callAfter(self._ask_permission, key, question, ks)
+
+    def allow_permission(self, kind: str, origin: str | None, vid: str | None = None) -> bool:
+        """An engine without the asynchronous call (`request_permissions`)
+        wants its answer now: what the reader already said, else refused
+        while the question is asked (that engine's page must try again)."""
+        result: list[bool] = []
+        ks = [kind]
+        if bp.permission_question(ks, origin) is None:
             return False
-        key = (self._profile_of(vid), bp.origin_key(origin), kind)
-        if key in self._permissions:
-            return self._permissions[key]
-        if key not in self._asking:
-            self._asking.add(key)
-            from PyObjCTools import AppHelper
+        said = self._said(self._profile_of(vid), bp.origin_key(origin), kind)
+        if said is not None:
+            return said
+        self.request_permissions(ks, origin, vid, result.append)
+        return bool(result and result[0])
 
-            AppHelper.callAfter(self._ask_permission, key, question)
-        return False
+    def _present(self, alert, answer) -> None:
+        """``alert`` as a sheet on this window — the app keeps running while
+        it is up — or modal when the window is gone; ``answer(response)``."""
+        ns = self.window.ns if self.window is not None else None
+        if ns is not None and ns.isVisible():
+            alert.beginSheetModalForWindow_completionHandler_(ns, lambda r: answer(int(r)))
+        else:
+            answer(int(alert.runModal()))
 
-    def _ask_permission(self, key: tuple[str | None, str, str], question: str) -> None:
+    def _ask_permission(self, key: tuple, question: str, kinds: list[str]) -> None:
+        profile, origin, _ = key
         alert = NSAlert.alloc().init()
         alert.setMessageText_(question)
-        alert.setInformativeText_("If you allow it, try again on the page.")
+        if any(k in bp.SYSTEM_GATED_KINDS for k in kinds):
+            alert.setInformativeText_("macOS may ask you too, once.")
         alert.addButtonWithTitle_("Allow")
         alert.addButtonWithTitle_("Don’t Allow")
-        answer = alert.runModal() == NSAlertFirstButtonReturn
-        self._asking.discard(key)
-        self._permissions[key] = answer
-        logger.info("%s permission for %s -> %s", key[2], key[1], "grant" if answer else "deny")
+
+        def answered(response: int) -> None:
+            answer = response == NSAlertFirstButtonReturn
+            self._record(profile, origin, kinds, answer)
+            logger.info("%s permission for %s -> %s", "+".join(kinds), origin, "grant" if answer else "deny")
+            for done in self._asking.pop(key, []):
+                if answer:
+                    self._system_gate(kinds, done)
+                else:
+                    done(False)
+        try:
+            self._present(alert, answered)
+        except Exception:  # noqa: BLE001 — never strands the page's request
+            logger.exception("browser permission panel failed")
+            for done in self._asking.pop(key, []):
+                done(False)
+
+    def _system_gate(self, kinds, done) -> None:
+        """macOS's own yes for the kinds it gates, then ``done``."""
+        if not any(k in bp.SYSTEM_GATED_KINDS for k in kinds):
+            done(True)
+            return
+        from fused_render import browser_media_access as bma
+
+        def gated(ok: bool, refused: str | None) -> None:
+            done(ok)
+            if not ok and refused is not None:
+                self._explain_refused(refused)
+        bma.ensure(kinds, gated)
+
+    def _explain_refused(self, kind: str) -> None:
+        """macOS refuses ``kind`` to the app: say where to turn it on, once
+        per window and kind (a page retrying is not a stream of panels)."""
+        from fused_render import browser_media_access as bma
+
+        if kind in self._explained:
+            return
+        self._explained.add(kind)
+        name = bma.SETTINGS_NAMES.get(kind, kind)
+        alert = NSAlert.alloc().init()
+        alert.setMessageText_(f"Fused Render can’t use your {name.lower()}")
+        alert.setInformativeText_(
+            f"Turn on Fused Render in System Settings → Privacy & Security → {name}, "
+            "then reload the page.")
+        alert.addButtonWithTitle_("Open System Settings")
+        alert.addButtonWithTitle_("Not Now")
+
+        def answered(response: int) -> None:
+            if response == NSAlertFirstButtonReturn:
+                from fused_render.mac_window import _open_external
+
+                _open_external(bma.SETTINGS_URLS[kind])
+        self._present(alert, answered)
 
     # ---- keys --------------------------------------------------------------------------
 
