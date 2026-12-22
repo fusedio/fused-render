@@ -30,9 +30,12 @@ THE PIECES:
     on CEF 139, D1781), so it cannot be used during a call. Instead a script
     in the page's MAIN world (`HOOK_JS`, D1786) taps every remote WebRTC
     audio track — however the page plays it — plus what its media elements
-    play, through clones mixed into one 16 kHz mono stream kept in a short
-    in-memory queue, which this module pulls over DevTools a few times a
-    second. Playback is untouched. The script is registered at document
+    play, through clones, AND what the page wires to its AudioContexts'
+    outputs (a call that decodes its own sound, as Meet does, leaves its
+    tracks silent), each brought down to 16 kHz mono in a short in-memory
+    queue; per pull the tracks are used while they carry sound, else the
+    page's output, never both. This module pulls over DevTools a few times
+    a second. Playback is untouched. The script is registered at document
     start of every tab while listening is offered (`prime`): a dormant
     registry of the page's peer connections, so a call set up before Listen
     is still heard. (An isolated world, the first design, could not see a
@@ -79,7 +82,17 @@ MAX_ANSWER_CHARS = 12000
 #: words is the speakers heard by the microphone, not the person: dropped.
 ECHO_WINDOW_S = 4.0
 ECHO_RATIO = 0.8
+#: Captions (D1787): audio "Others" words this recent make captions name the
+#: speaker only; a caption's speaker this recent names the audio's line; the
+#: live view says "Using the call's captions" this long after the last one.
+CAPTIONS_YIELD_S = 20.0
+SPEAKER_S = 6.0
+CAPTIONS_USED_S = 30.0
 WHO_TAB, WHO_MIC = "Others", "You"
+#: A call's own events (someone joined or left), D1787.
+WHO_CALL = "Call"
+#: An "Others" line on a site whose page names speakers, when it named none.
+SOMEONE = "Someone"
 
 OFF, STARTING, LISTENING, ERROR = "off", "starting", "listening", "error"
 
@@ -121,13 +134,34 @@ def tell_others_on_call(session: "Session") -> None:
 #: enumerable, so a page does not stumble on it (D1786).
 NAME = "__fr" + os.urandom(6).hex()
 
+#: THE CALL'S OWN CAPTIONS, per site (D1787): when the site's live captions
+#: are on, the capture reads them, so a call whose audio cannot be tapped is
+#: still transcribed. One adapter per site: `region` = CSS selectors (ARIA
+#: roles and labels, never obfuscated class names) for the live captions
+#: region, tried in order; `you` = the speaker names the site gives the
+#: person themself (their lines are the microphone's, never "Others").
+#: Inside the region a speaker's block is found by its avatar image (the name
+#: beside it, the words after), else the region's children are the blocks.
+#: The capture never clicks anything in the call: captions stay the person's.
+#: Zoom / Teams: add a row here (their caption regions are also aria-live).
+CAPTION_SITES = {
+    "meet.google.com": {
+        "region": ['[role="region"][aria-label*="aption" i]', '[role="region"][aria-label*="ubtit" i]',
+                   '[role="region"][aria-label*="ntertitel" i]', '[role="region"][aria-label*="ous-titres" i]',
+                   '[role="region"][aria-label*="egenda" i]', '[role="region"][aria-label*="字幕"]',
+                   '[aria-live][aria-label*="aption" i]', 'div[jsname="dsyhDe"]'],
+        "you": ["You", "Du", "Vous", "Tú", "Tu", "Você", "Jij", "Tú (tú)"],
+    },
+}
+
 #: Runs in the page's MAIN world, at document start of every frame while
 #: listening is offered (`prime`), and again when a tab starts listening (a
-#: page loaded before). Two parts:
+#: page loaded before). Three parts:
 #:  * a REGISTRY, dormant until listening starts: every RTCPeerConnection
 #:    the page touches (its prototype's methods wrapped in transparent
 #:    proxies: an existing call is caught at its next getStats or
-#:    renegotiation) and every media element that plays (`play`), held
+#:    renegotiation), every receiver it reads levels from, and every media
+#:    element that plays (`play`) or gets a stream (`srcObject`), held
 #:    weakly; nothing else changes for the page.
 #:  * the CAPTURE (`start` / `take` / `stop`): every remote WebRTC audio
 #:    track — however the page plays it: an element in the page, one never
@@ -139,13 +173,28 @@ NAME = "__fr" + os.urandom(6).hex()
 #:    memory). The page's own playback is untouched: the clones feed a sink
 #:    that opens no device. Local tracks (the page's own microphone: a
 #:    sender's track, or one with a device id) are never taken.
-HOOK_JS = r"""(() => {
-  const K = "%NAME%", W = window;
+#:  * the OUTPUT TAP (D1786): `AudioNode.prototype.connect` noted for every
+#:    node wired to a (non-offline) context's destination; while listening,
+#:    those nodes also feed a ScriptProcessor on that context (pulled
+#:    through a zero gain, so the page sounds the same), resampled from the
+#:    context's own rate. Contexts wired before the hook are not seen (the
+#:    "reload the call page" hint). Per pull: tracks while they carry sound,
+#:    else the page's output, never both (no double counting).
+#:  * the CAPTIONS reader (D1787, `CAPTION_SITES`): top frame only, while
+#:    listening; a MutationObserver on the site's captions region.
+#: DIAGNOSTICS (D1787): per tap its way, the track's state, its level over
+#: the last 2 s and its receiver's inbound-rtp numbers (packets, level,
+#: energy): "sound is arriving but the tap is silent" shows. Counts and
+#: levels only, never audio or words.
+HOOK_TEMPLATE = r"""(() => {
+  const K = "%NAME%", W = window, SITES = %SITES%;
   const had = Object.getOwnPropertyDescriptor(W, K);
   if (had) return had.value.state();
   const AC = W.AudioContext || W.webkitAudioContext, MS = W.MediaStream, PC = W.RTCPeerConnection;
-  const WR = W.WeakRef, RA = Reflect.apply;
-  const pcs = new Set(), pcSeen = new WeakSet(), played = new Set(), elSeen = new WeakSet();
+  const WR = W.WeakRef, RA = Reflect.apply, MO = W.MutationObserver, RCV = W.RTCRtpReceiver;
+  const AEL = W.EventTarget && W.EventTarget.prototype.addEventListener;
+  const pcs = new Set(), pcSeen = new WeakSet(), rcvs = new Set(), rcvSeen = new WeakSet(), played = new Set(), elSeen = new WeakSet();
+  let kick = null;
   function wrap(proto, names, note) {
     for (const m of names) {
       const d = proto && Object.getOwnPropertyDescriptor(proto, m);
@@ -155,27 +204,89 @@ HOOK_JS = r"""(() => {
       try { Object.defineProperty(proto, m, d); } catch (_) {}
     }
   }
+  const soon = () => { try { if (kick) kick(); } catch (_) {} };
+  function notePc(pc) {
+    if (!pc || pcSeen.has(pc)) return;
+    pcSeen.add(pc); pcs.add(new WR(pc));
+    if (AEL) for (const ev of ["track", "connectionstatechange", "negotiationneeded", "signalingstatechange"]) { try { RA(AEL, pc, [ev, soon]); } catch (_) {} }
+    soon();
+  }
   const getReceivers = PC && PC.prototype.getReceivers, getSenders = PC && PC.prototype.getSenders;
+  const rStats = RCV && RCV.prototype.getStats, rSync = RCV && RCV.prototype.getSynchronizationSources;
   if (PC && WR) wrap(PC.prototype, ["setRemoteDescription", "setLocalDescription", "createOffer", "createAnswer",
-    "addTrack", "addTransceiver", "addIceCandidate", "getStats", "getReceivers", "getTransceivers", "getSenders"],
-    (pc) => { if (pc && !pcSeen.has(pc)) { pcSeen.add(pc); pcs.add(new WR(pc)); } });
+    "addTrack", "addTransceiver", "addIceCandidate", "getStats", "getReceivers", "getTransceivers", "getSenders"], notePc);
+  if (RCV && WR) wrap(RCV.prototype, ["getStats", "getSynchronizationSources", "getContributingSources", "getParameters"],
+    (r) => { if (r && !rcvSeen.has(r)) { rcvSeen.add(r); rcvs.add(new WR(r)); soon(); } });
   const ME = W.HTMLMediaElement;
-  if (ME && WR) wrap(ME.prototype, ["play"], (el) => { if (el && !elSeen.has(el)) { elSeen.add(el); played.add(new WR(el)); } });
+  const noteEl = (el) => { if (el && !elSeen.has(el)) { elSeen.add(el); played.add(new WR(el)); soon(); } };
+  if (ME && WR) {
+    wrap(ME.prototype, ["play"], noteEl);
+    const so = Object.getOwnPropertyDescriptor(ME.prototype, "srcObject");
+    if (so && so.set) {
+      const oset = so.set;
+      so.set = new Proxy(oset, {apply(t, self, args) { try { noteEl(self); } catch (_) {} return RA(t, self, args); }});
+      try { Object.defineProperty(ME.prototype, "srcObject", so); } catch (_) {}
+    }
+  }
   function live(set) { const out = []; for (const r of set) { const v = r.deref(); if (v) out.push(v); else set.delete(r); } return out; }
-  // This frame's remote audio tracks and its own outgoing tracks (by object:
-  // a remote track's id is its far end's sender id, which a loopback shares).
+  // WHAT THE PAGE FINALLY PLAYS (D1786): every node the page wires to an
+  // AudioContext's output is noted (dormant: the graph is not touched), and
+  // while listening also feeds a tap on that context. A call that decodes its
+  // own sound and plays it through Web Audio (Meet: its remote tracks carry
+  // digital silence) is heard only here.
+  const AN = W.AudioNode, ADN = W.AudioDestinationNode, OAC = W.OfflineAudioContext;
+  const connect0 = AN && AN.prototype.connect, disconnect0 = AN && AN.prototype.disconnect;
+  const outCtxs = new Set(), outRec = new WeakMap(), outTaps = new Map();
+  function outNote(node, o, c) {
+    let rec = outRec.get(c);
+    if (!rec) { rec = []; outRec.set(c, rec); outCtxs.add(new WR(c)); }
+    if (!rec.some((e) => e.r.deref() === node && e.o === o)) rec.push({r: new WR(node), o});
+    if (active) { const t = wireOut(c); if (t) { try { RA(connect0, node, [t.sp, o, 0]); } catch (_) {} } }
+  }
+  function outForget(node, c, o) {
+    const rec = outRec.get(c);
+    if (rec) for (let i = rec.length - 1; i >= 0; i--) { const n = rec[i].r.deref(); if (!n || (n === node && (o == null || rec[i].o === o))) rec.splice(i, 1); }
+  }
+  if (connect0 && ADN && WR) {
+    const isOut = (d) => d instanceof ADN && d.context && !(OAC && d.context instanceof OAC);
+    try {
+      AN.prototype.connect = new Proxy(connect0, {apply(t, self, args) {
+        const r = RA(t, self, args);
+        try { if (isOut(args[0])) outNote(self, args[1] | 0, args[0].context); } catch (_) {}
+        return r;
+      }});
+      AN.prototype.disconnect = new Proxy(disconnect0, {apply(t, self, args) {
+        const r = RA(t, self, args);
+        try {
+          const d = args[0], c = self.context;
+          if (args.length === 0) outForget(self, c, null);                       // every edge went, ours too
+          else if (typeof d === "number") outForget(self, c, d);
+          else if (isOut(d)) {
+            outForget(self, c, typeof args[1] === "number" ? args[1] : null);
+            const tp = outTaps.get(c);
+            if (tp && !(outRec.get(c) || []).some((e) => e.r.deref() === self)) RA(disconnect0, self, [tp.sp]);
+          }
+        } catch (_) {}
+        return r;
+      }});
+    } catch (_) {}
+  }
+  // This frame's remote audio tracks ([track, receiver]) and its own outgoing
+  // tracks (by object: a remote track's id is its far end's sender id, which
+  // a loopback shares).
   function calls() {
-    const remote = [], local = new Set();
+    const remote = [], local = new Set(), seen = new Set();
     let sending = 0, sendingLive = 0;
     for (const pc of live(pcs)) {
       if (pc.connectionState === "closed" || pc.signalingState === "closed") continue;
-      try { for (const r of RA(getReceivers, pc, [])) { const t = r.track; if (t && t.kind === "audio" && t.readyState === "live") remote.push(t); } } catch (_) {}
+      try { for (const r of RA(getReceivers, pc, [])) { const t = r.track; if (t && t.kind === "audio" && t.readyState === "live" && !seen.has(t)) { seen.add(t); remote.push([t, r]); } } } catch (_) {}
       try { for (const s of RA(getSenders, pc, [])) {
         const t = s.track;
         if (t && t.kind === "audio") { local.add(t); sending++; if (t.readyState === "live" && t.enabled && !t.muted) sendingLive++; }
         else if (!t) { try { const p = s.getParameters && s.getParameters(); if (p && p.codecs && p.codecs.some((c) => /^audio\//.test(c.mimeType))) sending++; } catch (_) {} }
       } } catch (_) {}
     }
+    for (const r of live(rcvs)) { const t = r.track; if (t && t.kind === "audio" && t.readyState === "live" && !seen.has(t)) { seen.add(t); remote.push([t, r]); } }
     return {remote, local, sending, sendingLive};
   }
   function* roots(doc, depth) {
@@ -192,27 +303,139 @@ HOOK_JS = r"""(() => {
     }
     return out;
   }
-  let ctx = null, proc = null, chunks = [], taps = new Map(), caps = new WeakMap(), active = false, timer = null;
-  let dropped = 0, nRemote = 0, nEls = 0, sending = 0, sendingLive = 0;
-  const MAX_CHUNKS = 80;
+  let ctx = null, proc = null, trackSrc = null, taps = new Map(), caps = new WeakMap(), active = false, timer = null, meterT = null;
+  let dropped = 0, nRemote = 0, nEls = 0, sending = 0, sendingLive = 0, elKinds = {a: 0, v: 0}, using = null;
+  const MAX_SAMPLES = 16000 * 20, HEARD = 0.0005, abuf = new Float32Array(2048), srcs = new Set();
+  // One sound source at 16 kHz: a context's samples brought down by averaging
+  // (any device rate: 48 k, 44.1 k, a Bluetooth 24 k), queued in memory.
+  function source(kind) {
+    const s = {kind, q: [], n: 0, pos: 0, cur: 0, hist: []};
+    s.push = (x, rate) => {
+      const step = rate / 16000, out = new Float32Array(Math.ceil(x.length / step) + 1);
+      let k = 0, sq = 0, pos = s.pos;
+      while (pos < x.length) {
+        const a = Math.floor(pos), z = Math.min(x.length, Math.max(a + 1, Math.floor(pos + step)));
+        let sum = 0; for (let i = a; i < z; i++) sum += x[i];
+        const v = sum / (z - a); out[k++] = v; sq += v * v; pos += step;
+      }
+      s.pos = pos - x.length;
+      if (!k) return;
+      const r = Math.sqrt(sq / k); if (r > s.cur) s.cur = r;
+      s.q.push(out.subarray(0, k)); s.n += k;
+      while (s.n > MAX_SAMPLES) { s.n -= s.q.shift().length; dropped++; }
+    };
+    s.level = () => Math.max(s.cur, s.hist.length ? Math.max.apply(null, s.hist) : 0);
+    s.drain = () => { const all = new Float32Array(s.n); let o = 0; for (const c of s.q) { all.set(c, o); o += c.length; } s.q = []; s.n = 0; return all; };
+    srcs.add(s);
+    return s;
+  }
+  // The tracks' mix: a context of our own whose sink opens no device.
   function ensure() {
     if (ctx) return;
     // No output device at all (D1789): an AudioContext opens the default
     // speaker even with nothing wired to it, a second playout stream beside
     // the call's own, which the call's echo cancelling does not expect.
-    try { ctx = new AC({sampleRate: 16000, sinkId: {type: "none"}}); } catch (_) { ctx = new AC({sampleRate: 16000}); }
+    try { ctx = new AC({sinkId: {type: "none"}}); } catch (_) { ctx = new AC(); }
+    trackSrc = source("tracks");
     proc = ctx.createScriptProcessor(4096, 1, 1);
-    proc.onaudioprocess = (e) => {
-      if (!active) return;
-      const x = e.inputBuffer.getChannelData(0), out = new Int16Array(x.length);
-      for (let i = 0; i < x.length; i++) { const v = Math.max(-1, Math.min(1, x[i])); out[i] = v < 0 ? v * 32768 : v * 32767; }
-      chunks.push(out);
-      if (chunks.length > MAX_CHUNKS) { chunks.shift(); dropped++; }
-    };
-    proc.connect(ctx.createMediaStreamDestination());  // a sink that opens no device
+    proc.onaudioprocess = (e) => { if (active) trackSrc.push(e.inputBuffer.getChannelData(0), ctx.sampleRate); };
+    RA(connect0 || AN.prototype.connect, proc, [ctx.createMediaStreamDestination()]);
+  }
+  // A tap on a page context's output: everything the page wires to its
+  // destination also reaches a mono ScriptProcessor (stereo downmixed by
+  // the node), which feeds a zero gain to the destination so it is pulled:
+  // the page's sound is unchanged. (An AudioWorklet needs a module URL a
+  // strict CSP such as Meet's refuses.)
+  function wireOut(c) {
+    let t = outTaps.get(c);
+    if (t) return t;
+    if (c.state === "closed" || typeof c.createScriptProcessor !== "function") return null;
+    const sp = c.createScriptProcessor(4096, 1, 1), mute = c.createGain(), src = source("out");
+    mute.gain.value = 0;
+    sp.onaudioprocess = (e) => { if (active) src.push(e.inputBuffer.getChannelData(0), c.sampleRate); };
+    RA(connect0, sp, [mute]); RA(connect0, mute, [c.destination]);
+    t = {c, sp, mute, src};
+    outTaps.set(c, t);
+    for (const e of outRec.get(c) || []) { const n = e.r.deref(); if (n) { try { RA(connect0, n, [sp, e.o, 0]); } catch (_) {} } }
+    return t;
+  }
+  function unwireOut(t) {
+    for (const e of outRec.get(t.c) || []) { const n = e.r.deref(); if (n) { try { RA(disconnect0, n, [t.sp]); } catch (_) {} } }
+    try { RA(disconnect0, t.sp, []); } catch (_) {} try { RA(disconnect0, t.mute, []); } catch (_) {}
+    srcs.delete(t.src); outTaps.delete(t.c);
+  }
+  function outScan() {
+    for (const c of live(outCtxs)) {
+      const t = outTaps.get(c);
+      if (c.state === "closed") { if (t) unwireOut(t); outCtxs.forEach((r) => { if (r.deref() === c) outCtxs.delete(r); }); }
+      else if (!t && (outRec.get(c) || []).some((e) => e.r.deref())) wireOut(c);
+    }
+  }
+  // Which sound is the call, per pull: the tracks while they carry sound
+  // (cleaner: the call only), else the page's output; never both, so a track
+  // the page also plays through Web Audio is not counted twice.
+  function pick() {
+    const outs = Array.from(outTaps.values()).map((t) => t.src);
+    if (trackSrc && trackSrc.level() >= HEARD) using = "tracks";
+    else if (outs.some((s) => s.level() >= HEARD)) using = "out";
+    const chosen = using === "out" ? outs : using === "tracks" && trackSrc ? [trackSrc] : trackSrc ? [trackSrc] : outs;
+    const parts = [];
+    for (const s of srcs) { const a = s.drain(); if (chosen.indexOf(s) >= 0 && a.length) parts.push(a); }
+    if (!parts.length) return null;
+    const L = Math.max.apply(null, parts.map((a) => a.length)), out = new Int16Array(L);
+    for (let i = 0; i < L; i++) {
+      let v = 0; for (const a of parts) if (i < a.length) v += a[i];
+      v = Math.max(-1, Math.min(1, v)); out[i] = v < 0 ? v * 32768 : v * 32767;
+    }
+    return out;
   }
   // A microphone's track names its device; a remote track's "device" is its own id.
   function isDevice(t) { try { const s = t.getSettings(); return !!(s && s.deviceId && s.deviceId !== t.id); } catch (_) { return false; } }
+  function drop(tap) {
+    try { tap.node.disconnect(); } catch (_) {} try { tap.an.disconnect(); } catch (_) {} try { tap.clone.stop(); } catch (_) {}
+  }
+  function tapOf(t, r, src) {
+    ensure();
+    const clone = t.clone(), node = ctx.createMediaStreamSource(new MS([clone])), an = ctx.createAnalyser();
+    an.fftSize = 2048;
+    node.connect(an); an.connect(proc);
+    if (AEL) for (const ev of ["mute", "unmute", "ended"]) { try { RA(AEL, t, [ev, soon]); } catch (_) {} }
+    return {t, r, src, way: "clone", node, an, clone, hist: [], st: null};
+  }
+  // Each tap's level, 4 times a second: the loudest of the last 2 s.
+  function meter() {
+    for (const tap of taps.values()) {
+      let m = 0;
+      try { tap.an.getFloatTimeDomainData(abuf); let s = 0; for (let i = 0; i < abuf.length; i++) s += abuf[i] * abuf[i]; m = Math.sqrt(s / abuf.length); } catch (_) {}
+      tap.hist.push(m); if (tap.hist.length > 8) tap.hist.shift();
+    }
+    for (const s of srcs) { s.hist.push(s.cur); s.cur = 0; if (s.hist.length > 8) s.hist.shift(); }
+  }
+  const lvl = (tap) => tap.hist.length ? Math.max.apply(null, tap.hist) : 0;
+  // The receiver's numbers, once a second: does sound reach the page at all?
+  function stats(tap) {
+    const r = tap.r;
+    if (!r || !rStats) return;
+    let ssl = null;
+    try {
+      const now = [Date.now(), W.performance ? W.performance.timeOrigin + W.performance.now() : 0];
+      for (const s of RA(rSync, r, [])) if (typeof s.audioLevel === "number" && now.some((n) => Math.abs(n - s.timestamp) < 2000)) ssl = Math.max(ssl || 0, s.audioLevel);
+    } catch (_) {}
+    RA(rStats, r, []).then((rep) => {
+      rep.forEach((s) => {
+        if (s.type !== "inbound-rtp" || (s.kind || s.mediaType) !== "audio") return;
+        const at = Date.now(), p = tap.st;
+        const cur = {at, pk: s.packetsReceived || 0, en: s.totalAudioEnergy || 0, lv: typeof s.audioLevel === "number" ? s.audioLevel : null};
+        if (p) {
+          const dt = Math.max(0.2, (at - p.at) / 1000);
+          cur.pps = Math.round(Math.max(0, cur.pk - p.pk) / dt);
+          cur.eps = Math.max(0, cur.en - p.en) / dt;
+        }
+        cur.ssl = ssl;
+        tap.st = cur;
+      });
+    }).catch(() => {});
+  }
   function scan() {
     if (!active) return;
     const want = new Map();
@@ -222,15 +445,16 @@ HOOK_JS = r"""(() => {
     for (const api of frames(document, 0, [])) {
       try { const c = api.calls(); remote = remote.concat(c.remote); c.local.forEach((i) => local.add(i)); sending += c.sending; sendingLive += c.sendingLive; } catch (_) {}
     }
-    for (const t of remote) if (!local.has(t)) want.set(t.id, t);
+    for (const [t, r] of remote) if (!local.has(t)) want.set(t.id, [t, r, "rtc"]);
     nRemote = want.size;
     const els = new Set(live(played));
     for (const r of roots(document, 0)) for (const el of r.querySelectorAll("audio,video")) els.add(el);
-    let n = 0;
+    let n = 0, ka = 0, kv = 0;
     for (const el of els) {
+      if (el.tagName === "VIDEO") kv++; else ka++;
       const s = el.srcObject;
       if (s && typeof s.getAudioTracks === "function") {
-        for (const t of s.getAudioTracks()) if (t.readyState === "live" && !local.has(t) && !isDevice(t) && !want.has(t.id)) { want.set(t.id, t); n++; }
+        for (const t of s.getAudioTracks()) if (t.readyState === "live" && !local.has(t) && !isDevice(t) && !want.has(t.id)) { want.set(t.id, [t, null, "el"]); n++; }
         continue;
       }
       if (!el.currentSrc || el.paused || el.muted || el.volume === 0) continue;
@@ -238,55 +462,395 @@ HOOK_JS = r"""(() => {
       if (!c || c.src !== el.currentSrc) {
         try { const st = el.captureStream ? el.captureStream() : null; c = {src: el.currentSrc, st}; caps.set(el, c); } catch (_) { c = {src: el.currentSrc, st: null}; caps.set(el, c); }
       }
-      if (c.st) for (const t of c.st.getAudioTracks()) if (t.readyState === "live" && !want.has(t.id)) { want.set(t.id, t); n++; }
+      if (c.st) for (const t of c.st.getAudioTracks()) if (t.readyState === "live" && !want.has(t.id)) { want.set(t.id, [t, null, "file"]); n++; }
     }
-    nEls = n;
-    for (const [id, tap] of taps) if (!want.has(id)) { try { tap.node.disconnect(); } catch (_) {} try { tap.clone.stop(); } catch (_) {} taps.delete(id); }
-    for (const [id, t] of want) {
+    nEls = n; elKinds = {a: ka, v: kv};
+    for (const [id, tap] of taps) {
+      const w = want.get(id);
+      if (!w || w[0] !== tap.t || tap.t.readyState !== "live") { drop(tap); taps.delete(id); }
+      else if (w[1] && !tap.r) tap.r = w[1];
+    }
+    for (const [id, w] of want) {
       if (taps.has(id)) continue;
-      try {
-        ensure();
-        const clone = t.clone(), node = ctx.createMediaStreamSource(new MS([clone]));
-        node.connect(proc);
-        taps.set(id, {node, clone});
-      } catch (_) {}
+      try { taps.set(id, tapOf(w[0], w[1], w[2])); } catch (_) {}
     }
+    for (const tap of taps.values()) stats(tap);
     if (ctx && ctx.state === "suspended") ctx.resume().catch(() => {});
+    outScan();
+    capScan();
   }
+  // ---- the call's own captions (D1787) ----
+  const host = (location.hostname || "").toLowerCase();
+  const site = W === W.top ? Object.keys(SITES).find((k) => host === k || host.endsWith("." + k)) : null;
+  const AD = site ? SITES[site] : null;
+  let capReg = null, capObs = null, capT = null, capN = 0, capQ = [], capAt = 0;
+  const capIds = new WeakMap(), capLive = new Map();
+  function words(el) {
+    let out = "";
+    const walk = el.ownerDocument.createTreeWalker(el, 4);
+    for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+      let p = n.parentElement, skip = false;
+      while (p && p !== el.parentElement) { if (p.tagName === "BUTTON" || p.getAttribute("role") === "button" || p.getAttribute("aria-hidden") === "true") { skip = true; break; } p = p.parentElement; }
+      if (!skip) out += " " + n.nodeValue;
+    }
+    return out.replace(/\s+/g, " ").trim();
+  }
+  function capFind() {
+    for (const r of roots(document, 3)) {
+      for (const sel of AD.region) { try { const el = r.querySelector(sel); if (el) return el; } catch (_) {} }
+    }
+    return null;
+  }
+  function capBlocks(reg) {
+    const out = [], done = new Set();
+    for (const img of reg.querySelectorAll("img")) {
+      let head = img.parentElement;
+      while (head && head !== reg && !words(head)) head = head.parentElement;
+      if (!head || head === reg) continue;
+      const name = words(head);
+      let b = head;
+      while (b.parentElement && b.parentElement !== reg && words(b) === name) b = b.parentElement;
+      if (done.has(b)) continue;
+      done.add(b);
+      let text = "";
+      if (b !== head) for (const c of b.children) if (!c.contains(head)) text += " " + words(c);
+      text = text.trim();
+      if (!text) { const all = words(b); text = all.startsWith(name) && all !== name ? all.slice(name.length).trim() : ""; }
+      out.push({el: b, who: name.slice(0, 60), text});
+    }
+    if (out.length) return out;
+    const kidsOf = (el) => Array.from(el.children).filter((c) => words(c));
+    const blockish = (el) => { const k = kidsOf(el); return k.length >= 2 && words(k[0]).length <= 60; };
+    let n = reg;
+    while (kidsOf(n).length === 1 && !blockish(kidsOf(n)[0])) n = kidsOf(n)[0];
+    for (const b of kidsOf(n)) {
+      const kids = Array.from(b.children).filter((c) => words(c));
+      if (kids.length >= 2 && words(kids[0]).length <= 60) out.push({el: b, who: words(kids[0]), text: kids.slice(1).map(words).join(" ")});
+      else { const t = words(b); if (t) out.push({el: b, who: "", text: t}); }
+    }
+    return out;
+  }
+  function capPush(e) { capQ.push(e); if (capQ.length > 200) capQ.shift(); capAt = Date.now(); }
+  function capParse() {
+    capT = null;
+    if (!active || !capReg) return;
+    const now = Date.now(), seen = new Set();
+    if (capReg.isConnected) {
+      for (const {el, who, text} of capBlocks(capReg)) {
+        let id = capIds.get(el);
+        if (!id) { id = ++capN; capIds.set(el, id); }
+        seen.add(id);
+        if (AD.you.indexOf(who) >= 0) continue;   // the person: the microphone's line
+        let st = capLive.get(id);
+        if (!st) { st = {who, text: "", done: "", at: now, fin: true}; capLive.set(id, st); }
+        if (who) st.who = who;
+        if (text && text !== st.text) { st.text = text; st.at = now; st.fin = false; capPush({k: id, who: st.who, text: text.slice(st.done.length && text.startsWith(st.done) ? st.done.length : 0).trim(), final: false}); }
+      }
+    }
+    // A block is final once it has not changed for 2.5 s, or is gone; words
+    // added to it later are a new line (only the new words).
+    for (const [id, st] of capLive) {
+      const gone = !seen.has(id);
+      if (!st.fin && (gone || now - st.at > 2500)) {
+        st.fin = true;
+        const tail = (st.done && st.text.startsWith(st.done) ? st.text.slice(st.done.length) : st.text).trim();
+        if (tail) capPush({k: id, who: st.who, text: tail, final: true});
+        st.done = st.text;
+      }
+      if (gone && st.fin) capLive.delete(id);
+    }
+  }
+  function capScan() {
+    if (!AD || !MO) return;
+    const reg = capFind();
+    if (reg !== capReg) {
+      if (capObs) capObs.disconnect();
+      capObs = null; capReg = reg;
+      if (reg) { capObs = new MO(() => { if (!capT) capT = setTimeout(capParse, 150); }); capObs.observe(reg, {childList: true, subtree: true, characterData: true}); }
+    }
+    capParse();
+  }
+  function capState() { return !AD ? "none" : !capReg ? "off" : capAt && Date.now() - capAt < 30000 ? "lines" : "on"; }
+  function capStop() { if (capObs) capObs.disconnect(); capObs = null; capReg = null; capQ = []; capLive.clear(); if (capT) clearTimeout(capT); capT = null; }
   function b64(u8) { let s = ""; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); }
+  const r4 = (v) => v == null ? null : Math.round(v * 10000) / 10000;
   const api = {
     calls,
-    state() { return {active, taps: taps.size, remote: nRemote, els: nEls, ctx: ctx ? ctx.state : null, sending, sending_live: sendingLive}; },
-    start() { if (!active) { active = true; scan(); timer = setInterval(scan, 1000); } return api.state(); },
+    state() {
+      const tl = [];
+      for (const tap of taps.values()) {
+        const t = tap.t, s = tap.st || {};
+        tl.push({way: tap.way, src: tap.src, rs: t.readyState, m: t.muted ? 1 : 0, e: t.enabled ? 1 : 0, rms: r4(lvl(tap)),
+                 pps: s.pps == null ? null : s.pps, lv: s.lv == null ? (s.ssl == null ? null : r4(s.ssl)) : r4(s.lv),
+                 eps: s.eps == null ? null : Math.round(s.eps * 1e6) / 1e6});
+      }
+      for (const t of outTaps.values()) tl.push({way: "out", src: "ctx", rs: t.c.state, rate: t.c.sampleRate, rms: r4(t.src.level())});
+      return {active, taps: taps.size, outs: outTaps.size, remote: nRemote, els: nEls, ctx: ctx ? ctx.state : null,
+              rate: ctx ? ctx.sampleRate : null, using, sending, sending_live: sendingLive, ek: elKinds, cap: capState(), tl: tl.slice(0, 12)};
+    },
+    start() {
+      if (!active) {
+        active = true; kick = () => setTimeout(scan, 50);
+        scan(); timer = setInterval(scan, 1000); meterT = setInterval(meter, 250);
+      }
+      return api.state();
+    },
     take() {
       if (!active) return null;
       const st = api.state();
       st.dropped = dropped;
-      if (!chunks.length) { st.pcm = ""; return st; }
-      const n = chunks.reduce((a, c) => a + c.length, 0), all = new Int16Array(n);
-      let o = 0; for (const c of chunks) { all.set(c, o); o += c.length; }
-      chunks = [];
-      st.pcm = b64(new Uint8Array(all.buffer));
+      if (capQ.length) { st.caps = capQ; capQ = []; }
+      const all = pick();
+      st.using = using;
+      st.pcm = all ? b64(new Uint8Array(all.buffer)) : "";
       return st;
     },
     stop() {
-      active = false; clearInterval(timer); timer = null;
-      for (const [, tap] of taps) { try { tap.node.disconnect(); } catch (_) {} try { tap.clone.stop(); } catch (_) {} }
-      taps.clear(); chunks = [];
+      active = false; kick = null; clearInterval(timer); clearInterval(meterT); timer = null; meterT = null;
+      for (const [, tap] of taps) drop(tap);
+      for (const t of Array.from(outTaps.values())) unwireOut(t);
+      taps.clear(); srcs.clear(); capStop(); using = null;
       if (ctx) ctx.close().catch(() => {});
-      ctx = null; proc = null;
+      ctx = null; proc = null; trackSrc = null;
       return true;
     },
   };
   Object.defineProperty(W, K, {value: api, enumerable: false, configurable: false, writable: false});
   return api.state();
-})()""".replace("%NAME%", NAME)
+})()"""
+
+
+def build_hook(sites: dict | None = None) -> str:
+    """HOOK_JS for a captions adapter table (tests add a local site)."""
+    return HOOK_TEMPLATE.replace("%NAME%", NAME).replace("%SITES%", json.dumps(CAPTION_SITES if sites is None else sites))
+
+
+HOOK_JS = build_hook()
 START_JS = "window[%s] ? window[%s].start() : null" % (json.dumps(NAME), json.dumps(NAME))
 TAKE_JS = "window[%s] ? window[%s].take() : null" % (json.dumps(NAME), json.dumps(NAME))
 STOP_JS = "window[%s] ? window[%s].stop() : true" % (json.dumps(NAME), json.dumps(NAME))
 
+
+# ---- who is speaking, from the page (D1787) ----------------------------------------------
+
+#: WHO IS SPEAKING, per site (D1787): read from the page's own DOM in an
+#: ISOLATED world (the page cannot see or change it), never a screenshot or a
+#: model. ASSUMED Meet shape (no real Meet to open; every signal is optional):
+#:  * `tiles`: a participant's tile carries a participant id attribute;
+#:  * `name`: its name is an attribute (`data-self-name` on the person's own
+#:    tile, `data-participant-name`), else the tile's shortest visible text;
+#:  * `speaking`: an explicit speaking mark inside a tile, if the site has one;
+#:    else a tile whose ring (box-shadow / outline) differs from the other
+#:    tiles', else small elements in the tile (the level bars) changing
+#:    class/style within the last 0.6 s;
+#:  * `people`: the People panel's list items (aria-label = the name; "(You)"
+#:    marks the person);
+#:  * the captions region (CAPTION_SITES): a block whose words change names
+#:    its speaker for 1.5 s (the strongest signal).
+SPEAKER_SITES = {
+    "meet.google.com": {
+        "tiles": ["[data-participant-id]", "[data-requested-participant-id]"],
+        "name": ["data-self-name", "data-participant-name"],
+        "self": ["[data-self-name]"],
+        "speaking": ['[data-is-speaking="true"]', '[data-speaking="true"]', '[aria-label*="is speaking" i]'],
+        "people": ['[role="list"][aria-label*="articipant" i] [role="listitem"]',
+                   '[role="list"][aria-label*="eilnehmer" i] [role="listitem"]'],
+    },
+}
+
+SPEAKER_TEMPLATE = r"""(() => {
+  const K = "__frspk", W = window, AD = %ADAPTER%, CAP = %CAPTIONS%;
+  if (W[K]) return W[K].take();
+  const TS = AD.tiles.join(","), now = () => Date.now(), YOU = /\s*\((you|du|vous|tú|tu|você)\)\s*/i;
+  let tl = [], lastKey = "", joined = [], left = [], me = "", base = null, seen = new Map();
+  const act = new WeakMap(), observed = new WeakSet(), capText = new WeakMap(), capAt = new Map();
+  const mo = new MutationObserver((ms) => {
+    const t = now();
+    for (const m of ms) {
+      const el = m.target;
+      if (!el || el.nodeType !== 1 || el.tagName === "VIDEO" || el.tagName === "CANVAS") continue;
+      if (el.offsetWidth > 64 || el.offsetHeight > 64) continue;   // a hover overlay, not the level bars
+      const tile = el.closest(TS);
+      if (tile) act.set(tile, t);
+    }
+  });
+  function words(el) { return (el.textContent || "").replace(/\s+/g, " ").trim(); }
+  function leafName(root) {
+    let best = "";
+    for (const el of root.querySelectorAll("*")) {
+      if (el.children.length || el.closest("button,[role=button]") || el.offsetParent === null) continue;
+      const t = words(el);
+      if (t.length >= 2 && t.length <= 60 && (!best || t.length < best.length)) best = t;
+    }
+    return best;
+  }
+  function nameOf(tile) {
+    for (const a of AD.name) {
+      const host = tile.hasAttribute(a) ? tile : tile.querySelector("[" + a + "]");
+      const v = host && host.getAttribute(a);
+      if (v && v.trim()) return v.trim().slice(0, 60);
+    }
+    return leafName(tile).replace(YOU, "").trim().slice(0, 60);
+  }
+  function tiles() {
+    const out = [];
+    for (const el of document.querySelectorAll(TS)) if (!el.parentElement || !el.parentElement.closest(TS)) out.push(el);
+    return out.slice(0, 64);
+  }
+  function ring(el) { try { const s = getComputedStyle(el); return (s.boxShadow || "") + "|" + (s.outlineStyle !== "none" ? s.outlineColor : ""); } catch (_) { return ""; } }
+  function poll() {
+    const t = now(), speaking = new Map(), names = new Set();
+    for (const sel of AD.self) { const el = document.querySelector(sel); const v = el && el.getAttribute("data-self-name"); if (v && v.trim()) me = v.trim().slice(0, 60); }
+    let panel = false;
+    for (const sel of AD.people) for (const li of document.querySelectorAll(sel)) {
+      panel = true;
+      let n = (li.getAttribute("aria-label") || leafName(li)).trim();
+      if (YOU.test(n) || YOU.test(words(li))) { n = n.replace(YOU, " ").trim(); if (n && !me) me = n.slice(0, 60); }
+      if (n) names.add(n.slice(0, 60));
+    }
+    const ts = tiles(), rings = ts.map((el) => ring(el) + ring(el.firstElementChild || el)), count = new Map();
+    for (const r of rings) count.set(r, (count.get(r) || 0) + 1);
+    let common = null, most = 0;
+    for (const [r, c] of count) if (c > most) { most = c; common = r; }
+    ts.forEach((tile, i) => {
+      if (!observed.has(tile)) { observed.add(tile); mo.observe(tile, {attributes: true, subtree: true, attributeFilter: ["class", "style"]}); }
+      const n = nameOf(tile);
+      if (!n) return;
+      names.add(n);
+      let how = null;
+      if (AD.speaking.some((s) => { try { return tile.matches(s) || !!tile.querySelector(s); } catch (_) { return false; } })) how = "mark";
+      else if (ts.length > 1 && most < ts.length && rings[i] !== common && /rgb|#/.test(rings[i])) how = "ring";
+      else if (t - (act.get(tile) || 0) < 600) how = "bars";
+      if (how && !speaking.has(n)) speaking.set(n, how);
+    });
+    // The captions name whoever's words are changing (the strongest signal).
+    let reg = null;
+    for (const sel of CAP.region || []) { try { reg = document.querySelector(sel); } catch (_) {} if (reg) break; }
+    if (reg) for (const img of reg.querySelectorAll("img")) {
+      let head = img.parentElement;
+      while (head && head !== reg && !words(head)) head = head.parentElement;
+      if (!head || head === reg) continue;
+      const n = words(head).slice(0, 60);
+      let b = head;
+      while (b.parentElement && b.parentElement !== reg && words(b) === words(head)) b = b.parentElement;
+      const w = words(b);
+      if (capText.get(b) !== w) { if (capText.has(b) || w !== n) capAt.set(n, t); capText.set(b, w); }
+    }
+    for (const [n, at] of capAt) { if (t - at < 1500) speaking.set(n, "captions"); else if (t - at > 60000) capAt.delete(n); }
+    const you = new Set([me, "You", "Du", "Vous", "Tú", "Tu", "Você"].concat(CAP.you || []).filter(Boolean));
+    const cur = Array.from(speaking.entries()).filter(([n]) => !you.has(n)).sort((a, b) => (b[1] === "captions") - (a[1] === "captions"));
+    const key = cur.map((x) => x[0]).join("\u0001");
+    if (key !== lastKey) { lastKey = key; tl.push([t / 1000, cur.map((x) => x[0]), cur.map((x) => x[1])]); if (tl.length > 400) tl.shift(); }
+    // Who is in the call: joins after the first 1.5 s; leaves only from the People panel.
+    for (const n of names) {
+      if (you.has(n)) continue;
+      if (!seen.has(n) && base !== null && t - base > 1500) joined.push([t / 1000, n]);
+      seen.set(n, t);
+    }
+    if (base === null) base = t;
+    if (panel) for (const [n, at] of seen) if (at < t) { left.push([t / 1000, n]); seen.delete(n); }
+    if (joined.length > 50) joined.splice(0, joined.length - 50);
+    if (left.length > 50) left.splice(0, left.length - 50);
+  }
+  const timer = setInterval(() => { try { poll(); } catch (_) {} }, 250);
+  const api = {
+    take() {
+      const out = {tl, joined, left, me, people: seen.size, now: lastKey ? lastKey.split("\u0001") : []};
+      tl = []; joined = []; left = [];
+      return out;
+    },
+    stop() { clearInterval(timer); mo.disconnect(); return true; },
+  };
+  Object.defineProperty(W, K, {value: api, enumerable: false, configurable: true});
+  try { poll(); } catch (_) {}
+  return api.take();
+})()"""
+SPEAKER_TAKE_JS = "window.__frspk ? window.__frspk.take() : null"
+SPEAKER_STOP_JS = "window.__frspk ? (window.__frspk.stop(), delete window.__frspk) : true"
+
+
+def _site_row(table: dict, site: str):
+    return next((v for k, v in table.items() if site == k or site.endswith("." + k)), None)
+
+
+def speaker_js(site: str) -> str | None:
+    """The isolated world's script for ``site`` (a site key), or None."""
+    ad = _site_row(SPEAKER_SITES, site)
+    if ad is None:
+        return None
+    cap = _site_row(CAPTION_SITES, site) or {}
+    return SPEAKER_TEMPLATE.replace("%ADAPTER%", json.dumps(ad)).replace("%CAPTIONS%", json.dumps(cap))
+
+
+def dominant(timeline, a: float, b: float, pad: float = 0.5):
+    """The name marked speaking for most of [a, b] (epoch seconds) in
+    ``timeline`` (sorted (t, [names]) changes, each holding until the next),
+    or None when no one was. Overlapping speakers each count their own time;
+    the one heard longest wins (D1787)."""
+    a, b = a - pad, b + pad
+    acc: dict = {}
+    items = list(timeline)
+    for i, (t, names) in enumerate(items):
+        end = items[i + 1][0] if i + 1 < len(items) else max(b, t)
+        lo, hi = max(a, t), min(b, end)
+        if hi > lo:
+            for n in names:
+                acc[n] = acc.get(n, 0.0) + (hi - lo)
+    return max(acc, key=lambda n: (acc[n], n)) if acc else None
+
 #: Below this RMS (16-bit full scale = 1) a stretch is silence (~-50 dBFS).
 VOICED_RMS = 0.003
+#: A tap whose level stays under this (float full scale = 1) captured nothing.
+TAP_HEARD = 0.0005
+
+
+def _num(v):
+    return v if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+
+
+def summary(state: dict) -> dict:
+    """The capture's state (HOOK_JS `state()`) in the few facts the live
+    view's Details and the log say (D1787): voice streams found, whether
+    sound reaches the page (its receivers' packets / level / energy; None =
+    no receiver to ask), whether a tap captured any, the way in use."""
+    tl = [t for t in (state.get("tl") or []) if isinstance(t, dict)]
+    asked = [t for t in tl if _num(t.get("pps")) is not None or _num(t.get("lv")) is not None]
+    arriving = None
+    if asked:
+        arriving = any((_num(t.get("lv")) or 0) > 0.01 or (_num(t.get("eps")) or 0) > 0 or (_num(t.get("pps")) or 0) >= 20
+                       for t in asked)
+    captured = any((_num(t.get("rms")) or 0) >= TAP_HEARD for t in tl)
+    ways = sorted({str(t.get("way"))[:16] for t in tl if t.get("way")})
+    streams = (_num(state.get("taps")) or 0) + (_num(state.get("outs")) or 0)
+    way = state.get("using") if isinstance(state.get("using"), str) and state.get("using") else "+".join(ways)
+    return {"streams": int(streams), "arriving": arriving, "captured": captured, "way": str(way)[:40]}
+
+
+def diag_line(state: dict) -> str:
+    """One compact log line of the capture (D1787): counts, states and
+    levels only, never audio, never words."""
+    sm = summary(state)
+    ek = state.get("ek") if isinstance(state.get("ek"), dict) else {}
+    yn = {True: "yes", False: "no", None: "?"}
+
+    def f(v, fmt):
+        v = _num(v)
+        return "-" if v is None else fmt % v
+
+    taps = []
+    for t in [t for t in (state.get("tl") or []) if isinstance(t, dict)][:8]:
+        if t.get("way") == "out":
+            taps.append("out/ctx %s@%s rms=%s" % (str(t.get("rs"))[:9], f(t.get("rate"), "%d"), f(t.get("rms"), "%.4f")))
+            continue
+        taps.append("%s/%s %s m%s e%s rms=%s pps=%s lv=%s eps=%s" % (
+            str(t.get("way"))[:12], str(t.get("src"))[:6], str(t.get("rs"))[:6], f(t.get("m"), "%d"), f(t.get("e"), "%d"),
+            f(t.get("rms"), "%.4f"), f(t.get("pps"), "%d"), f(t.get("lv"), "%.3f"), f(t.get("eps"), "%.6f")))
+    return ("listen: tab taps=%s outs=%s using=%s remote=%s elements=%s (audio %s, video %s) ctx=%s@%s captions=%s "
+            "arriving=%s captured=%s%s") % (
+        f(state.get("taps"), "%d"), f(state.get("outs"), "%d"), str(state.get("using") or "-")[:8], f(state.get("remote"), "%d"),
+        f(state.get("els"), "%d"), f(ek.get("a"), "%d"), f(ek.get("v"), "%d"), str(state.get("ctx"))[:10],
+        f(state.get("rate"), "%d"), str(state.get("cap"))[:6], yn[sm["arriving"]], yn[sm["captured"]],
+        (" | " + "; ".join(taps)) if taps else "")
 
 
 def rms(pcm: bytes) -> float:
@@ -413,6 +977,10 @@ class TabSource:
         self._feed, self._left, self._info = feed, left, info
         self._stop = threading.Event()
         self._started = False
+        #: Who is speaking (D1787): the site's adapter in an isolated world.
+        self._spk_js = speaker_js(site)
+        self._spk_ctx = None
+        self._spk_next = 0.0
         self._thread = threading.Thread(target=self._run, name="listen-tab", daemon=True)
 
     def start(self) -> None:
@@ -442,6 +1010,41 @@ class TabSource:
         self._eval(START_JS)
         return True
 
+    def _speakers(self) -> dict | None:
+        """The page's own word on who speaks and who is in the call (D1787),
+        from the site's adapter in an ISOLATED world of the top frame (made
+        again after a navigation, at most every 2 s). None: no adapter, or
+        not now. Never breaks the audio."""
+        if not self._spk_js:
+            return None
+        try:
+            expr = SPEAKER_TAKE_JS
+            if self._spk_ctx is None:
+                if time.time() < self._spk_next:
+                    return None
+                self._spk_next = time.time() + 2.0
+                tree = self.owner.devtools(self.vid, "Page.getFrameTree", {}, timeout=5.0)
+                fid = ((tree.get("frameTree") or {}).get("frame") or {}).get("id")
+                if not fid:
+                    return None
+                world = self.owner.devtools(self.vid, "Page.createIsolatedWorld",
+                                            {"frameId": fid, "worldName": "fr-listen-speakers"}, timeout=5.0)
+                self._spk_ctx = world.get("executionContextId")
+                if not isinstance(self._spk_ctx, int):
+                    self._spk_ctx = None
+                    return None
+                expr = self._spk_js
+            got = self.owner.devtools(self.vid, "Runtime.evaluate", {"expression": expr, "returnByValue": True,
+                                                                     "contextId": self._spk_ctx}, timeout=5.0)
+            value = (got.get("result") or {}).get("value")
+            if "exceptionDetails" in got or not isinstance(value, dict):
+                self._spk_ctx = None
+                return None
+            return value
+        except Exception:  # noqa: BLE001 — the world went with a navigation: made again later
+            self._spk_ctx = None
+            return None
+
     def _run(self) -> None:
         misses = 0
         last_log = 0.0
@@ -455,16 +1058,19 @@ class TabSource:
                 value = (got.get("result") or {}).get("value")
                 if not isinstance(value, dict) or "exceptionDetails" in got:
                     self._started = False  # a new document: start it again
+                    self._spk_ctx = None
                 else:
                     misses = 0
                     pcm = value.pop("pcm", "") or ""
+                    spk = self._speakers()
+                    if spk is not None:
+                        value["spk"] = spk
                     if self._info is not None:
                         self._info(value)
                     if time.time() - last_log > 10:
                         last_log = time.time()
-                        # Counts only: never audio, never words (privacy).
-                        logger.info("listen: tab taps=%s remote=%s elements=%s ctx=%s",
-                                    value.get("taps"), value.get("remote"), value.get("els"), value.get("ctx"))
+                        # Counts and levels only: never audio, never words (privacy, D1787).
+                        logger.info("%s", diag_line(value))
                     if pcm:
                         self._feed(base64.b64decode(pcm))
             except RuntimeError as exc:
@@ -485,6 +1091,12 @@ class TabSource:
             try:
                 self._eval(STOP_JS)
             except Exception:  # noqa: BLE001 — the page may be gone already
+                pass
+        if self._spk_ctx is not None:
+            try:
+                self.owner.devtools(self.vid, "Runtime.evaluate", {"expression": SPEAKER_STOP_JS,
+                                                                   "contextId": self._spk_ctx}, timeout=3.0)
+            except Exception:  # noqa: BLE001 — gone with the page
                 pass
 
 
@@ -731,6 +1343,17 @@ class Session:
         self._level = {WHO_TAB: 0.0, WHO_MIC: 0.0}
         self._voiced_at = {WHO_TAB: None, WHO_MIC: None}
         self._tab_info: dict = {}
+        #: The call's own captions (D1787): when audio last gave "Others"
+        #: words, when captions last did, the last speaker they named.
+        self._audio_text_at = 0.0
+        self._captions_at = 0.0
+        self._speaker: tuple = ("", 0.0)
+        #: Who speaks, from the page's adapter (D1787): (t, [names]) changes,
+        #: the names speaking now, the person's own name.
+        self._timeline: deque = deque(maxlen=4000)
+        self._speaking: list = []
+        self._me = ""
+        self._has_speakers = speaker_js(self.site) is not None
         self.you_muted = False
         self._live_sent = None
 
@@ -812,11 +1435,91 @@ class Session:
     def _on_tab_info(self, info: dict) -> None:
         """What the page's capture holds (counts only), each pull."""
         sending, live = info.get("sending") or 0, info.get("sending_live") or 0
+        caps = info.get("caps")
+        if isinstance(caps, list) and caps:
+            self._captions(caps)
+        spk = info.get("spk")
+        if isinstance(spk, dict):
+            self._on_speakers(spk)
         with self._lock:
-            self._tab_info = {k: info.get(k) for k in ("taps", "remote", "els", "ctx")}
+            self._tab_info = {k: info.get(k) for k in ("taps", "remote", "els", "ctx", "cap")}
+            self._tab_info["diag"] = summary(info)
             # Muted in the call: the page sends audio but none of its own
             # microphone tracks is live and enabled.
             self.you_muted = bool(sending) and not live
+
+    def _on_speakers(self, spk: dict) -> None:
+        """The page's word on who speaks (a timeline of changes) and who
+        joined or left (lines "Sina joined", who "Call"), D1787."""
+        def names(v) -> list:
+            return [n for n in (_clean(x)[:60] for x in (v if isinstance(v, list) else [])[:8]) if n]
+
+        with self._lock:
+            for row in (spk.get("tl") or [])[:400]:
+                if isinstance(row, list) and len(row) >= 2 and _num(row[0]) is not None:
+                    self._timeline.append((float(row[0]), names(row[1])))
+            self._speaking = names(spk.get("now"))
+            me = _clean(spk.get("me"))[:60]
+            if me:
+                self._me = me
+        if self._closed or self._hard:
+            return
+        for kind, verb in (("joined", "joined"), ("left", "left")):
+            for row in (spk.get(kind) or [])[:50]:
+                if not (isinstance(row, list) and len(row) == 2 and _num(row[0]) is not None):
+                    continue
+                name = _clean(row[1])[:60]
+                if name:
+                    self._add({"t": round(float(row[0]), 2), "who": WHO_CALL, "text": "%s %s" % (name, verb),
+                               "final": True, "event": kind, "speaker": name}, WHO_CALL)
+
+    def _who_spoke(self, a: float, b: float) -> str | None:
+        """The name for an "Others" line heard over [a, b] (epoch seconds):
+        whoever the page marked speaking for most of it; else the captions'
+        last speaker; else "Someone" once the page has named anyone; else None."""
+        now = time.time()
+        if b > now + 1 or now - b > 8:   # the audio clock drifted: the line just ended
+            dur = max(0.5, b - a)
+            b = now - 0.5
+            a = b - dur
+        with self._lock:
+            name = dominant(self._timeline, a, b)
+            cap, at = self._speaker
+        if name:
+            return name
+        if cap and now - at < SPEAKER_S:
+            return cap
+        # "Someone" only once the page has named a speaker in this call: an
+        # adapter that finds nothing on the page leaves the plain "Others".
+        with self._lock:
+            told = any(names for _, names in self._timeline)
+        return SOMEONE if self._has_speakers and told else None
+
+    def _captions(self, events: list) -> None:
+        """Lines from the call's own captions (D1787): while the audio gives
+        "Others" words they only name the speaker; while it is silent they
+        ARE the transcript ("Others", the speaker's name, source captions)."""
+        if self._closed or self._hard:
+            return
+        for ev in events[:100]:
+            if not isinstance(ev, dict):
+                continue
+            text, who = _clean(ev.get("text")), _clean(ev.get("who"))[:60]
+            if not text:
+                continue
+            now = time.time()
+            with self._lock:
+                if who:
+                    self._speaker = (who, now)
+                audio = now - self._audio_text_at < CAPTIONS_YIELD_S
+            if audio:
+                continue
+            seg = {"t": round(now, 2), "who": WHO_TAB, "text": text, "final": ev.get("final") is True, "source": "captions"}
+            if who:
+                seg["speaker"] = who
+            with self._lock:
+                self._captions_at = now
+            self._add(seg, "captions")
 
     # -- the live view (D1786) -------------------------------------------------------
     #: How often the live view hears from this session.
@@ -829,16 +1532,22 @@ class Session:
         with self._lock:
             levels = {who: meter(self._level.get(who, 0.0)) for who in (WHO_TAB, WHO_MIC)}
             self._level = {WHO_TAB: 0.0, WHO_MIC: 0.0}
-            finals = [dict(s) for s in list(self.segments)[-3:]]
+            finals = [dict(s) for s in list(self.segments) if s["who"] != WHO_CALL][-3:]
             partial = sorted((dict(p) for p in self.partial.values()), key=lambda p: p["t"])
             heard = {who: self._voiced_at[who] is not None for who in (WHO_TAB, WHO_MIC)}
             info = dict(self._tab_info)
             muted = self.you_muted
-        lines = [{"who": s["who"], "text": s["text"][:200], "final": bool(s["final"])} for s in (finals + partial)][-3:]
+            used = time.time() - self._captions_at < CAPTIONS_USED_S
+            speaking = self._speaking[0] if self._speaking else None
+        lines = [dict({"who": s["who"], "text": s["text"][:200], "final": bool(s["final"])},
+                      **({"speaker": s["speaker"]} if s.get("speaker") else {}))
+                 for s in (finals + partial) if s["who"] != WHO_CALL][-3:]
+        cap = info.get("cap") if info.get("cap") in ("none", "off", "on", "lines") else "none"
         return {"others": levels[WHO_TAB], "you": 0.0 if muted else levels[WHO_MIC],
                 "heard_others": heard[WHO_TAB], "heard_you": heard[WHO_MIC],
                 "you_muted": muted, "you_on": WHO_MIC in self._recs, "sources": info.get("taps") or 0,
-                "since": self.started, "lines": lines}
+                "since": self.started, "lines": lines, "captions": "used" if used else cap, "speaking": speaking,
+                "diag": info.get("diag") or {"streams": 0, "arriving": None, "captured": False, "way": ""}}
 
     def _live_loop(self) -> None:
         while not self._closed:
@@ -900,13 +1609,24 @@ class Session:
             return
         t = self._clock0.get(who, self.started) + max(0.0, start_s)
         seg = {"t": round(t, 2), "who": who, "text": text, "final": final}
+        if who == WHO_TAB:
+            with self._lock:
+                self._audio_text_at = time.time()
+                self.partial.pop("captions", None)
+            name = self._who_spoke(t, self._clock0.get(who, self.started) + max(start_s, end_s))
+            if name:
+                seg["speaker"] = name   # the page named who speaks (D1787)
+        self._add(seg, who)
+
+    def _add(self, seg: dict, key: str) -> None:
+        who, final = seg["who"], seg["final"]
         promote = False
         with self._lock:
             promote = self.state == STARTING
             if not final:
-                self.partial[who] = seg
+                self.partial[key] = seg
             else:
-                self.partial.pop(who, None)
+                self.partial.pop(key, None)
                 if who == WHO_MIC and self._echo(seg):
                     return
                 seg["id"] = self.next_id
@@ -939,8 +1659,11 @@ class Session:
             with open(path, "a", encoding="utf-8") as fh:
                 if fresh:
                     fh.write("# Call on %s, %s\n\n" % (self.site, time.strftime("%Y-%m-%d %H:%M", time.localtime(self.started))))
-                fh.write("- %s **%s:** %s\n" % (time.strftime("%H:%M:%S", time.localtime(seg["t"])),
-                                                 seg["who"], seg["text"].replace("\n", " ")))
+                stamp = time.strftime("%H:%M:%S", time.localtime(seg["t"]))
+                if seg.get("event"):
+                    fh.write("- %s _%s_\n" % (stamp, seg["text"].replace("\n", " ")))
+                else:
+                    fh.write("- %s **%s:** %s\n" % (stamp, seg.get("speaker") or seg["who"], seg["text"].replace("\n", " ")))
             self.file = path
         except OSError:
             logger.info("listen: the transcript file could not be written")

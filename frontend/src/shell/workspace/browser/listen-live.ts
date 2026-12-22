@@ -3,11 +3,14 @@
 // whether each was ever heard, the last lines. Kept OUTSIDE React state so
 // only the small view re-renders at that rate, never the host.
 import { useSyncExternalStore } from "react";
+import type { ListenCaptions, ListenDiag } from "../../../platform/lib/browser-native";
 
 export interface ListenLine {
   who: "Others" | "You";
   text: string;
   final: boolean;
+  /** Who speaks, as the call's captions name them (D1787). */
+  speaker?: string;
 }
 
 export interface ListenLive {
@@ -26,6 +29,12 @@ export interface ListenLive {
   /** When listening started, epoch seconds. */
   since: number;
   lines: ListenLine[];
+  /** The call's own captions (D1787). */
+  captions: ListenCaptions;
+  /** The capture's few facts, for Details (D1787). */
+  diag: ListenDiag;
+  /** Who the page marks speaking now (D1787), or null. */
+  speaking: string | null;
 }
 
 const live = new Map<string, ListenLive>();
@@ -76,13 +85,35 @@ export const QUIET_OTHERS_S = 20;
 
 /** The one plain line when the others have not been heard for the first
  *  `QUIET_OTHERS_S` seconds, or null. No call audio found at all reads
- *  differently from call audio that stays quiet. */
+ *  differently from call audio that stays quiet; a call whose captions
+ *  could stand in says to turn them on (D1787); captions in use are no
+ *  warning (`captionsLine`). */
 export function notHearingLine(pic: ListenLive | null, listening: boolean, nowMs: number): string | null {
-  if (!pic || !listening || pic.heardOthers) return null;
+  if (!pic || !listening || pic.heardOthers || pic.captions === "used") return null;
   if (nowMs / 1000 - pic.since < QUIET_OTHERS_S) return null;
+  if (pic.captions === "off") return "Not hearing the others yet. Turn on captions in the call and I’ll read those.";
   return pic.sources === 0
     ? "Not hearing the others yet. If the call started before Listen was on, reload the call page."
     : "Not hearing the others yet. Check the call’s sound is on, or reload the call page.";
+}
+
+/** "Using the call’s captions" while they stand in for its audio (D1787). */
+export function captionsLine(pic: ListenLive | null, listening: boolean): string | null {
+  return pic && listening && pic.captions === "used" && !pic.heardOthers ? "Using the call’s captions" : null;
+}
+
+/** The Details under "not hearing": the capture's few facts in plain words
+ *  (D1787), e.g. "4 voice streams found · sound arriving: yes · captured: no". */
+export function detailsLine(pic: ListenLive): string {
+  const d = pic.diag;
+  const parts = [d.streams === 1 ? "1 voice stream found" : `${d.streams} voice streams found`];
+  if (d.streams) {
+    parts.push(`sound arriving: ${d.arriving === null ? "unknown" : d.arriving ? "yes" : "no"}`);
+    parts.push(`captured: ${d.captured ? "yes" : "no"}`);
+  }
+  const cap = { none: null, off: "captions: off", on: "captions: on, nothing yet", lines: "captions: reading", used: "captions: reading" }[pic.captions];
+  if (cap) parts.push(cap);
+  return parts.join(" · ");
 }
 
 /** The last line for the folded view: the newest words, final or not. */
