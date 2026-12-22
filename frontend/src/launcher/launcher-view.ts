@@ -41,6 +41,7 @@ import {
   monogramLetter,
   orderRows,
   paletteRows,
+  webUrlRow,
   parseFilter,
   rowGlyph,
   rowHint,
@@ -121,10 +122,15 @@ function fetchRows(text: string, filter: FilterType | null, palette: boolean, f:
     const data = (await r.json()) as LauncherReply;
     const filesReason = String(data.files_reason || "");
     const o = palette || filter ? paletteRows(data, text, filter) : { rows: orderRows(data, text).rows, sections: new Map<number, string>() };
+    // A URL in the field opens a browser tab (cmd+K): offer it as the first row.
+    // Prepending shifts every section head down one.
+    const urlRow = filter ? null : webUrlRow(text);
+    const rows = urlRow ? [urlRow, ...o.rows] : o.rows;
+    const sections = urlRow ? new Map([...o.sections].map(([i, s]) => [i + 1, s] as const)) : o.sections;
     const got: Got = {
-      rows: o.rows,
+      rows,
       filesReason,
-      sections: o.sections,
+      sections,
       filesTotal: Number(data.files_total) || 0,
       filesMore: !!data.files_more,
     };
@@ -308,6 +314,10 @@ export function mountLauncherView(root: HTMLElement, host: LauncherViewHost): La
       const kind = fileGlyphKind(row.name || row.path, row.kind === "folder");
       const g = el("div", "lv-glyph lv-glyph-" + kind);
       g.innerHTML = GLYPH_SVG[kind];
+      icon.appendChild(g);
+    } else if (row.kind === "weburl") {
+      const g = el("div", "lv-glyph");
+      g.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.5 2.5 15 0 18M12 3c-2.5 2.5-2.5 15 0 18"/></svg>';
       icon.appendChild(g);
     } else if (rowGlyph(row)) {
       const g = el("div", "lv-glyph");
