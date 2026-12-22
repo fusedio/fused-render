@@ -82,9 +82,10 @@ import type { OmniRow } from "./omnibox-lib";
 import { useOmnibox, type OmniPick } from "./Omnibox";
 // Browser profiles (D1741, BT-15): which profile the view is made in, and the circle.
 import { openProfileMenu, ProfileButton, ProfileGone } from "./ProfileButton";
+import { useBrowserGates } from "@platform/lib/browser-caps";
 import { ListenControl, useListenOffered } from "./ListenControl";
 import { originOf, permHintText, rawHostOf, type CaptureMark, type ListenMark } from "./browser-lib";
-import { SitePermissionsControl, type SitePerms } from "./SitePermissions";
+import { InUseMark, SitePermissionsControl, type SitePerms } from "./SitePermissions";
 // Suggestion pills on the page while the panel is closed (D1784, BT-29).
 import { PagePills, usePagePillsOn } from "./PagePills";
 // Questions from the call and their answers over the page (D1791, BT-34).
@@ -189,7 +190,7 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
   const [shownAddress, setShownAddress] = useState<string | null>(boot.url);
   const [title, setTitle] = useState("");
   // This tab's Listen switch as native last said (D1781); null = off.
-  const [heard, setHeard] = useState<ListenMark | null>(null);
+  const [heardMark, setHeard] = useState<ListenMark | null>(null);
   // What the page captures now (the engine's count), its site's permissions
   // as native last said, and the remembered-Allow line (D1788).
   const [capture, setCapture] = useState<CaptureMark | null>(null);
@@ -197,6 +198,11 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
   const [permHint, setPermHint] = useState<string | null>(null);
   const endPermHint = useCallback(() => setPermHint(null), []);
   const listenOffered = useListenOffered();
+  // Hidden, never forgotten, while Listen is not offered: only native ends a
+  // session, and a later hello can offer it again with one still on (D1810).
+  const heard = listenOffered ? heardMark : null;
+  // A control the tab host cannot serve is not drawn (D1810).
+  const gates = useBrowserGates();
   // THE PILLS ON THE PAGE (D1784): the panel's state, the page's own full
   // screen, the preference, and this session's dismissed sites.
   const panelOpen = usePanelOpen(!!api);
@@ -208,11 +214,6 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
     window.addEventListener("storage", sync);
     return () => window.removeEventListener("storage", sync);
   }, []);
-  // Either switch going off (the preference, Browser tabs) clears this tab's
-  // pill at once; native ends the session too (SPEC BT-26).
-  useEffect(() => {
-    if (!listenOffered) setHeard(null);
-  }, [listenOffered]);
   const [loading, setLoading] = useState(false);
   const [canBack, setCanBack] = useState(false);
   const [canForward, setCanForward] = useState(false);
@@ -1018,7 +1019,7 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
   // closed (its block is the one place then).
   const dismissedKey = dismissKey(url, startPage);
   const pillsAsk =
-    !!api && tab.on && !tab.gone && !!dismissedKey && pagePillsAsk({ on: pagePillsOn, panelOpen, fullscreen, dismissed: pillsHidden.has(dismissedKey) });
+    !!api && gates.pills && tab.on && !tab.gone && !!dismissedKey && pagePillsAsk({ on: pagePillsOn, panelOpen, fullscreen, dismissed: pillsHidden.has(dismissedKey) });
   const callAsk = !!api && tab.on && !tab.gone && pagePillsOn && !!heard && heard.state !== "error" && !startPage;
   const pollTarget: PillTarget | null = pillsAsk || callAsk ? { url: url ?? "", profile: tab.profile, start: startPage, site: null } : null;
   const pollRef = useRef(pollTarget);
@@ -1156,11 +1157,12 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
             : navButton("Reload", <RotateCw {...ICON} />, !api || !url, () => nav("reload"))}
         </div>
         {/* Chrome's tune icon: the site's permissions, and what the page
-            uses now (D1788). On a web page only, never a start page. */}
-        {canOpenOutside && !startPage && (
+            uses now (D1788). On a web page only, never a start page, and
+            only on a host that answers it (D1810). */}
+        {gates.sitePermissions && canOpenOutside && !startPage && (
           <SitePermissionsControl
             site={hostOf(shownAddress) ?? ""}
-            capture={capture}
+            capture={gates.inUse ? capture : null}
             info={sitePerms}
             hint={permHint}
             disabled={!api}
@@ -1174,6 +1176,7 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
             onHintDone={endPermHint}
           />
         )}
+        {!gates.sitePermissions && canOpenOutside && !startPage && <InUseMark capture={gates.inUse ? capture : null} />}
         <input
           ref={inputRef}
           className="browser-address"

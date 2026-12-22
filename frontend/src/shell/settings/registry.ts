@@ -176,6 +176,15 @@ export const browserOn = (prefs: Prefs): boolean =>
 export const chromeTabs = (prefs: Prefs): boolean =>
   prefs.browser?.chrome?.host === true && prefs.browser.chrome.chrome && !prefs.browser.chrome.busy;
 
+/** …and a tab's call can be heard and transcribed on this machine (D1810):
+ *  the rows about calls are drawn only then. */
+export const browserListens = (prefs: Prefs): boolean => browserOn(prefs) && prefs.browser?.listen === true;
+
+/** "Remember voices" holds the Forget controls too: also drawn wherever voice
+ *  signatures are kept, able to listen or not (D1810). */
+export const browserVoicesShown = (prefs: Prefs): boolean =>
+  browserListens(prefs) || (browserOn(prefs) && prefs.browser_listen_voices?.stored === true);
+
 const ENTRIES = [
   // ── General ──────────────────────────────────────────────────────────────
   {
@@ -552,7 +561,7 @@ const ENTRIES = [
     description: "Keeps a voice signature of the people you talk to, so later calls can name them: on this Mac only, never the audio, never sent anywhere. Remembering someone's voice may need their consent where you live.",
     keywords: "call voice voices signature fingerprint speaker who is speaking remember forget biometric consent",
     macOnly: true,
-    available: ({ prefs }) => !!prefs.chromium_windows?.available,
+    available: ({ prefs }) => browserVoicesShown(prefs),
     child: true,
     parent: { id: "browser", on: browserOn },
   },
@@ -566,7 +575,7 @@ const ENTRIES = [
     description: "The model a call question's breakout looks the answer up with. Fast (Haiku) answers sooner; Smarter (Sonnet) reads more carefully.",
     keywords: "call lookup model haiku sonnet fast smarter answer breakout",
     macOnly: true,
-    available: ({ prefs }) => !!prefs.chromium_windows?.available,
+    available: ({ prefs }) => browserListens(prefs),
     child: true,
     parent: { id: "browser", on: browserOn },
   },

@@ -3,7 +3,12 @@
 Where no native window can lay a web view over a browser tab — the app served
 to the person's own browser on Windows, a pip install on any OS, a Mac whose
 app ships no engine — the tab's page is a REAL CHROME this server runs,
-headless and muted, streamed into the tab's slot.
+headless, streamed into the tab's slot.
+
+SOUND is the page's own: Chrome plays it on this computer, as any browser
+does, whichever tab is shown, until the tab closes. For TESTS only, the
+environment variable `FUSED_RENDER_BROWSER_MUTE=1` launches Chrome with
+`--mute-audio`; it is no setting and nothing in the app reads it out.
 
 THE SHAPE. Nothing of the protocol is new; only who enacts it is:
 
@@ -63,7 +68,7 @@ import threading
 import time
 from urllib.parse import urlsplit
 
-from fused_render import _platform
+from fused_render import _platform, browser_caps
 from fused_render import browser_policy as bp
 from fused_render import window_policy
 from fused_render.bots import browser as bots_browser
@@ -73,6 +78,8 @@ from fused_render.supervisor._linux.browser_tabs import BrowserTabs
 
 logger = logging.getLogger(__name__)
 
+#: Tests only (module docstring): a Chrome launched without sound.
+MUTE_ENV = "FUSED_RENDER_BROWSER_MUTE"
 #: A Chrome with no tab left quits after this long: long enough that closing
 #: the last tab and opening another does not lose session cookies.
 IDLE_STOP_S = 300.0
@@ -111,11 +118,9 @@ def _native_host() -> bool:
     """Does this process have a NATIVE tab host? Then that one is used, as
     before. THE ONE POLICY LINE for Linux: without the first check below, the
     Linux app would prefer Chrome-backed tabs to its WebKitGTK views."""
-    if prefs._browser_tabs_on_linux():
+    if prefs.browser_tabs_on_linux():
         return True
-    state = prefs._chromium_windows_state()
-    return bool(state["available"] and state["enabled"] and state["engine"].get("state") == "ready"
-                and prefs.native_windows_enabled())
+    return prefs.chromium_engine_in_use()
 
 
 def status() -> dict:
@@ -138,8 +143,9 @@ def available() -> bool:
 
 
 def capabilities() -> dict:
-    """The capability contract's keys, truthfully, for this host."""
-    return {"drive": False, "listen": False, "perm": False, "media": False, "share": False}
+    """What this host can do (D1810), in its hello and in `/api/config`: what
+    `browser_caps.HOSTS` says is built, where its machine facts hold."""
+    return browser_caps.host_caps(browser_caps.CHROME, drive=False, recogniser=False, media=False, share=False)
 
 
 def is_local(conn) -> bool:
@@ -222,7 +228,7 @@ def user_agent(chrome: str) -> str:
 
 class TabsProcess(bots_browser.BrowserProcess):
     """The bots' Chrome process with a browser tab's command line: always
-    headless, always muted, nothing granted, DevTools refused to web pages."""
+    headless, nothing granted, DevTools refused to web pages."""
 
     GRANTS = ()
 
@@ -232,7 +238,8 @@ class TabsProcess(bots_browser.BrowserProcess):
 
     def launch_args(self, chrome, origin, headed):
         return [
-            chrome, "--headless=new", "--mute-audio", f"--user-agent={user_agent(chrome)}",
+            chrome, "--headless=new", *(["--mute-audio"] if os.environ.get(MUTE_ENV) == "1" else []),
+            f"--user-agent={user_agent(chrome)}",
             f"--force-device-scale-factor={self.scale:g}",  # what a frame's pixels are counted in
             "--remote-debugging-port=0", "--disable-blink-features=AutomationControlled",
             f"--user-data-dir={self.profile}", "--no-first-run", "--no-default-browser-check",
@@ -1122,6 +1129,8 @@ class ChromeTabs(BrowserTabs):
             self._fresh = self.enabled
 
     def _emit(self, detail: dict) -> bool:
+        if detail.get("type") == "hello":
+            detail["caps"] = capabilities()  # the controller's own words are its toolkit's
         self.send(detail)
         return True
 

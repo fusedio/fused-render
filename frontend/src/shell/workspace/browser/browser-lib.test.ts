@@ -407,11 +407,14 @@ describe("the drive mark (D1745)", () => {
 
 describe("Listen is offered (D1781 / SPEC BT-26)", () => {
   test("only with the Browser switch on (D1801)", () => {
-    expect(listenOffered({ browser: { enabled: true } })).toBe(true);
-    expect(listenOffered({ browser: { enabled: false } })).toBe(false);
-    expect(listenOffered({})).toBe(false);
-    expect(listenOffered(null)).toBe(false);
-    expect(listenOffered(null)).toBe(false);
+    const can = { listen: true };
+    expect(listenOffered({ browser: { enabled: true } }, can)).toBe(true);
+    expect(listenOffered({ browser: { enabled: false } }, can)).toBe(false);
+    expect(listenOffered({}, can)).toBe(false);
+    expect(listenOffered(null, can)).toBe(false);
+  });
+  test("and only where the tab host can listen (D1810)", () => {
+    expect(listenOffered({ browser: { enabled: true } }, { listen: false })).toBe(false);
   });
 });
 

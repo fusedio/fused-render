@@ -360,6 +360,9 @@ def env(monkeypatch, tmp_path):
     bv = importlib.reload(bv)
     monkeypatch.setitem(sys.modules, "fused_render.browser_views", bv)
     monkeypatch.setattr(bv, "_switch_on", lambda: True)   # Browser on; off: test_browser_off.py
+    # A recogniser that runs here, known at once (never this machine's own, D1810).
+    monkeypatch.setattr(bv.bc, "recogniser_runs", lambda then=None: True)
+    monkeypatch.setattr("fused_render.browser_drive.available", lambda: "not in the app")
 
     ns = _NSWindow()
     host = _View().initWithFrame_(_Rect(0, 0, 1280, 840))
@@ -415,6 +418,9 @@ def env(monkeypatch, tmp_path):
         alerts=alerts, menu=menu, monitors=monitors, mw=mw, monkeypatch=monkeypatch)
 
 
+CAPS = {"drive": False, "listen": True, "perm": True, "media": True, "share": True}
+
+
 def _hello(env, keys=("meta+t", "meta+w")):
     env.post(op="hello", v=1, keys=list(keys))
 
@@ -430,10 +436,32 @@ def test_nothing_happens_before_hello(env):
 def test_hello_turns_the_window_on_and_answers(env):
     _hello(env)
     assert env.views.enabled and env.events() == [
-        {"type": "hello", "v": bp.PROTOCOL_VERSION, "profiles": False, "pick": True}]
+        {"type": "hello", "v": bp.PROTOCOL_VERSION, "profiles": False, "pick": True, "caps": CAPS}]
     assert len(env.monitors) == 1
     _hello(env)  # a reload: one monitor for the process, ever
     assert len(env.monitors) == 1
+
+
+def test_hello_says_again_when_the_recognisers_answer_changes(env):
+    """The recogniser is asked off the main thread (D1810): the last word
+    goes at once, a different fresh one in a second hello, and an answer for
+    a document that is gone in none."""
+    asked = []
+    env.monkeypatch.setattr(env.bv.bc, "recogniser_runs", lambda then=None: asked.append(then))
+    env.monkeypatch.setattr("fused_render.browser_drive.available", lambda: None)
+    _hello(env)
+    assert [e["caps"] for e in env.events("hello")] == [{**CAPS, "drive": True, "listen": False}]
+    asked[0](True)
+    env.flush()
+    assert [e["caps"]["listen"] for e in env.events("hello")] == [False, True]
+    asked[0](True)      # nothing new
+    env.flush()
+    _hello(env)
+    asked[0](True)      # the earlier document's
+    env.post(op="bye")
+    asked[1](True)      # the window has none
+    env.flush()
+    assert len(env.events("hello")) == 3
 
 
 def test_a_new_host_document_starts_from_no_views(env):
@@ -1246,7 +1274,7 @@ def _stores(env, on=True):
 def test_each_view_lives_in_its_profiles_store(env):
     asked = _stores(env)
     _hello(env)
-    assert env.events("hello") == [{"type": "hello", "v": bp.PROTOCOL_VERSION, "profiles": True, "pick": True}]
+    assert env.events("hello") == [{"type": "hello", "v": bp.PROTOCOL_VERSION, "profiles": True, "pick": True, "caps": CAPS}]
     env.sync({"id": "w1", "profile": A, "url": "https://a.example/"},
              {"id": "w2", "profile": B}, {"id": "w3"})
     assert [v.store for v in env.made] == ["/root/tab-" + A, "/root/tab-" + B, "/root/tab-default"]

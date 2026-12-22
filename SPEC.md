@@ -15973,11 +15973,41 @@ nothing of this section is drawn.
   "Too short to summarise". Every chat's prompt names the calls folders; the
   read-only `calls_list` tool lists them (D1792, D1794).
 
+- **BT-36 What a tab host can do, from two sources.** Five booleans
+  (`fused_render/browser_caps.py`): `drive` (the chat's `browser_*` tools act
+  on its tabs), `listen` (a tab's call can be heard and a recogniser runs on
+  this machine), `perm` (it answers `perm`, BT-31), `media` (pages can use
+  the camera and microphone), `share` (pages can share the screen). Not said
+  is false. (a) THE SERVER'S: what the app around this server can do,
+  `browser_caps` in `/api/config`, read before the first render. The chat's
+  side works through the server, so it follows this in any window, one with
+  no tab host included: the suggestion pills (BT-25; BT-29 on a tab's page)
+  need `drive`, the chat's call questions and ask row (BT-34) `drive` or
+  `listen`; their cards on a tab's page need that tab listening, so (b). (b) THE HOST'S: what this window's native half says in `hello`
+  (`caps`). The tab bar and strip follow it: `listen` the ear, the
+  "Listening" pill, the strip's mark and the panel's live view (native's own
+  events); `perm` the site-permissions control and its remembered-Allow
+  line; `media` the in-use marks, in the strip and the bar (without `perm`,
+  a plain glyph with nothing to press); `share` the sharing mark; `drive` the
+  driven mark. A window with the native half stands on (a) until its hello,
+  so nothing pops in
+  (but the ear, when the recogniser has not answered by then); a later hello never ends a session (its pill hides and
+  comes back with `listen`); one without it has none of (b). A missing capability
+  draws nothing: no disabled control, no word. The macOS Chromium host has
+  all five, `listen` only where the recogniser runs: asked once per process,
+  off the main thread, from the app's start, and hello is said again if a yes
+  comes late. The Linux WebKitGTK host has at most `media` and `share`; the
+  Chrome-backed one (BT-38) none yet, nor a server with no tab host. `GET /api/prefs` `browser.listen` (null: not known
+  yet; Settings asks again) draws "Remember voices across calls" and "Call
+  lookups"; with Browser on and
+  its engine there, the first is also drawn while voice signatures are kept,
+  for its Forget (D1810).
+
 - **BT-38 Chrome-backed tabs.** Where no window of the app can lay a web view
   over a tab (the app served to a plain browser on any OS: Windows, a pip
   install, a Mac whose app ships no engine), a tab's page is a Chrome,
   Chromium, Edge or Brave found on that computer, run by the server headless
-  and muted and drawn into the tab's slot (D1812). Same page, bar, rules and
+  and drawn into the tab's slot (D1812). Same page, bar, rules and
   events as the native hosts, which always come first. *Profiles.* One Chrome
   per profile, its own store under the app's home, kept across restarts; it
   starts with the profile's first tab, quits five minutes after the last, with
@@ -15989,8 +16019,10 @@ nothing of this section is drawn.
   picks; the files are uploaded to the server and dropped with the tab),
   downloads into ~/Downloads (the native hosts' press rules), popups and `target=_blank` as
   tabs keeping their opener, page zoom, a right-click menu, comment rounds.
-  A dropped connection makes every tab again on its last address. *Not.*
-  Sound, camera, microphone, screen sharing, site permission questions
+  A dropped connection makes every tab again on its last address. *Sound* is
+  the page's own, out of that computer's speakers: it goes on while another
+  tab is shown and ends with the tab. *Not* (every BT-36 capability is false, so
+  no control for them is drawn). Camera, microphone, screen sharing, site permission questions
   (refused), passkeys (refused, so a site offers another way), printing, the
   chat's `browser_*` tools and Listen. *Who may connect.* This computer's own
   shell only: loopback peer and loopback name, this app's origin, a token the
