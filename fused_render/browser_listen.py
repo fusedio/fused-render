@@ -700,7 +700,7 @@ SPEAKER_SITES = {
         "speaking": ['[data-is-speaking="true"]', '[data-speaking="true"]', '[aria-label*="is speaking" i]'],
         "people": ['[role="list"][aria-label*="articipant" i] [role="listitem"]',
                    '[role="list"][aria-label*="eilnehmer" i] [role="listitem"]'],
-        #: Someone shares a screen (D1798, `browser_call_screen`), ASSUMED Meet
+        #: Someone shares a screen (D1800, `browser_call_screen`), ASSUMED Meet
         #: shape: an element labelled so, else a short visible text line
         #: ("Sina is presenting", "You are presenting", "Sina (Presentation)").
         "presenting": ['[aria-label*="is presenting" i]', '[aria-label*="are presenting" i]',
@@ -715,7 +715,7 @@ SPEAKER_TEMPLATE = r"""(() => {
   if (W[K]) return W[K].take();
   const TS = AD.tiles.join(","), now = () => Date.now(), YOU = /\s*\((you|du|vous|tú|tu|você)\)\s*/i;
   let tl = [], lastKey = "", joined = [], left = [], me = "", base = null, seen = new Map(), nTiles = 0;
-  // Someone shares a screen (D1798): true / false, null when the site has no signal; every 2 s.
+  // Someone shares a screen (D1800): true / false, null when the site has no signal; every 2 s.
   let presenting = null, presAt = 0;
   const PRES_RE = AD.presenting_text ? new RegExp(AD.presenting_text, "i") : null;
   function presentingNow() {
@@ -1286,6 +1286,10 @@ class TabSource:
 
 
 def _main(fn):
+    """`fn()` on the AppKit main thread (directly when already there: Stop in
+    the bar closes on the main thread, where `run_on_main` refuses)."""
+    if threading.current_thread() is threading.main_thread():
+        return fn()
     from fused_render import browser_views
 
     return browser_views.run_on_main(fn, 5.0)
@@ -1539,9 +1543,12 @@ class Session:
         #: Closed because listening is no longer allowed: not a word more
         #: is kept, not even the recognisers' last lines.
         self._hard = False
+        #: The channels whose unfinished words the end wrote (`_flush_partial`):
+        #: their recogniser's final arriving later would repeat those words.
+        self._sealed: set = set()
         self._screen = ScreenWatch()
         self.screen = {"samples": 0, "cost_ms": 0.0, "tainted": False, "markers": 0}
-        #: The call's layout from the page's adapter (D1798): how many
+        #: The call's layout from the page's adapter (D1800): how many
         #: participant tiles, whether someone presents (None: no signal).
         self.layout = {"tiles": None, "presenting": None}
         #: The live view's numbers (D1786): each channel's loudest level
@@ -1859,7 +1866,7 @@ class Session:
 
     def screen_read(self, text: str, t: float | None = None) -> dict | None:
         """One "Screen: …" line (what the shared screen shows, read once by
-        `browser_call_screen`, D1798) in the transcript and the file; None
+        `browser_call_screen`, D1800) in the transcript and the file; None
         once the session is closed."""
         text = _clean(text)[:600]
         if not text:
@@ -1898,6 +1905,8 @@ class Session:
         promote = False
         with self._lock:
             promote = self.state == STARTING
+            if key in self._sealed:
+                return   # the end already wrote this channel's words: never a second copy
             if not final:
                 self.partial[key] = seg
             else:
@@ -2056,8 +2065,10 @@ class Session:
 
     def _flush_partial(self) -> None:
         """Words still being heard when listening ended (the recogniser never
-        made them final): written as the call's last lines."""
+        made them final): written as the call's last lines. Their channels
+        take no later line (`_sealed`): a late final would repeat them."""
         with self._lock:
+            self._sealed = set(self.partial)
             left = sorted((dict(p) for p in self.partial.values()), key=lambda p: p["t"])
             self.partial.clear()
         for seg in left:
@@ -2065,6 +2076,8 @@ class Session:
             with self._lock:
                 if self._hard:
                     return
+                if seg.get("who") == WHO_MIC and self._echo(seg):
+                    continue   # the call's own words heard through the speakers
                 seg["id"] = self.next_id
                 self.next_id += 1
                 self.segments.append(seg)
@@ -2089,7 +2102,10 @@ class Session:
         return {"reason": reason, "hard": bool(hard), "file": self.file, "since": self.started,
                 "ended": getattr(self, "ended_at", None) or time.time(), "chat": getattr(self, "chat", ""),
                 "profile": self.profile, "lines": len(spoken),
-                "first_t": spoken[0]["t"] if spoken else None, "last_t": spoken[-1]["t"] if spoken else None,
+                # Earliest and latest, not first and last appended: the
+                # channels' lines (and the end's flushed ones) arrive out of order.
+                "first_t": min(s["t"] for s in spoken) if spoken else None,
+                "last_t": max(s["t"] for s in spoken) if spoken else None,
                 "speakers": speakers[:20]}
 
     def snapshot(self) -> dict:
@@ -2142,9 +2158,8 @@ def live_calls() -> list:
     for s in sessions:
         if s._closed or not s.file:
             continue
-        with browser_call_chat._OWNERS_LOCK:
-            chat = browser_call_chat._CHATS.get(s.vid, "")
-        out.append({"file": s.file, "tab": s.vid, "site": s.site, "chat": chat})
+        # The tab's binding now (a sync may have moved it), else the last seen.
+        out.append({"file": s.file, "tab": s.vid, "site": s.site, "chat": browser_call_chat.tab_chat(s.vid)})
     return out
 
 
@@ -2166,7 +2181,7 @@ def _open_session(vid: str) -> Session | None:
 
 def layout(vid: str) -> dict:
     """`{tiles, presenting}` of view ``vid``'s call from the page's adapter
-    (D1798); both None when it does not listen or the site has no signal."""
+    (D1800); both None when it does not listen or the site has no signal."""
     s = _open_session(vid)
     if s is None:
         return {"tiles": None, "presenting": None}
@@ -2226,7 +2241,7 @@ def start(owner, vid: str, by: str = "person") -> dict:
         browser_live_pills.ensure()
         browser_call_answers.ensure()
         browser_call_notes.ensure()
-        browser_call_screen.ensure()   # what the shared screen shows (D1798)
+        browser_call_screen.ensure()   # what the shared screen shows (D1800)
     except Exception:  # noqa: BLE001 — none of them is needed to listen
         logger.debug("listen: call helpers not installed", exc_info=True)
     try:

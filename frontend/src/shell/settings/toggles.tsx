@@ -395,7 +395,7 @@ export function BrowserCallAnswersControl({ prefs, onChange }: PrefControlProps)
   return <PrefToggleRow id="browser-call-answers" checked={prefs.browser_call_answers?.enabled !== false} put={putBrowserCallAnswersEnabled} onChange={onChange} />;
 }
 
-/** "Call lookups use" (D1798): Fast (Haiku) or Smarter (Sonnet, the default). */
+/** "Call lookups use" (D1800): Fast (Haiku) or Smarter (Sonnet, the default). */
 export function BrowserCallLookupModelControl({ prefs, onChange }: PrefControlProps) {
   const { busy, error, run } = usePrefWrite(onChange);
   return (
@@ -419,17 +419,17 @@ export function BrowserCallLookupModelControl({ prefs, onChange }: PrefControlPr
   );
 }
 
-/** "Let call lookups use my connected tools" (D1798): on unless switched off. */
+/** "Let call lookups use my connected tools" (D1800): on unless switched off. */
 export function BrowserCallLookupToolsControl({ prefs, onChange }: PrefControlProps) {
   return <PrefToggleRow id="browser-call-lookup-tools" checked={prefs.browser_call_lookup?.tools !== false} put={putBrowserCallLookupToolsEnabled} onChange={onChange} />;
 }
 
-/** "Answer when I say 'Claude, …' on a call" (D1798): on unless switched off. */
+/** "Answer when I say 'Claude, …' on a call" (D1800): on unless switched off. */
 export function BrowserCallWakeControl({ prefs, onChange }: PrefControlProps) {
   return <PrefToggleRow id="browser-call-wake" checked={prefs.browser_call_lookup?.wake !== false} put={putBrowserCallWakeEnabled} onChange={onChange} />;
 }
 
-/** "Look at what's shared on calls" (D1798): on unless switched off. */
+/** "Look at what's shared on calls" (D1800): on unless switched off. */
 export function BrowserCallScreenControl({ prefs, onChange }: PrefControlProps) {
   return <PrefToggleRow id="browser-call-screen" checked={prefs.browser_call_lookup?.screen !== false} put={putBrowserCallScreenEnabled} onChange={onChange} />;
 }

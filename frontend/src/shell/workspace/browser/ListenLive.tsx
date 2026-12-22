@@ -85,7 +85,7 @@ export function ListenLive({ mark, onStop, onOpenNotes }: { mark: PanelListen | 
   }, [mark]);
   const shown = mark ?? (stopped ? last.current : null);
   const pic = useListenLive(mark ? mark.view : null);
-  // The quiet extras (D1798): a mention of the person, what is on screen, how
+  // The quiet extras (D1800): a mention of the person, what is on screen, how
   // eager the call's answers are.
   const extras = useCallLive(mark ? mark.site : null);
   // Every new listen opens unfolded (the chat's "sit in on this call" shows
@@ -167,7 +167,7 @@ export function ListenLive({ mark, onStop, onOpenNotes }: { mark: PanelListen | 
           {extras?.live.screen ? <p className="listen-live-hint is-quiet listen-live-screen">On screen: {extras.live.screen.title}</p> : null}
           {(hint && pic) || extras ? (
             // The capture's few facts, folded (D1787): what to tell support;
-            // and how eager this call's answers are (D1798).
+            // and how eager this call's answers are (D1800).
             <details className="listen-live-details">
               <summary>Details</summary>
               {extras ? <Sensitivity site={extras.site} level={extras.live.sensitivity} /> : null}
@@ -188,7 +188,7 @@ const LEVELS: { key: CallLive["sensitivity"]; label: string; hint: string }[] = 
   { key: "everything", label: "Everything", hint: "Every question on the call" },
 ];
 
-/** Quiet / Normal / Everything for this call (D1798): which questions get a block. */
+/** Quiet / Normal / Everything for this call (D1800): which questions get a block. */
 function Sensitivity({ site, level }: { site: string; level: CallLive["sensitivity"] }) {
   // Pressed here before the next poll says so.
   const [picked, setPicked] = useState<CallLive["sensitivity"] | null>(null);

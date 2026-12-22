@@ -1,4 +1,4 @@
-// THE LIVE VIEW'S QUIET EXTRAS (D1798): mentions of the person, what is on
+// THE LIVE VIEW'S QUIET EXTRAS (D1800): mentions of the person, what is on
 // screen, the call's sensitivity. They ride the pills answer (`call_live`),
 // which the panel chat's pills hook polls every second while a tab listens;
 // the live listening view (shell ListenLive) is mounted elsewhere, so the

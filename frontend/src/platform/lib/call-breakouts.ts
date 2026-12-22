@@ -1,4 +1,4 @@
-// CALL BREAKOUT WINDOWS (SPEC §58, D1798): a call question's own breakout —
+// CALL BREAKOUT WINDOWS (SPEC §58, D1800): a call question's own breakout —
 // the read-only side chat the server looked it up in — opened as a floating
 // window over the app. Nothing in it is in the tab's chat until "Add to chat".
 // Opened from a question block's Open (one breakout) or the call-end line's

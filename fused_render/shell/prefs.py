@@ -558,28 +558,28 @@ def browser_call_answers_enabled() -> bool:
 
 
 def browser_call_lookup_model() -> str:
-    """"Call lookups use" (D1798): "smarter" (the app's sonnet id, the
+    """"Call lookups use" (D1800): "smarter" (the app's sonnet id, the
     default) or "fast" (its haiku id) for a call question's breakout."""
     v = read_prefs().get("browser_call_lookup_model")
     return v if v in ("fast", "smarter") else "smarter"
 
 
 def browser_call_lookup_tools_enabled() -> bool:
-    """"Let call lookups use my connected tools" (D1798): the person's own
+    """"Let call lookups use my connected tools" (D1800): the person's own
     MCP servers, their read tools only. Default on; only a stored ``false``
     turns it off."""
     return read_prefs().get("browser_call_lookup_tools_enabled") is not False
 
 
 def browser_call_wake_enabled() -> bool:
-    """"Answer when I say 'Claude, …' on a call" (D1798): the person's own
+    """"Answer when I say 'Claude, …' on a call" (D1800): the person's own
     words starting with the wake word become a breakout, while listening is
     on and their microphone is live in the call. Default on."""
     return read_prefs().get("browser_call_wake_enabled") is not False
 
 
 def browser_call_screen_enabled() -> bool:
-    """"Look at what's shared on calls" (D1798): a settled change of the
+    """"Look at what's shared on calls" (D1800): a settled change of the
     shared screen is read once into a text line. Default on; in force only
     while a tab listens."""
     return read_prefs().get("browser_call_screen_enabled") is not False
@@ -1421,7 +1421,7 @@ def _prefs_response() -> dict:
         "browser_call_answers": {"enabled": browser_call_answers_enabled()},
         # Meeting notes when a call ends (`browser_call_notes_enabled`; on by default, D1792).
         "browser_call_notes": {"enabled": browser_call_notes_enabled()},
-        # Call lookups (D1798): the model tier, connected tools, the wake word, the screen.
+        # Call lookups (D1800): the model tier, connected tools, the wake word, the screen.
         "browser_call_lookup": {"model": browser_call_lookup_model(),
                                 "tools": browser_call_lookup_tools_enabled(),
                                 "wake": browser_call_wake_enabled(),
@@ -2313,7 +2313,7 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
                                           "browser_pills_enabled", "browser_listen_enabled",
                                           "browser_tabs_enabled")):
         # Looking at the shared screen off (or what it needs): reads stop,
-        # pictures are deleted now (D1798).
+        # pictures are deleted now (D1800).
         mod = sys.modules.get("fused_render.browser_call_screen")
         if mod is not None:
             try:

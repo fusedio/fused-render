@@ -15772,7 +15772,7 @@ nothing of this section is drawn.
 - **BT-34 Answers on calls.** With Preferences → "Answer questions on
   calls" on (under Browser tabs; on by default, in force only with
   Suggestion pills, Listen to calls and Suggestions from calls on):
-  TRIAGE FIRST (D1798). A final line that could matter (a question or
+  TRIAGE FIRST (D1800). A final line that could matter (a question or
   request shape, the person's name, a commitment, a task verb, the wake
   word) is triaged by the small model, one call at a time, newest turn
   wins, from the last ~60 s with speakers, the person's name, the call's
@@ -15880,7 +15880,7 @@ nothing of this section is drawn.
   to chat (or Do it, which starts its own chat); a parent preference off
   drops every question, stops every run, stops the warm processes and
   removes every breakout session at once; this one alone off stops the
-  runs (D1791, D1793, D1798).
+  runs (D1791, D1793, D1800).
 
 - **BT-34a The shared screen on calls.** With Preferences → "Look at
   what's shared on calls" on (on by default; in force only while a tab
@@ -15907,7 +15907,7 @@ nothing of this section is drawn.
   `<home>/call-breakouts/<tab>/screens` only for the call: deleted when its
   listening ends or a preference goes off (the text lines stay). No
   picture is taken and nothing is sent while the tab's Listen switch is
-  off (D1798).
+  off (D1800).
 
 - **BT-35 Meeting notes.** EVERY END of a tab's listening (Stop, the tab
   closing, leaving the site or the call page, the call ending on its page,

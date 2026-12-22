@@ -652,7 +652,7 @@ const ENTRIES = [
         prefs.chromium_windows.engine?.state === "ready",
     },
   },
-  // CALL LOOKUPS (D1798): how a call question's breakout looks things up —
+  // CALL LOOKUPS (D1800): how a call question's breakout looks things up —
   // its model, the person's connected tools, the wake word, the shared screen.
   {
     id: "browser-call-lookup-model",

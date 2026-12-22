@@ -141,7 +141,7 @@ def test_calls_list_only_lists_files_inside_a_profiles_calls_folder(tmp_path):
 
 
 def test_the_call_end_line_offers_the_calls_breakouts_and_the_things_agreed(tmp_path):
-    """D1798: "3 questions answered · Open" opens the breakouts (ids and
+    """D1800: "3 questions answered · Open" opens the breakouts (ids and
     folders only); "2 things you agreed to" links the notes."""
     from fused_render import browser_call_record as cr
 
@@ -158,3 +158,26 @@ def test_the_call_end_line_offers_the_calls_breakouts_and_the_things_agreed(tmp_
     assert "3 questions answered \u00b7 [Open](fused:call-breakouts/%2Fw%2Fcalls%2F2026-12-22%20meet-notes.md)" in text
     assert "2 things you agreed to" in text
     assert cr.breakouts_of(rec["id"], path=store) == row["breakouts"] and cr.breakouts_of("nope", path=store) == []
+
+
+def test_the_outline_stops_at_the_calls_end(tmp_path):
+    lines = [("Sina", "Hello all"), ("You", "Bye now"), ("Bo", "Next call here?")]
+    f = _transcript(str(tmp_path / "P" / "calls"), lines=lines)
+    # This call ended right after its second line; the third is a later call's.
+    out = rec_mod.line(_rec(f, "short", notes="", last_t=1_800_000_010.0, ended=1_800_000_011.0))
+    assert "Last words: “Bye now”" in out and "Next call" not in out
+
+
+def test_calls_list_title_comes_from_the_shown_calls_notes(tmp_path):
+    bdir = str(tmp_path / "browser")
+    f = _transcript(os.path.join(bdir, "P", "calls"))
+    first, second = f[:-3] + "-notes.md", f[:-3] + "-notes-1430.md"
+    with open(first, "w") as fh:
+        fh.write("Transcript: [x](x)\n\n# Morning standup\n")
+    with open(second, "w") as fh:
+        fh.write("Transcript: [x](x)\n\n# Afternoon review\n")
+    store = os.path.join(bdir, rec_mod.STORE_NAME)
+    rec_mod.put("s1", _rec(f, notes=first, id="a"), store)
+    rec_mod.put("s1", _rec(f, notes=second, id="b", started=1_800_003_600.0, ended=1_800_004_000.0), store)
+    got = rec_mod.list_calls(10, "", browser_dir=bdir)["calls"][0]
+    assert got["title"] == "Afternoon review" and got["calls_that_day"] == 2

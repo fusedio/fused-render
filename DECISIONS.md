@@ -6428,7 +6428,7 @@ Amends D1750.
 
 ## D1782: A call's questions get suggestions while its tab's Listen switch is on (2026-12-23)
 Amends D1780, D1781.
-Amended by D1791, D1793, D1798.
+Amended by D1791, D1793, D1800.
 - **Decision.** While a tab listens, each final line from "Others" goes through a local detector (question mark, interrogative or request opening, the person's first name from the Mac account). A hit asks haiku (the pills refine's client) about the last 60 s of lines. One call at a time, at least 8 s apart, 40 an hour; nothing kept once the switch goes off. "Suggestions from calls", on by default, in force with pills and Listen on. Since D1793 the answer is a question block of its own above the pills (restated question, an instant answer only when the transcript states it, up to two lookups), not pills in the row.
 - **Why.** Owner, 2026-12-22: during Meet the pills "update from the live stream (someone asks him a question → suggested action or even the answer)". Turning Listen on is consent for this; nothing is sent while it is off, audio never.
 
@@ -6456,7 +6456,7 @@ Amended by D1794.
 
 ## D1793: A call's question is its own block that answers itself in a read-only haiku breakout session, never a turn in the tab's chat (2026-12-23)
 Amends D1782, D1791.
-Amended by D1798.
+Amended by D1800.
 - **Decision.** A question heard on a call is one object shown at once (panel block above the pills, the same block as a card over the page, ‹ n/m › pager) with ways to answer built from its own words. One small-model call restates it, marks small talk, gives an answer only the transcript states, and ranks the ways (files, past chats); the best runs by itself in the question's own `claude -p` session on the app's haiku id: Read/Grep/Glob scoped to the workspace (browser folder denied) and the chats folder, no MCP/settings/hooks, `dontAsk`. The session is resumed for "instead", Expand, Shorter, Ask; 3 at once, 12 an hour, 20 s slow, 45 s stop. Only "Add to chat" puts it in the chat. Blocks stay until dismissed, added, the call ends or 10 minutes. Lines are timed on receipt.
 - **Why.** Owner, 2026-12-23, on real calls: pills "blend in", the chat turn "not quick" and "blocks others", the block "goes away quick", only "Find this in my files"; asked for a generated answer, "do this instead", breakouts that don't "pollute" the chat. The audio clock lagged, emptying the model's minute.
 ## D1794: Every end of listening leaves a line with the call's files in its chat, and every chat knows where call files are (2026-12-23)
@@ -6478,7 +6478,7 @@ Amends D1718.
 - **Decision.** Archive in a web chat opens its own home, as ← does (`onBackPress`): its profile, with all its chats, not the one site file it started on. Every other chat's Archive, and Delete, keep the plain way back.
 - **Why.** Owner, 2026-12-22: archiving a chat of one site landed on a list of that site's chats alone.
 
-## D1798: Call questions are triaged by who they are for; each breakout is a warm, look-only session with a normal chat's knowledge, openable as a window (2026-12-23)
+## D1800: Call questions are triaged by who they are for; each breakout is a warm, look-only session with a normal chat's knowledge, openable as a window (2026-12-23)
 Amends D1782, D1793.
 - **Decision.** A small-model triage over the last minute decides each turn: question or task for the person, their commitment, a mention, or nothing (thinking aloud, questions to others, rhetorical, self-answered), with sensitivity, a one-turn wait and rules for the person's own words and "Claude, …". It routes to the source the question is about. Breakouts get the person's instructions and memory, no settings sources, `dontAsk` and a fixed look-only allow-list (SPEC BT-34), start warm per tab, run Sonnet by default, and label answers from the evidence read. They open as the breakout card; tasks only plan, and "Do it" starts a normal chat.
 - **Why.** Owner, 2026-12-23, on calls: "not smart enough to use the tools", "a bit slow", "not good second options", a time sum said aloud became a file lookup, "focuses on my notes"; wanted tasks, a window to add to chat, confidence, own questions, the screen.

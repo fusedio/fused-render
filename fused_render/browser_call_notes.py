@@ -65,7 +65,7 @@ REPLY_TIMEOUT_S = 420.0
 POLL_S = 3.0
 #: Ended calls kept for "Summarise now".
 MAX_RECORDS = 20
-#: "What was shown" (the shared screen's lines, D1798) and "Action items", at most.
+#: "What was shown" (the shared screen's lines, D1800) and "Action items", at most.
 MAX_SHOWN = 20
 MAX_ACTIONS = 30
 
@@ -254,6 +254,10 @@ def write(path: str, text: str) -> bool:
 
 
 _STAMP = re.compile(r"^- (\d\d):(\d\d):(\d\d) ")
+#: A line's stamp is when its speech began, so every line of a call is at or
+#: before the call's end; this covers the stamp's whole-second rounding only
+#: (a later call on the same site and day is not this call's).
+END_SLACK_S = 2
 
 
 def _tod(t: float) -> int:
@@ -269,9 +273,11 @@ def _in_call(line: str, lo: int, hi: int) -> bool:
     return lo <= s <= hi if lo <= hi else (s >= lo or s <= hi)   # a call over midnight
 
 
-def read_transcript(path: str, first_t: float | None = None, last_t: float | None = None) -> str:
+def read_transcript(path: str, first_t: float | None = None, last_t: float | None = None,
+                    ended: float | None = None) -> str:
     """This call's lines of the transcript file (the file is per day and site,
-    so an earlier call there that day is left out by time), cut to fit."""
+    so an earlier or later call there that day is left out by time: up to the
+    call's end, `ended`), cut to fit."""
     try:
         with open(path, encoding="utf-8") as fh:
             text = fh.read()
@@ -279,7 +285,7 @@ def read_transcript(path: str, first_t: float | None = None, last_t: float | Non
         return ""
     lines = [ln for ln in text.splitlines() if ln.startswith("- ")]
     if first_t is not None and last_t is not None:
-        lo, hi = _tod(first_t - 1), _tod(last_t + 60)
+        lo, hi = _tod(first_t - 1), _tod(max(last_t, ended or 0) + END_SLACK_S)
         lines = [ln for ln in lines if _in_call(ln, lo, hi)]
     text = "\n".join(lines)
     if len(text) <= MAX_TRANSCRIPT_CHARS:
@@ -289,7 +295,8 @@ def read_transcript(path: str, first_t: float | None = None, last_t: float | Non
             + text[-tail:])
 
 
-def call_text(path: str, first_t: float | None = None, last_t: float | None = None) -> str:
+def call_text(path: str, first_t: float | None = None, last_t: float | None = None,
+              ended: float | None = None) -> str:
     """This call's lines of the transcript file, whole (`split_parts` cuts)."""
     try:
         with open(path, encoding="utf-8") as fh:
@@ -298,7 +305,7 @@ def call_text(path: str, first_t: float | None = None, last_t: float | None = No
         return ""
     lines = [ln for ln in text.splitlines() if ln.startswith("- ")]
     if first_t is not None and last_t is not None:
-        lo, hi = _tod(first_t - 1), _tod(last_t + 60)
+        lo, hi = _tod(first_t - 1), _tod(max(last_t, ended or 0) + END_SLACK_S)
         lines = [ln for ln in lines if _in_call(ln, lo, hi)]
     return "\n".join(lines)
 
@@ -437,7 +444,10 @@ class Notes:
         if not rec["notes"]:
             return
         kind = verdict(ev, (not hard) and self.on())
-        rec["id"] = rec["notes"]
+        # The call's own identity: the listening session's start, never the
+        # notes path (a call without notes leaves that path free, so the next
+        # call there that day would get the same one and replace this record).
+        rec["id"] = "%s@%d" % (rec["file"], int(round(rec["started"] * 1000)))
         # The tab's chat when listening ended (read while the tab existed),
         # else the one last seen bound to it.
         rec["chat"] = rec["chat"] or self.tab_chat(rec["vid"])
@@ -561,7 +571,7 @@ class Notes:
 
     def _summarise(self, rec: dict) -> bool:
         write(rec["notes"], outline(rec, "Summary pending: Claude is writing it."))
-        text = call_text(rec["file"], rec["first_t"], rec["last_t"])
+        text = call_text(rec["file"], rec["first_t"], rec["last_t"], rec.get("ended"))
         parts = split_parts(text, rec["file"])
         if not parts or not self.on():
             return False

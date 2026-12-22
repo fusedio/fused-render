@@ -73,7 +73,7 @@ _SESSION = re.compile(r"^[A-Za-z0-9-]{8,80}$")
 
 def _call_summary(rec: dict) -> dict:
     """The call's answered questions, their breakouts (ids and folders,
-    never text) and the things the person agreed to (D1798)."""
+    never text) and the things the person agreed to (D1800)."""
     if "breakouts" in rec:
         return {k: rec.get(k) for k in ("answered", "breakouts", "todo")}
     try:
@@ -216,7 +216,7 @@ def _call_lines(path: str, rec: dict) -> list:
 
     try:
         st = os.stat(path)
-        key = (path, st.st_mtime, st.st_size, rec.get("first_t"), rec.get("last_t"))
+        key = (path, st.st_mtime, st.st_size, rec.get("first_t"), rec.get("last_t"), rec.get("ended"))
         if key in _OUTLINE_CACHE:
             return _OUTLINE_CACHE[key]
         with open(path, encoding="utf-8") as fh:
@@ -224,9 +224,11 @@ def _call_lines(path: str, rec: dict) -> list:
     except OSError:
         return []
     first, last = rec.get("first_t"), rec.get("last_t")
+    ended = rec.get("ended") if isinstance(rec.get("ended"), (int, float)) else 0
     lines = text.splitlines()
     if isinstance(first, (int, float)) and isinstance(last, (int, float)):
-        lo, hi = cn._tod(first - 1), cn._tod(last + 60)
+        # Up to the call's end: a later call on this site that day shares the file.
+        lo, hi = cn._tod(first - 1), cn._tod(max(last, ended) + cn.END_SLACK_S)
         lines = [ln for ln in lines if cn._in_call(ln, lo, hi)]
     out = []
     for ln in lines:
@@ -367,6 +369,21 @@ def _title(notes: str) -> str:
     return ""
 
 
+def _notes_of(rec: dict, notes: list) -> str:
+    """The notes file of the call `rec` (the one whose duration and chat the
+    row shows), else the newest notes file there that day (no stored record)."""
+    if rec.get("notes") in notes:
+        return rec["notes"]
+
+    def mtime(n):
+        try:
+            return os.path.getmtime(n)
+        except OSError:
+            return 0.0
+
+    return max(notes, key=mtime)
+
+
 def list_calls(limit: int = 20, query: str = "", browser_dir: str | None = None,
                live: list | None = None, path: str | None = None) -> dict:
     """Recent calls across profiles, newest first: date, site, profile,
@@ -395,7 +412,7 @@ def list_calls(limit: int = 20, query: str = "", browser_dir: str | None = None,
         except OSError:
             mtime = 0.0
         row = {"date": m.group(1) if m else "", "site": rec.get("site") or (m.group(2) if m else ""),
-               "profile": prof, "title": _title(notes[-1]) if notes else "",
+               "profile": prof, "title": _title(_notes_of(rec, notes)) if notes else "",
                "duration": span_text(ended - started) if started and ended else "",
                "people": people, "calls_that_day": max(1, len(recs)),
                "transcript": transcript, "notes": notes, "chat": sid,

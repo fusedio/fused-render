@@ -94,7 +94,7 @@ function mdSetup(): (t: string) => string {
         // click handler. Left alone, `file:` fails DOMPurify's URI allow-list
         // (the href is dropped and the click does nothing) and a bare `/x`
         // opens a 404 under the shell's origin.
-        // THE CALL-END LINE'S OPEN (D1798): `fused:call-breakouts/<call id>`
+        // THE CALL-END LINE'S OPEN (D1800): `fused:call-breakouts/<call id>`
         // is no URL a browser can follow (DOMPurify would drop it): an in-app
         // link tagged `data-call-breakouts`, which MarkdownView opens as the
         // call's breakout windows.

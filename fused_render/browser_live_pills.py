@@ -367,7 +367,7 @@ def _sink():
     return browser_call_answers.ensure()
 
 
-#: THE TRIAGE (D1798): what each turn needs, one call at a time, newest wins.
+#: THE TRIAGE (D1800): what each turn needs, one call at a time, newest wins.
 TRIAGE_GAP_S = 1.0
 TRIAGE_PER_HOUR = 150
 TRIAGE_TIMEOUT_S = 12.0
@@ -628,7 +628,7 @@ class Job:
             return []
 
     def triage_input(self, vid: str, site: str, lines: list[dict]) -> dict:
-        """EVERYTHING the triage model is shown (D1798): the call's last
+        """EVERYTHING the triage model is shown (D1800): the call's last
         minute with speakers, who the person is, the people, what this call
         already surfaced, the person's work titles, their recent "Not for
         me" examples, the sensitivity and the local time."""
@@ -712,7 +712,7 @@ class Job:
         logger.info("call triage: %s (%s)", act, d.get("reason") or "")
         if act == "show":
             if t.get("needs_screen"):
-                # About what is shown: a fresh picture first (D1798).
+                # About what is shown: a fresh picture first (D1800).
                 try:
                     read = self.fresh_screen(vid)
                 except Exception:  # noqa: BLE001

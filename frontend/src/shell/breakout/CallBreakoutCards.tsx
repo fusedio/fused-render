@@ -1,4 +1,4 @@
-// A CALL QUESTION'S BREAKOUT WINDOW (SPEC §58, D1798): the read-only side
+// A CALL QUESTION'S BREAKOUT WINDOW (SPEC §58, D1800): the read-only side
 // chat the server looked the question up in, as a floating window — the same
 // chrome and chat as a breakout card (`FloatingCard` + `ChatMount` in
 // breakout posture), resuming that EXISTING session (`breakoutSession`): its

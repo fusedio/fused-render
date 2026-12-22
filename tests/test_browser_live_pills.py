@@ -133,7 +133,7 @@ class _Rig:
 
 def test_thinking_aloud_time_math_raises_nothing():
     # The live case: Isaac working out a time out loud was raised as a
-    # question for the person and sent to their files (D1798).
+    # question for the person and sent to their files (D1800).
     rig = _Rig()
     rig.answer = _j(addressed_to="thinking_aloud", needs="instant_fact", confidence=0.8,
                     restated="Is it 2:30 PM his time?", best_source="instant")

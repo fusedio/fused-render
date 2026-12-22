@@ -149,7 +149,7 @@ class Sampler:
         self.ctx = None
 
 
-# ---- ONE PICTURE OF THE SHARED SCREEN (D1798, `browser_call_screen`) -------------------
+# ---- ONE PICTURE OF THE SHARED SCREEN (D1800, `browser_call_screen`) -------------------
 
 #: The picture's widest side, in image pixels.
 PICTURE_MAX_SIDE = 1280

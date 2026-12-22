@@ -10,7 +10,7 @@
 
 export type CallQState = "pending" | "ready";
 export type AnswerState = "queued" | "looking" | "slow" | "answered" | "none" | "gaveup" | "capped" | "stopped";
-/** Where an answer can be looked for (each approach a different one, D1798). */
+/** Where an answer can be looked for (each approach a different one, D1800). */
 export type SourceKind = "code" | "github" | "call" | "page" | "web" | "notes" | "chats" | "files";
 /** Where an answer came from: the call itself, a quick take, a source, a follow-up. */
 export type AnswerKind = "instant" | "quick" | SourceKind | "expand" | "shorter" | "ask";
@@ -207,7 +207,7 @@ export function questionsOf(data: unknown): CallQuestion[] {
   return out;
 }
 
-/** The live view's extras from the pills answer (D1798). */
+/** The live view's extras from the pills answer (D1800). */
 export interface CallLive {
   mentions: { who: string; text: string; t: number }[];
   sensitivity: "quiet" | "normal" | "everything";

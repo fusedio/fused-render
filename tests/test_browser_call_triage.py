@@ -1,4 +1,4 @@
-"""Call triage (D1798, SPEC BT-27): who a call turn is for and whether it is
+"""Call triage (D1800, SPEC BT-27): who a call turn is for and whether it is
 a question or a task for the person, their own commitment or nothing; the
 person's OWN turns (held questions, quiet wondering, the wake word); the
 policy that turns the model's triage into show / hide / wait / mention /

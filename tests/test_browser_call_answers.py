@@ -528,7 +528,7 @@ def test_the_call_chat_and_notes_events_check_their_fields():
     assert bp.call_chat_event("v1", "a b")["chat"] == ""
 
 
-# ---- the triage path (D1798) ------------------------------------------------------------------
+# ---- the triage path (D1800) ------------------------------------------------------------------
 
 
 def _tri(**kw):

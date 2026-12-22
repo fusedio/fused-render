@@ -869,7 +869,15 @@ def test_a_chat_is_busy_only_while_its_turn_runs(monkeypatch):
 
 
 def test_use_tab_takes_a_finished_chats_own_tab_and_tells_it(monkeypatch):
-    from fused_render import browser_views
+    # A stand-in for the macOS-only views module, so the test runs anywhere.
+    import sys as _sys
+    import types
+
+    import fused_render
+
+    browser_views = types.SimpleNamespace(chat_tab=None, front_window=None)
+    monkeypatch.setitem(_sys.modules, "fused_render.browser_views", browser_views)
+    monkeypatch.setattr(fused_render, "browser_views", browser_views, raising=False)
 
     drive._BOUND.clear()
     drive._LAST_CALL.clear()

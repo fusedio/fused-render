@@ -1733,7 +1733,7 @@ export interface Prefs {
   browser_live_pills?: { enabled: boolean };
   // Answers to questions on calls (`browser_call_answers_enabled`, D1791; on by default).
   browser_call_answers?: { enabled: boolean };
-  // Call lookups (D1798): the model tier, connected tools, the wake word, the shared screen.
+  // Call lookups (D1800): the model tier, connected tools, the wake word, the shared screen.
   browser_call_lookup?: { model: "fast" | "smarter"; tools: boolean; wake: boolean; screen: boolean };
   // Meeting notes when a call ends (`browser_call_notes_enabled`, D1792; on by default).
   browser_call_notes?: { enabled: boolean };
@@ -2361,22 +2361,22 @@ export function putBrowserCallAnswersEnabled(enabled: boolean): Promise<Prefs> {
   return putJson<Prefs>("/api/prefs", { browser_call_answers_enabled: enabled });
 }
 
-/** "Call lookups use" (`browser_call_lookup_model`, D1798): Fast (Haiku) or Smarter (Sonnet). */
+/** "Call lookups use" (`browser_call_lookup_model`, D1800): Fast (Haiku) or Smarter (Sonnet). */
 export function putBrowserCallLookupModel(model: "fast" | "smarter"): Promise<Prefs> {
   return putJson<Prefs>("/api/prefs", { browser_call_lookup_model: model });
 }
 
-/** "Let call lookups use my connected tools" (`browser_call_lookup_tools_enabled`, D1798). */
+/** "Let call lookups use my connected tools" (`browser_call_lookup_tools_enabled`, D1800). */
 export function putBrowserCallLookupToolsEnabled(enabled: boolean): Promise<Prefs> {
   return putJson<Prefs>("/api/prefs", { browser_call_lookup_tools_enabled: enabled });
 }
 
-/** "Answer when I say 'Claude, …' on a call" (`browser_call_wake_enabled`, D1798). */
+/** "Answer when I say 'Claude, …' on a call" (`browser_call_wake_enabled`, D1800). */
 export function putBrowserCallWakeEnabled(enabled: boolean): Promise<Prefs> {
   return putJson<Prefs>("/api/prefs", { browser_call_wake_enabled: enabled });
 }
 
-/** "Look at what's shared on calls" (`browser_call_screen_enabled`, D1798). */
+/** "Look at what's shared on calls" (`browser_call_screen_enabled`, D1800). */
 export function putBrowserCallScreenEnabled(enabled: boolean): Promise<Prefs> {
   return putJson<Prefs>("/api/prefs", { browser_call_screen_enabled: enabled });
 }

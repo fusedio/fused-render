@@ -1,4 +1,4 @@
-"""The call breakout's launch (SPEC BT-34, D1793, D1798): a normal chat's
+"""The call breakout's launch (SPEC BT-34, D1793, D1800): a normal chat's
 knowledge, look-only reach, refused writes, a warm process per listening tab.
 
 Synchronous and silent: no CLI, no model, no network. The compound-command

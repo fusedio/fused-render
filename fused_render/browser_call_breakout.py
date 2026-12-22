@@ -1,4 +1,4 @@
-"""THE CALL BREAKOUT'S LAUNCH (SPEC §58 BT-34, D1793, D1798): how a question
+"""THE CALL BREAKOUT'S LAUNCH (SPEC §58 BT-34, D1793, D1800): how a question
 heard on a call gets a look-only `claude -p` session that knows what a normal
 chat knows, starts with no process start, and can only LOOK.
 
@@ -89,7 +89,7 @@ DENY_SHELL = (
 #: Shell commands that read file CONTENTS, refused: the CLI path-checks
 #: them only by their literal arguments, so `rg x <dir>`, `grep -r` and a
 #: glob (`cat calls/*.json`) reached a file the Read rules deny (measured,
-#: D1798). Files are read with Read / Grep / Glob, which the deny rules
+#: D1800). Files are read with Read / Grep / Glob, which the deny rules
 #: cover.
 SHELL_READERS = ("cat", "head", "tail", "less", "more", "rg", "grep", "egrep", "fgrep", "ag", "ack", "find",
                  "fd", "jq", "awk", "sed", "sort", "uniq", "cut", "tr", "wc", "xxd", "od", "hexdump", "strings",

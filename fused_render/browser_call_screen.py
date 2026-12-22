@@ -1,4 +1,4 @@
-"""WHAT THE SHARED SCREEN SHOWS ON A CALL (SPEC §58 BT-28, D1798).
+"""WHAT THE SHARED SCREEN SHOWS ON A CALL (SPEC §58 BT-28, D1800).
 
 `browser_screen`'s detector notes a SETTLED change of the call's largest
 video (the shared screen, or the main speaker) as "[screen changed]". This
@@ -442,7 +442,7 @@ class Screen:
             except Exception:  # noqa: BLE001 — the line is a nicety, the read stays
                 logger.debug("call screen: line not written", exc_info=True)
             try:
-                self.on_read(vid, dict(read))   # something on screen for the person? (D1798)
+                self.on_read(vid, dict(read))   # something on screen for the person? (D1800)
             except Exception:  # noqa: BLE001
                 logger.debug("call screen: offer failed", exc_info=True)
         return dict(read)
@@ -544,7 +544,7 @@ def _remove_dir(folder: str) -> None:
 
 def _offer(vid: str, read: dict) -> None:
     """A read that is clearly for the person becomes a block, under the
-    same sensitivity as what is said (D1798): a question to them or an
+    same sensitivity as what is said (D1800): a question to them or an
     error in their work area raises one (asking first, nothing runs by
     itself); their name alone is a quiet mention; a link being discussed
     only on "Everything"."""
