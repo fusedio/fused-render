@@ -181,3 +181,168 @@ def test_a_picture_is_shrunk_without_quartz():
     Image.new("RGBA", (2800, 700), (1, 2, 3, 255)).save(raw, "PNG")
     data, w, h = drive._shrink_pillow(raw.getvalue(), 1400, 0.7)
     assert (w, h) == (1400, 350) and data[:2] == b"\xff\xd8"
+
+
+# ---- listening --------------------------------------------------------------------------
+
+class _Rec:
+    """A recogniser that hands back what it was given."""
+
+    made: list = []
+    problem = staticmethod(lambda: None)
+
+    def __init__(self, on_segment, on_state, locale=None):
+        self.on_segment, self.on_state, self.pcm, self.closed = on_segment, on_state, b"", False
+        _Rec.made.append(self)
+
+    def start(self):
+        self.on_state("ready", None)
+
+    def write(self, pcm):
+        self.pcm += pcm
+
+    def close(self):
+        self.closed = True
+
+    kill = close
+
+
+class _Src:
+    def __init__(self, owner, vid, site, feed, left, info=None):
+        self.stopped = False
+
+    def start(self):
+        pass
+
+    def stop(self):
+        self.stopped = True
+
+
+@pytest.fixture
+def hears(tabs, monkeypatch):
+    """`tabs` with a recogniser and a tab source of stubs; `until` waits."""
+    import time
+
+    from fused_render import browser_caps
+    from fused_render import browser_listen as bl
+
+    _Rec.made = []
+    monkeypatch.setitem(bl.FACTORIES, "recognizer", _Rec)
+    monkeypatch.setitem(bl.FACTORIES, "tab", _Src)
+    monkeypatch.setattr(browser_caps, "_known", None)
+    monkeypatch.setattr(bl, "END_SPAWN", lambda fn: fn())
+    monkeypatch.setattr(bl, "_main", lambda fn: fn())
+
+    def until(ok, s=3.0):
+        end = time.time() + s
+        while time.time() < end:
+            tabs.host.loop.run()
+            if ok():
+                return True
+            time.sleep(0.01)
+        return False
+
+    tabs.bl, tabs.until = bl, until
+    yield tabs
+    bl.stop_all("test", hard=True)
+
+
+def _states(rig):  # noqa: F811
+    return [e["state"] for e in rig.events if e.get("type") == "listen"]
+
+
+def test_the_ear_starts_the_tabs_side_and_the_shell_captures_the_person(hears):
+    assert bc.capabilities()["listen"] is True
+    hears.send(op="listen", id="w1", on=True)
+    assert hears.until(lambda: "listening" in _states(hears))
+    assert hears.until(lambda: {"type": "mic", "on": True} in hears.events)
+    assert len(_Rec.made) == 1                       # no recogniser for a microphone nobody gave yet
+    hears.host.window_pcm(TOKEN, b"\1\0")            # before the shell's yes: dropped
+    hears.host.window_message(TOKEN, '{"op":"mic","on":true}')
+    assert hears.until(lambda: len(_Rec.made) == 2)
+    hears.host.window_pcm(TOKEN, b"\2\0" * 8)
+    assert hears.until(lambda: _Rec.made[1].pcm == b"\2\0" * 8)
+    hears.host.window_message(TOKEN, '{"op":"mic","on":true}')   # said again for another tab
+    hears.host.window_pcm("c" * 32, b"\3\0")         # another window's
+    hears.send(op="listen", id="w1", on=False)
+    assert hears.until(lambda: {"type": "mic", "on": False} in hears.events)
+    assert _states(hears)[-1] == "off" and len(_Rec.made) == 2 and all(r.closed for r in _Rec.made)
+    hears.host.window_pcm(TOKEN, b"\4\0")
+    assert _Rec.made[1].pcm == b"\2\0" * 8
+
+
+def test_a_refused_microphone_leaves_the_tabs_side_and_says_so(hears):
+    hears.send(op="listen", id="w1", on=True)
+    assert hears.until(lambda: hears.owner.mics)
+    hears.host.window_message(TOKEN, '{"op":"mic","on":false,"why":"denied"}')
+    assert hears.until(lambda: any("allow it for this page" in str(e.get("detail")) for e in hears.events))
+    assert _states(hears)[-1] == "listening" and len(_Rec.made) == 1
+
+
+def test_a_closed_tab_and_a_dropped_window_stop_listening(hears):
+    hears.send(op="listen", id="w1", on=True)
+    assert hears.until(lambda: hears.owner.mics)
+    hears.host.close_window(TOKEN)
+    assert hears.until(lambda: hears.bl.session_of(hears.owner, "w1") is None and not hears.owner.mics)
+    assert all(r.closed for r in _Rec.made)
+
+
+def test_listening_is_absent_with_browser_off(hears):
+    from fused_render.shell import prefs
+
+    hears.send(op="listen", id="w1", on=True)
+    assert hears.until(lambda: _Rec.made)
+    prefs.write_pref(prefs.BROWSER_KEY, False)
+    assert hears.bl.stop_if_disabled() == 1 and _Rec.made[0].closed
+    hears.send(op="listen", id="w1", on=True)
+    assert hears.until(lambda: _states(hears)[-1] == "error")
+
+
+def test_a_chat_whose_tab_was_closed_or_taken_neither_hears_nor_starts(hears, monkeypatch):
+    """The harness rules (D1765, D1814) on this host's own windows."""
+    monkeypatch.setattr(drive, "available", lambda: None)
+    drive._bind("c1", drive._Tab(hears.owner, "w1", hears.main))
+    out = hears.bl.tool({"op": "on", "chat": "c1"}, hears.main)
+    assert out["state"] in ("starting", "listening")
+    hears.sync()                                      # its tab closes
+    hears.host.loop.run()
+    for op in ("on", "transcript"):
+        with pytest.raises(hears.bl.Refused):
+            hears.bl.tool({"op": op, "chat": "c1"}, hears.main)
+    hears.sync("w2")                                  # the person opens another
+    hears.host.loop.run()
+    with pytest.raises(hears.bl.Refused, match="gone"):
+        hears.bl.tool({"op": "on", "chat": "c1"}, hears.main)
+
+
+def test_every_document_carries_the_dormant_registry(hears):
+    from fused_render import browser_caps
+    from fused_render.browser_listen import HOOK_JS
+
+    def scripts():
+        return [p["source"] for p in _sent(hears, "Page.addScriptToEvaluateOnNewDocument")]
+
+    hears.sync("w1", "w3")
+    hears.came("T2")
+    assert HOOK_JS in scripts()
+    hears.cdp.sent.clear()
+    browser_caps._known = False                       # no recogniser: nothing to hear for
+    hears.sync("w1", "w3", "w4")
+    hears.came("T3")
+    assert scripts() and HOOK_JS not in scripts()
+
+
+def test_the_host_socket_takes_only_the_microphones_pcm(home, monkeypatch):  # noqa: F811
+    from test_browser_chrome import ORIGIN, _client
+
+    from fused_render.server.routers import browser_chrome as route
+
+    got: list = []
+    monkeypatch.setattr(bc.HOST, "window_pcm", lambda token, pcm: got.append((token, len(pcm))))
+    with _client().websocket_connect("/api/browser/chrome/host", headers=dict(ORIGIN),
+                                     subprotocols=["fused." + TOKEN]) as ws:
+        for piece in (b"\0" * 3, b"\0" * (route.MAX_PCM + 2), b"\0" * 3200):
+            ws.send_bytes(piece)
+        ws.send_text('{"op":"hello","v":1,"keys":[]}')
+        assert ws.receive_json()["type"] == "hello"
+    assert got == [(TOKEN, 3200)]

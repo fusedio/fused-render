@@ -161,7 +161,7 @@ def owner_of(vid: str):
 
 
 def _main(fn):
-    """`fn()` on the AppKit main thread (directly when already there)."""
+    """`fn()` on the tab host's thread (directly when already there)."""
     if threading.current_thread() is threading.main_thread():
         return fn()
     from fused_render import browser_engine
@@ -211,9 +211,9 @@ def tell(vid: str, event: dict, need_view: bool = True) -> None:
     if owner is None:
         return
     try:
-        from PyObjCTools import AppHelper
+        from fused_render import browser_engine
 
-        AppHelper.callAfter(lambda: owner.enabled and (not need_view or owner.has_view(vid))
+        browser_engine.post(owner, lambda: owner.enabled and (not need_view or owner.has_view(vid))
                             and owner._emit(event))
     except Exception:  # noqa: BLE001 — no AppKit (tests)
         pass

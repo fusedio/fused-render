@@ -2,7 +2,8 @@
 BT-38, D1812; `browser_chrome` has the shape and the threat model).
 
 ``WS /api/browser/chrome/host``: a window's shell document, the
-native handler's messages in and `fused:browser-native` details out. Its end
+native handler's messages in and `fused:browser-native` details out; while a
+tab listens, also the person's microphone in (binary, D1813). Its end
 closes the window's tabs. ``WS /api/browser/chrome/view?v=``: one tab's
 page, frames out and input in. ``POST /api/browser/chrome/files``: the files
 the person picked for a page's file field.
@@ -36,6 +37,8 @@ router = APIRouter()
 #: a frozen tab never makes the server hold a stream.
 MAX_QUEUED = 256
 MAX_INPUT = 2 * 1024 * 1024
+#: One piece of the person's microphone (16 kHz mono 16-bit): 2 s.
+MAX_PCM = 64000
 TOKEN_PROTOCOL = "fused."
 _VIEW_RE = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
 _UNSAFE = re.compile(r'[/\\\x00-\x1f:*?"<>|]')
@@ -79,7 +82,7 @@ def _sender(out: asyncio.Queue):
     return send
 
 
-async def _serve(ws: WebSocket, out: asyncio.Queue, heard) -> None:
+async def _serve(ws: WebSocket, out: asyncio.Queue, heard, sound=None) -> None:
     """Until either side ends: what `heard` takes in, what `out` holds out."""
     pump = asyncio.create_task(_pump(ws, out))
     try:
@@ -90,6 +93,9 @@ async def _serve(ws: WebSocket, out: asyncio.Queue, heard) -> None:
             text = msg.get("text")
             if text is not None and len(text) <= MAX_INPUT:
                 heard(text)
+            pcm = msg.get("bytes")
+            if sound is not None and pcm and len(pcm) <= MAX_PCM and len(pcm) % 2 == 0:
+                sound(pcm)
     except RuntimeError:  # closed by the pump
         pass
     finally:
@@ -113,7 +119,7 @@ async def api_chrome_host(ws: WebSocket):
         await ws.close(code=1008)
         return
     try:
-        await _serve(ws, out, lambda text: bc.HOST.window_message(token, text))
+        await _serve(ws, out, lambda text: bc.HOST.window_message(token, text), lambda pcm: bc.HOST.window_pcm(token, pcm))
     finally:
         bc.HOST.close_window(token)
 

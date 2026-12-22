@@ -143,12 +143,14 @@ def test_the_native_hosts_come_first(monkeypatch):
         assert bc._native_host() is (linux or mac)
 
 
-def test_the_server_answers_for_this_host_and_says_what_its_hello_does(home):
+def test_the_server_answers_for_this_host_and_says_what_its_hello_does(home, monkeypatch):
+    monkeypatch.setattr(browser_caps, "_known", True)
     assert browser_caps.server_host() == browser_caps.CHROME
     config = _client().get("/api/config").json()
     assert config["browser_tabs_host"] == "chrome"
-    assert config["browser_caps"] == bc.capabilities() == {**dict.fromkeys(browser_caps.CAPS, False), "drive": True}
-    assert prefs._prefs_response()["browser"]["listen"] is False
+    assert config["browser_caps"] == bc.capabilities() == {**dict.fromkeys(browser_caps.CAPS, False),
+                                                                "drive": True, "listen": True}
+    assert prefs._prefs_response()["browser"]["listen"] is True
     prefs.write_pref(prefs.BROWSER_KEY, False)
     assert browser_caps.server_host() is None
 

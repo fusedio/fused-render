@@ -11,6 +11,7 @@
 // THE SOCKET DROPS (the server restarted, the computer slept): the server ends
 // this window's tabs with it. It is opened again, and told the hello and the
 // last whole state anew, each tab on the address it was last on.
+import { micFollow, micStop } from "./browser-chrome-mic";
 import { BROWSER_NATIVE_EVENT, setBrowserStandIn, type BrowserNativeMessage, type BrowserSyncView } from "./browser-native";
 
 const RETRY_MS = [250, 500, 1000, 2000, 5000];
@@ -98,12 +99,18 @@ function connect(): void {
     } catch {
       return;
     }
+    if (detail.type === "mic") {
+      // A tab of this window listens: the person's side is captured here (D1813).
+      micFollow((detail as { on?: unknown }).on === true, mine);
+      return;
+    }
     if (detail.type === "state" && typeof detail.id === "string" && typeof detail.url === "string" && /^https?:/i.test(detail.url)) at.set(detail.id, detail.url);
     dispatch(detail);
   };
   mine.onclose = () => {
     if (ws !== mine) return;
     ws = null;
+    micStop();
     if (hello) retry = window.setTimeout(connect, RETRY_MS[Math.min(tries++, RETRY_MS.length - 1)]);
   };
 }
@@ -112,6 +119,7 @@ function hangUp(): void {
   window.clearTimeout(retry);
   const was = ws;
   ws = null;
+  micStop();
   was?.close();
 }
 

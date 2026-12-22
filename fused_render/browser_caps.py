@@ -36,7 +36,7 @@ CHROME = "chrome"
 HOSTS = {
     CHROMIUM: frozenset(CAPS),
     WEBKITGTK: frozenset({"media", "share"}),
-    CHROME: frozenset({"drive"}),
+    CHROME: frozenset({"drive", "listen"}),
 }
 
 
@@ -113,6 +113,19 @@ def recogniser_runs(then=None) -> bool | None:
         return None
 
 
+def recogniser_now() -> bool:
+    """`recogniser_runs`, waited for: the server's own tab host (`browser_chrome`)
+    has no main thread to spare, and the answer is file checks alone there."""
+    global _known
+    with _lock:
+        if _known is not None:
+            return _known
+    now = _probe()
+    with _lock:
+        _known = now if _known is None else _known
+        return _known
+
+
 # ---- the tab host of this server's own app ------------------------------------------
 
 def server_host() -> str | None:
@@ -134,7 +147,10 @@ def server_host() -> str | None:
 def server_listens() -> bool | None:
     """Can this server's tab host hear and transcribe a call? None: not known
     yet (`recogniser_runs`). Nothing is probed where the host cannot."""
-    return recogniser_runs() if server_host() == CHROMIUM else False
+    host = server_host()
+    if host == CHROME:
+        return recogniser_now()
+    return recogniser_runs() if host == CHROMIUM else False
 
 
 def server_caps() -> dict:

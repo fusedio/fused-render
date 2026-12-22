@@ -17,6 +17,8 @@ from __future__ import annotations
 import json
 import logging
 import queue
+import sys
+import threading
 import time
 
 from fused_render import browser_policy as bp
@@ -50,12 +52,128 @@ def _append(log: list, item: dict) -> None:
     del log[:-bp.PERSON_LOG_MAX]
 
 
+#: What the shell says of the microphone it could not open -> the tab's line.
+_MIC_WHY = {
+    "denied": "Your microphone is not heard: allow it for this page in your browser.",
+    "missing": "Your microphone is not heard: this computer has none your browser can use.",
+    "ended": "Your microphone is not heard any more: your browser stopped it.",
+}
+_MIC_FAILED = "Your microphone is not heard: it did not start in your browser."
+
+
+class ShellMic:
+    """The person's microphone for one listening tab (`browser_listen`'s mic
+    source): the shell document captures it (`browser-chrome-mic.ts`; their
+    browser asks them) and sends 16 kHz mono 16-bit PCM down the window's
+    socket. In memory only, on its way to the recogniser."""
+
+    #: Pieces waiting for a recogniser that is behind; past it they are dropped.
+    MAX_WAITING = 300
+
+    def __init__(self, tabs, vid: str, feed, opened, lost) -> None:
+        self._tabs, self._vid, self._feed, self._opened, self._lost = tabs, vid, feed, opened, lost
+        self._q: queue.SimpleQueue = queue.SimpleQueue()
+        self._stopped = self._on = False
+
+    def start(self) -> None:
+        threading.Thread(target=self._run, name="listen-mic", daemon=True).start()
+        self._tabs.post(lambda: self._stopped or self._tabs.mic_wanted(self._vid, self))
+
+    def stop(self) -> None:
+        self._stopped = True
+        self._q.put(None)
+        self._tabs.post(lambda: self._tabs.mic_done(self._vid, self))
+
+    def told(self, on: bool, why: str) -> None:
+        if on and self._on:
+            return  # said again for another tab of the window
+        self._on = on
+        self._q.put(on if on else _MIC_WHY.get(why, _MIC_FAILED))
+
+    def hear(self, pcm: bytes) -> None:
+        if self._on and not self._stopped and self._q.qsize() < self.MAX_WAITING:
+            self._q.put(pcm)
+
+    def _run(self) -> None:
+        while True:
+            item = self._q.get()
+            if item is None or self._stopped:
+                return
+            try:
+                if isinstance(item, bytes):
+                    self._feed(item)
+                elif item is True:
+                    self._opened()
+                else:
+                    self._lost(item)
+            except Exception:  # noqa: BLE001 — the tab's side still listens
+                logger.info("listen: the microphone did not start")
+                self._lost(_MIC_FAILED)
+
+
 class ClaudeSide:
     """`browser_chrome.ChromeTabs`' half for the chat's tools."""
 
     #: The shell document says when the person is in it (`message`, op "front").
     seen = 0.0
     visible = True
+
+    #: `Page._prime` registers listening's page script itself.
+    primes_itself = True
+    #: `browser_listen.start` starts the recogniser on a thread of its own.
+    starts_off_thread = True
+
+    def post(self, fn) -> None:
+        """``fn()`` on the tabs' thread, soon. Any thread."""
+        self.host.loop.post(fn)
+
+    # ---- listening
+
+    def _other(self, msg: dict) -> None:
+        if msg["op"] == "listen":
+            self._listen(msg["id"], msg["on"])
+
+    def _listen(self, vid: str, on: bool) -> None:
+        """The bar's Listen switch, as `BrowserViews._listen`."""
+        from fused_render import browser_listen
+
+        if not on:
+            if not browser_listen.stop(self, vid, "off"):
+                self._emit(bp.listen_event(vid, "off"))
+            return
+        out = browser_listen.start(self, vid, by="person")
+        if out.get("error"):
+            self._emit(bp.listen_event(vid, "error", out["error"]))
+
+    def _close(self, vid: str) -> None:
+        listen = sys.modules.get("fused_render.browser_listen")
+        if listen is not None and vid in self._views:
+            listen.view_closed(self, vid)  # its switch goes off with it, for good
+        super()._close(vid)
+
+    def mic_source(self, vid: str, feed, opened, lost) -> ShellMic:
+        return ShellMic(self, vid, feed, opened, lost)
+
+    def mic_wanted(self, vid: str, mic: ShellMic) -> None:
+        self.mics[vid] = mic
+        self._emit({"type": "mic", "on": True})  # answered by `mic_told`, each time
+
+    def mic_done(self, vid: str, mic: ShellMic) -> None:
+        if self.mics.get(vid) is mic:
+            self.mics.pop(vid)
+        if not self.mics:
+            self._emit({"type": "mic", "on": False})
+
+    def mic_told(self, body: str) -> None:
+        """The shell's word on the microphone it was asked for."""
+        try:
+            msg = json.loads(body)
+        except ValueError:
+            return
+        for mic in list(self.mics.values()):
+            mic.told(msg.get("on") is True, str(msg.get("why") or ""))
+
+    # ---- which view
 
     def _claude(self, vid: str) -> Drive | None:
         entry = self._views.get(vid)

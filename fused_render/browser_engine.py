@@ -31,6 +31,24 @@ def run_on_main(fn, timeout: float = 5.0):
     return host().run_on_main(fn, timeout)
 
 
+def owners() -> list:
+    """Every window's owner object."""
+    h = host()
+    return h.owners() if hasattr(h, "owners") else list(h._owners)
+
+
+def post(owner, fn) -> None:
+    """``fn()`` on ``owner``'s own thread, soon. Any thread. Raises where
+    there is no such thread (tests without AppKit)."""
+    mine = getattr(owner, "post", None)
+    if mine is not None:
+        mine(fn)
+        return
+    from PyObjCTools import AppHelper
+
+    AppHelper.callAfter(fn)
+
+
 def on_screen_tab():
     """``(owner, view id)`` of the browser tab on screen, or None. Host thread."""
     return host().on_screen_tab()

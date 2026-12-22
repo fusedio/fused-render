@@ -183,7 +183,13 @@ class BrowserTabs:
             self._pick(msg)
         elif op == "key":
             self._key_answer(msg["n"], msg["handled"])
+        else:
+            self._other(msg)
         # Nothing records the person's browsing on Linux ("Learn from my browsing" needs the Chromium engine's DevTools).
+
+    def _other(self, msg: dict) -> None:
+        """An op this controller does not answer (`listen`, `perm`): a host
+        that can says so in its capabilities and overrides this."""
 
     def _sync(self, msg: dict) -> None:
         width, height, backing = self.backend.metrics()

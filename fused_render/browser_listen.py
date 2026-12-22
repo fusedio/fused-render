@@ -42,7 +42,9 @@ THE PIECES:
     call played by an element outside the page, in a closed shadow root or
     in a frame, nor the peer connections: on a real Meet it heard nothing.)
   * Microphone (`MicSource`): AVAudioEngine in this process; macOS's own
-    microphone permission (the app already asks it for pages, D1750).
+    microphone permission (the app already asks it for pages, D1750). For a
+    Chrome-backed tab the person's own browser captures it instead, and asks
+    (`browser_chrome_claude.ShellMic`, D1813).
   * Recogniser (`recognizer`): Apple's on-device SpeechAnalyzer through the
     app's `fused-apple-ai listen` helper (`AppleRecognizer`; stdin = PCM,
     stdout = text) where it can run, else a small streaming model on the CPU
@@ -1043,8 +1045,8 @@ def prime(owner, vid: str) -> None:
     call the page sets up later is known when listening starts (D1786). Any
     thread; the DevTools call runs on a worker. Only while listening is
     offered; once per view."""
-    if not enabled():
-        return
+    if not enabled() or getattr(owner, "primes_itself", False):
+        return   # (a Chrome-backed tab has it from its first document, D1813)
     key = (id(owner), vid)
     with _PRIMED_LOCK:
         if key in _PRIMED:
@@ -1084,9 +1086,9 @@ def unprime_all() -> None:
         _PRIMED.clear()
     owners = {}
     try:
-        from fused_render import browser_views
+        from fused_render import browser_engine
 
-        owners = {id(o): o for o in list(browser_views._owners)}
+        owners = {id(o): o for o in browser_engine.owners()}
     except Exception:  # noqa: BLE001
         pass
 
@@ -1108,9 +1110,9 @@ def prime_all() -> None:
     """Listening became offered: every open web view gets the hook (pages
     already loaded get it when they listen, or at their next load)."""
     try:
-        from fused_render import browser_views
+        from fused_render import browser_engine
 
-        owners = list(browser_views._owners)
+        owners = browser_engine.owners()
     except Exception:  # noqa: BLE001
         return
     for owner in owners:
@@ -1299,13 +1301,13 @@ class TabSource:
 
 
 def _main(fn):
-    """`fn()` on the AppKit main thread (directly when already there: Stop in
+    """`fn()` on the tab host's thread (directly when already there: Stop in
     the bar closes on the main thread, where `run_on_main` refuses)."""
     if threading.current_thread() is threading.main_thread():
         return fn()
-    from fused_render import browser_views
+    from fused_render import browser_engine
 
-    return browser_views.run_on_main(fn, 5.0)
+    return browser_engine.run_on_main(fn, 5.0)
 
 
 class MicSource:
@@ -1745,6 +1747,17 @@ class Session:
         app, when macOS has not decided; `browser_media_access`)."""
         from fused_render import browser_media_access as media
 
+        theirs = getattr(self.owner, "mic_source", None)
+        if theirs is not None and FACTORIES["mic"] is MicSource:
+            # Captured where the person is, by their own browser, which asks
+            # them itself (D1813); this process never opens a microphone there.
+            mic = theirs(self.vid, lambda pcm: self._feed(WHO_MIC, pcm), lambda: self._open(WHO_MIC), self._mic_lost)
+            self._sources.append(mic)
+            mic.start()
+            if self._dead():
+                mic.stop()
+            return
+
         def go() -> None:
             if self._dead():
                 return
@@ -1779,6 +1792,17 @@ class Session:
             self._set(STARTING, "Allow the microphone for Fused Render to include your voice.")
             media.ensure(["microphone"], lambda ok, refused: go() if ok else self._note(
                 "Your microphone is not heard: allow it in System Settings → Privacy & Security → Microphone."))
+
+    def _mic_lost(self, line: str) -> None:
+        """The person's browser gives no microphone (any more): the tab's side
+        goes on, and the tab says that only it is heard."""
+        rec = self._recs.pop(WHO_MIC, None)
+        if rec is not None:
+            try:
+                rec.close()
+            except Exception:  # noqa: BLE001
+                logger.debug("listen: the microphone's recogniser did not close", exc_info=True)
+        self._note(line)
 
     def _feed(self, who: str, pcm: bytes) -> None:
         if self._closed:
@@ -2037,9 +2061,9 @@ class Session:
         event = bp.listen_live_event(self.vid, pic)
         owner = self.owner
         try:
-            from PyObjCTools import AppHelper
+            from fused_render import browser_engine
 
-            AppHelper.callAfter(lambda: owner.enabled and owner.has_view(self.vid) and owner._emit(event))
+            browser_engine.post(owner, lambda: owner.enabled and owner.has_view(self.vid) and owner._emit(event))
         except Exception:  # noqa: BLE001 — no AppKit (tests)
             pass
 
@@ -2266,9 +2290,9 @@ class Session:
         event = bp.listen_event(self.vid, self.state, self.detail, self.site)
         owner = self.owner
         try:
-            from PyObjCTools import AppHelper
+            from fused_render import browser_engine
 
-            AppHelper.callAfter(lambda: owner.enabled and owner.has_view(self.vid) and owner._emit(event))
+            browser_engine.post(owner, lambda: owner.enabled and owner.has_view(self.vid) and owner._emit(event))
         except Exception:  # noqa: BLE001 — no AppKit (tests): nothing to tell
             pass
 
@@ -2564,11 +2588,19 @@ def start(owner, vid: str, by: str = "person") -> dict:
         browser_call_screen.ensure()   # what the shared screen shows (D1800)
     except Exception:  # noqa: BLE001 — none of them is needed to listen
         logger.debug("listen: call helpers not installed", exc_info=True)
-    try:
-        session.start()
-    except Exception:  # noqa: BLE001 — a broken start is an error line, not a crash
-        logger.exception("listen: start failed")
-        session._set(ERROR, "Listening could not start.")
+    def go() -> None:
+        try:
+            session.start()
+        except Exception:  # noqa: BLE001 — a broken start is an error line, not a crash
+            logger.exception("listen: start failed")
+            session._set(ERROR, "Listening could not start.")
+
+    if getattr(owner, "starts_off_thread", False):
+        # A recogniser's start may take seconds, and that thread carries every
+        # Chrome-backed tab (D1813). The session stands already: Stop reaches it.
+        threading.Thread(target=go, name="listen-start", daemon=True).start()
+    else:
+        go()
     return session.snapshot()
 
 

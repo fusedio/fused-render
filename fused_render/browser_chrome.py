@@ -148,7 +148,7 @@ def available() -> bool:
 def capabilities() -> dict:
     """What this host can do (D1810), in its hello and in `/api/config`: what
     `browser_caps.HOSTS` says is built, where its machine facts hold."""
-    return browser_caps.host_caps(browser_caps.CHROME, drive=True, recogniser=False, media=False, share=False)
+    return browser_caps.host_caps(browser_caps.CHROME, drive=True, recogniser=browser_caps.recogniser_now(), media=False, share=False)
 
 
 def is_local(conn) -> bool:
@@ -486,6 +486,7 @@ class Page:
         self.call("Page.enable")
         self.call("Inspector.enable")
         self.call("Page.addScriptToEvaluateOnNewDocument", {"source": PAGE_SCRIPT, "runImmediately": True})
+        self._prime(session)
         self.call("Input.setInterceptDrags", {"enabled": True})
         self._guard(session)
         self._fit()
@@ -496,6 +497,16 @@ class Page:
             self._navigate(want)
         if self.shown:
             self._cast()
+
+    def _prime(self, session: str) -> None:
+        """Listening's dormant registry (`browser_listen.HOOK_JS`, D1786) in
+        every document from its first line, so a call set up before Listen is
+        pressed is still heard."""
+        if browser_caps.recogniser_now():
+            from fused_render import browser_listen
+
+            self.call("Page.addScriptToEvaluateOnNewDocument", {"source": browser_listen.HOOK_JS, "runImmediately": True},
+                      session=session)
 
     def _guard(self, session: str) -> None:
         """What every session of the tab, its other-site frames' too, stands
@@ -723,6 +734,7 @@ class Page:
         self.chrome.sessions[child] = self
         self.call("Page.enable", session=child)
         self.call("Page.addScriptToEvaluateOnNewDocument", {"source": PAGE_SCRIPT, "runImmediately": True}, session=child)
+        self._prime(child)
         self._guard(child)
         self.call("Runtime.runIfWaitingForDebugger", session=child)
 
@@ -1132,6 +1144,7 @@ class ChromeTabs(ClaudeSide, BrowserTabs):
         super().__init__(ChromeBackend(host, self), port=host.port, allowed=available)
         self.host, self.token, self.send, self.dpr = host, token, send, 1.0
         self._fresh = False
+        self.mics: dict = {}                # listening tab -> its `ShellMic`
         self.doc = ""                       # the shell document, across its reconnections
 
     def ref(self):
@@ -1144,6 +1157,9 @@ class ChromeTabs(ClaudeSide, BrowserTabs):
     def message(self, body) -> None:
         if isinstance(body, str) and '"front"' in body[:16]:
             self._told_front(body)
+            return
+        if isinstance(body, str) and '"mic"' in body[:16]:
+            self.mic_told(body)
             return
         super().message(body)
         if isinstance(body, str) and '"hello"' in body[:40]:
@@ -1353,6 +1369,14 @@ class Host:
         tabs = self.windows.get(token)
         if tabs is not None:
             self.loop.post(lambda: tabs.message(body))
+
+    def window_pcm(self, token: str, pcm: bytes) -> None:
+        """The person's microphone, from their own browser, while a tab of
+        that window listens; nothing otherwise. Never kept, never logged."""
+        tabs = self.windows.get(token)
+        if tabs is not None:
+            for mic in list(tabs.mics.values()):
+                mic.hear(pcm)
 
     def close_window(self, token: str) -> None:
         self.closers.pop(token, None)

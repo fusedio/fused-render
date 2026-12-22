@@ -15998,7 +15998,7 @@ nothing of this section is drawn.
   all five, `listen` only where the recogniser runs: asked once per process,
   off the main thread, from the app's start, and hello is said again if a yes
   comes late. The Linux WebKitGTK host has at most `media` and `share`; the
-  Chrome-backed one (BT-38) none yet, nor a server with no tab host. `GET /api/prefs` `browser.listen` (null: not known
+  Chrome-backed one (BT-38) `drive` and `listen`; a server with no tab host none. `GET /api/prefs` `browser.listen` (null: not known
   yet; Settings asks again) draws "Remember voices across calls" and "Call
   lookups"; with Browser on and
   its engine there, the first is also drawn while voice signatures are kept,
@@ -16022,10 +16022,10 @@ nothing of this section is drawn.
   tabs keeping their opener, page zoom, a right-click menu, comment rounds.
   A dropped connection makes every tab again on its last address. *Sound* is
   the page's own, out of that computer's speakers: it goes on while another
-  tab is shown and ends with the tab. *Not* (every BT-36 capability is false, so
-  no control for them is drawn). Camera, microphone, screen sharing, site permission questions
-  (refused), passkeys (refused, so a site offers another way), printing, the
-  chat's `browser_*` tools and Listen. *Who may connect.* This computer's own
+  tab is shown and ends with the tab. *Not* (their BT-36 capabilities are false,
+  so no control for them is drawn). Camera, microphone, screen sharing, site permission questions
+  (refused), passkeys (refused, so a site offers another way) and printing.
+  Claude's side is BT-39. *Who may connect.* This computer's own
   shell only: loopback peer and loopback name, this app's origin, a token the
   window makes; never the phone or away listener. Chrome's DevTools port
   answers no web page. Requests to the app's own port are failed inside
@@ -16076,5 +16076,20 @@ nothing of this section is drawn.
   machine can transcribe, and why not (`FACTORIES["recognizer"].problem()`),
   from platform facts and file checks alone. A Mac Apple's engine runs on but
   whose copy lacks its helper uses this engine and says so once.
-  No setting chooses the engine. The microphone ("You") is still macOS only
-  (D1811).
+  No setting chooses the engine (D1811). The microphone ("You") is macOS's
+  in the desktop app, the person's own browser's for Chrome-backed tabs
+  (BT-39).
+- **BT-39 Claude on Chrome-backed tabs.** A chat reads and drives a
+  Chrome-backed tab (BT-38) with the same tools, answers and refusals as a tab
+  of the macOS app (BT-19): its own tab, never the one on screen after its own
+  was closed or taken; real clicks and keys, on a tab off screen too; the
+  driven mark; what the person did since. The window meant is the one the
+  person was in last. A binding outlives a dropped connection, not a reload of
+  the page. The pills and quick actions follow. "Learn from my browsing" is not
+  there: nothing records visits on this host. *Listen.* The ear hears the
+  tab's side in the page as on macOS (BT-26); the person's side ("You") is captured by the page the app is
+  shown in: their browser asks them, once Listen is on, and the sound goes to
+  this computer's own server on the window's socket, in memory only, until the
+  last listening tab stops, the connection drops or Browser goes off. Refused
+  or missing, the tab says only it is heard. No microphone is ever opened by
+  the server for this (D1813).
