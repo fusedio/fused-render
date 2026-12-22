@@ -212,6 +212,10 @@ static NSString *_Nullable FRRealPath(NSString *path) {
   _profiles.erase(it);  // this side's last reference; CEF frees the rest
 }
 
++ (int)chromeMajorVersion {
+  return CHROME_VERSION_MAJOR;
+}
+
 + (nullable instancetype)startWithEngineDirectory:(NSString *)engineDir
                                         cachePath:(NSString *)cachePath
                                  userAgentProduct:(NSString *)product
@@ -293,7 +297,12 @@ static NSString *_Nullable FRRealPath(NSString *path) {
   CefString(&settings.cache_path) = cachePath.fileSystemRepresentation;
   // `user_agent_product` REPLACES the Chrome/NN token (it is not appended):
   // keep a Chrome token for pages that sniff it, then our marker.
-  NSString *ua = [NSString stringWithFormat:@"Chrome/%d.0.0.0 %@", CHROME_VERSION_MAJOR, product];
+  // A product that names its own Chrome token is the whole product (D1751:
+  // the app reports a current Chrome major, since sites such as Slack turn
+  // away a Chrome as old as this engine's).
+  NSString *ua = [product hasPrefix:@"Chrome/"]
+      ? product
+      : [NSString stringWithFormat:@"Chrome/%d.0.0.0 %@", CHROME_VERSION_MAJOR, product];
   CefString(&settings.user_agent_product) = ua.UTF8String;
   CefString(&settings.log_file) =
       [cachePath stringByAppendingPathComponent:@"cef.log"].fileSystemRepresentation;

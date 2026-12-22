@@ -658,6 +658,7 @@ def delete(profile_id) -> tuple[dict | None, str | None, int]:
         entry.update(deleted=int(time.time()), gone_since=None)
         _write_registry(reg)
         _RECONCILED["at"] = None
+        _forget_permissions(row["id"])
         store = purge_store(row["id"])
         out = {"deleted": row["id"], "store": store}
         if isinstance(result, dict) and result.get("trashed_to"):
@@ -703,7 +704,19 @@ def reset_store(profile_id) -> tuple[dict | None, str | None, int]:
         else:
             entry.pop("reset", None)
         _write_registry(reg)
+        _forget_permissions(row["id"])
         return {"reset": row["id"], "store": status}, None, 200
+
+
+def _forget_permissions(profile_id: str) -> None:
+    """The sites' remembered camera / microphone / … yeses go with the
+    profile and with its cleared site data (D1750)."""
+    try:
+        from fused_render.shell import browser_site_permissions
+
+        browser_site_permissions.forget_profile(profile_id)
+    except Exception:  # noqa: BLE001 — never fails the delete or the reset
+        logger.warning("browser: could not forget site permissions of %s", profile_id, exc_info=True)
 
 
 def _sweep_reset_stores(root_cache_path: str) -> None:
