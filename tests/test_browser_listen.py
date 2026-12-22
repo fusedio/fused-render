@@ -394,3 +394,30 @@ def test_the_apple_recogniser_speaks_the_helpers_listen_protocol(tmp_path, monke
     assert done.wait(10)
     assert states[0] == "ready" and states[-1] == "done"
     assert segs[-1] == ("hello world", True) and ("hello wor", False) in segs
+
+
+def test_a_failed_microphone_recogniser_leaves_the_call_side_listening(listen):
+    owner = _Owner()
+    bl.start(owner, "w1")
+    tab_rec, mic_rec = _Rec.made
+    mic_rec.on_state("error", None)
+    snap = bl.session_of(owner, "w1").snapshot()
+    assert snap["state"] == bl.LISTENING and "Your voice" in snap["detail"]
+    tab_rec.on_state("error", None)
+    snap = bl.session_of(owner, "w1").snapshot()
+    assert snap["state"] == bl.ERROR and "Turn Listen off and on" in snap["detail"]
+
+
+def test_a_helper_that_dies_without_a_word_is_an_error(tmp_path, monkeypatch):
+    import threading
+
+    from fused_render.ai.apple import host
+
+    fake = tmp_path / "dying-helper"
+    fake.write_text("#!/bin/sh\nexit 9\n")
+    fake.chmod(0o755)
+    monkeypatch.setattr(host, "_binary", lambda: str(fake))
+    states, got = [], threading.Event()
+    rec = bl.AppleRecognizer(lambda *a: None, lambda st, d: (states.append(st), got.set()))
+    rec.start()
+    assert got.wait(10) and states == ["error"]

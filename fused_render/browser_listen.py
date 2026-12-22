@@ -363,6 +363,7 @@ class AppleRecognizer:
 
     def _read(self) -> None:
         proc = self._proc
+        ended = False
         for raw in proc.stdout:
             try:
                 f = json.loads(raw)
@@ -377,9 +378,15 @@ class AppleRecognizer:
             elif kind == "assets":
                 self._on_state("installing", None)
             elif kind == "done":
+                ended = True
                 err = f.get("error") or {}
                 self._on_state("done" if f.get("ok") else "error", err.get("message"))
         proc.wait()
+        if not ended:
+            # Killed or crashed with no last word (macOS refusing a
+            # permission kills the process): the session must not sit on
+            # "Listening" hearing nothing.
+            self._on_state("error", None)
 
     def write(self, pcm: bytes) -> None:
         with self._lock:
@@ -510,7 +517,12 @@ class Session:
             self._set(STARTING, "Getting Apple's speech model for this Mac (once)…")
         elif st == "error":
             logger.info("listen: the recogniser failed for %s", who)
-            self._set(ERROR, "Transcribing stopped: the speech engine failed. Turn Listen off and on to retry.")
+            if who == WHO_MIC and self.state == LISTENING:
+                # The call's side still works: only your voice goes unheard.
+                self._recs.pop(WHO_MIC, None)
+                self._note("Your voice is not transcribed: the speech engine stopped for the microphone.")
+            else:
+                self._set(ERROR, "Transcribing stopped: the speech engine failed. Turn Listen off and on to retry.")
 
     def _note(self, line: str) -> None:
         with self._lock:
