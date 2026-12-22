@@ -6399,7 +6399,7 @@ Amends D1745.
 - **Why.** Owner, 2026-12-21: follow the precedent. In Auto these agents run `terminal_send` (D1326) with no card, and a bot set to "Never ask" drives its browser without one. Rejected: a card from the tool server in every mode (stricter than the terminal, and could be approved after the agent gave up). Accepted: neither agent has a safety check of its own in Auto, as Claude has.
 
 ## D1781: Claude listens to a browser tab's call, transcribed on this Mac, one switch per tab (2026-12-22)
-Amended by D1786.
+Amended by D1786, D1782, D1783, D1792.
 - **Decision.** Behind `browser_listen_enabled` (off), a tab's Listen switch transcribes the tab's audio ("Others") and the microphone ("You") with Apple's on-device SpeechAnalyzer (the `fused-apple-ai listen` helper). Tab audio is captured by a script in the page that taps its call's audio (D1786), pulled over DevTools; CEF's own audio handler is not used because it mutes playback while it captures (measured on CEF 139). `browser_listen` asks on the card; `browser_transcript` is pre-allowed and refused unless the switch is on. Listen only: no speaking, no posting; no notice to the others yet (one hook). The switch lives in memory and dies with the tab.
 - **Why.** Owner, 2026-12-22: Claude should "sit with me on call", listen and transcribe in real time like an intern; audio stays on the Mac.
 
@@ -6414,6 +6414,7 @@ Amends D1786.
 - **Why.** Owner, 2026-12-23: "see who is speaking"; his real Meet showed 4 tapped tracks silent while captions worked, a cause visible only in per-tap numbers. Captions and tiles are what Meet transcription extensions read; no screenshots or model needed.
 ## D1780: Suggestion pills above the panel chat: local and instant first, a small model refines per site (2026-12-23)
 Amends D1748.
+Amended by D1782, D1784.
 - **Decision.** One pill row above the panel chat's composer replaces the quick-action chips: a site's pills on a web tab, the person's patterns on a new chat with no site or on a start page. A click sends the pill at once. Pills come first from local sources with no model call, before the page loads: a per-profile cache, the page kind's rules, the person's most used sites, repeated web chats and pills clicked twice; only sites in their own files. Haiku refines once per site and kind in the background and the answer is cached; it sees only site, title (query values and path words cut), kind, path shape (no typed text or numbers) and query names, past clicks and chat titles. Its labels are shown as is; the prompt is built from the label. Held rows only append. "Suggestion pills" switch, on with Browser tabs.
 - **Why.** Owner, 2026-12-22: "proactive suggestions should be pill format shown everywhere", personal, "quick and instant… even before the page loads". Page text reaches a model only through an approved browser call (D1745).
 ## D1788: Site permissions in the bar, a remembered Block, and in-use marks from the engine (2026-12-23)
@@ -6423,3 +6424,29 @@ Amends D1750.
 ## D1789: Never a second session of a call on one Mac; the listen capture opens no speaker (2026-12-23)
 - **Decision.** The chat's browser paragraph and `browser_listen` say: never join a video call itself (no Join now, Ask to join, "Join here too", no second tab); joining means listening to the tab the person is in. The listen hook's AudioContext uses `sinkId: {type: "none"}`. Screen shares stay video only.
 - **Why.** Owner, 2026-12-23: on a screen share "the client echoes other people's voices to them". The share and the page's getUserMedia were found clean (video only, constraints passed through); the chat had used Meet's "Join here too", and two sessions on one Mac play the call twice, each microphone hearing the other's speaker. The hook's context opened the default output for nothing.
+
+## D1782: A call's questions become suggestion pills while its tab's Listen switch is on (2026-12-23)
+Amends D1780, D1781.
+Amended by D1791.
+- **Decision.** While a tab listens, each final line from "Others" goes through a local detector (question mark, interrogative or request opening, the person's first name from the Mac account). A hit asks haiku (the pills refine's client) for 0-3 pills from the last 60 s of lines: an action, whose click runs a prompt with that minute attached, or a short answer, shown as the label with the full answer on hover. One call at a time, at least 8 s apart, 40 an hour; pills lead the row, newest first, and expire after 2 min or when the switch goes off. "Suggestions from calls", on by default, in force with pills and Listen on.
+- **Why.** Owner, 2026-12-22: during Meet the pills "update from the live stream (someone asks him a question → suggested action or even the answer)". Turning Listen on is consent for this; nothing is sent while it is off, audio never.
+
+## D1783: A "screen changed" line in the call transcript, from tiny frames sampled in the page (2026-12-23)
+Amends D1781.
+- **Decision.** While a tab listens, the capture script in the page's isolated world draws the largest playing <video> into a 32x18 grayscale canvas that never enters the page, every 2 s, and hands the bytes over with the audio. A big change that then settles is one "[screen changed HH:MM:SS]" line from "Screen" in `browser_transcript` and the call file; the chat may then call `browser_screenshot`. No picture goes to the model on its own. Cross-origin (tainted) video is skipped with one log line, not screenshotted. Nothing runs while listening is off.
+- **Why.** Owner, 2026-12-22: Claude should "see the stream video" like an intern. A marker costs about nothing; sending frames would cost tokens and privacy on every slide.
+
+## D1784: Suggestion pills on the browser tab's page while the panel is closed (2026-12-23)
+Amends D1780.
+- **Decision.** With the right panel closed, a browser tab's page shows the pills its row would (the site's, a call's, or a start page's patterns) as a small stack at the slot's right edge, vertically centred, folding to one handle after 4 s without hover. A press opens the panel on the chat bound to the tab (its `chat=`) and sends the pill there as the next message, or starts a web chat on the tab. Never with the panel open, over the page's own full screen, on a sign-in page, or on a site hidden this window session. The stack is a child of the tab document's <body>, so the host cuts a hole for it (occluders.ts); nothing is injected into the web page.
+- **Why.** Owner, 2026-12-22: pills "shown everywhere … as soon as page loads", unobtrusive on the right during a call; the panel is often closed.
+
+## D1791: A question on a call that the person's files could answer is answered by the tab's chat, shown in a card over the page (2026-12-23)
+Amends D1782.
+- **Decision.** After BT-27's detector, haiku says whether it is a real question and whether the person's files could answer it. For yes or maybe a card goes up at once and a tagged turn ("From the call") runs in the tab's bound chat (a new one when none) asking for 3 short lines with the source or "NO ANSWER". One call turn at a time; a person's own turn is never interrupted; 90 s stale limit; 12 turns an hour. The backend drives it through /api/tasks, so it works with the panel closed.
+- **Why.** Owner, 2026-12-22, on a live call: questions "I have knowledge of" shown "in another overlay … and in chat". A chat turn reaches the workspace and past chats; a pill alone cannot.
+
+## D1792: When a call's listening ends, its chat writes meeting notes and the app saves them beside the transcript (2026-12-23)
+Amends D1781.
+- **Decision.** Listening ending after 2+ minutes of transcript, for any reason but a preference turning off, writes `<date>-<site>-notes.md` at once (outline, "Summary pending"), then runs one tagged turn in the tab's chat asking for summary, decisions, action items, open questions and Q&A. The app writes the reply into the file; failure leaves the outline and offers Summarise now in the live view.
+- **Why.** Owner, 2026-12-22: "when meeting is done we summarise and show it in points and make sure the meeting notes are saved in a file". The model must not be trusted to write the file.

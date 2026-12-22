@@ -115,6 +115,8 @@ export interface WorkspacePanelProps {
    *  (D1786). */
   listening: PanelListen | null;
   onStopListening: () => void;
+  /** "Open notes" on an ended call's line (D1792). */
+  onOpenNotes?: (path: string) => void;
 }
 
 /** A kept chat's seat: shown, or hidden in place and inert. */
@@ -333,7 +335,7 @@ export const WorkspacePanel = memo(function WorkspacePanel(p: WorkspacePanelProp
 
   if (!drawn) return null;
   // CLAUDE IS LISTENING, LIVE (D1786): above the shown chat's composer.
-  const listenView = <ListenLive mark={p.listening} onStop={p.onStopListening} />;
+  const listenView = <ListenLive mark={p.listening} onStop={p.onStopListening} onOpenNotes={p.onOpenNotes} />;
   let body: ReactNode = null;
   if (!v) {
     body = null;

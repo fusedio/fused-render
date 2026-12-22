@@ -276,3 +276,28 @@ describe("the boot decision", () => {
     expect(posted.map((m) => JSON.parse(m))).toEqual([{ op: "hello", v: 1, keys: [...helloKeys(null).slice(0, 5), expect.any(String)] }]);
   });
 });
+
+describe("call events (D1791, D1792)", () => {
+  test("call-cards: checked, capped to the last 4, a bad chat id dropped", () => {
+    const card = (i: number) => ({ id: "q" + i, who: "Sina", question: "Q?", state: "answered", answer: "a", note: "", chat: "s1", at: 5 });
+    const ev = parseBrowserNativeEvent({ type: "call-cards", id: "w3", cards: [card(1), card(2), card(3), card(4), { ...card(5), chat: "a b", who: "" }, { id: "x", state: "odd" }] });
+    expect(ev?.type).toBe("call-cards");
+    const cards = (ev as { cards: { id: string; who: string; chat: string }[] }).cards;
+    expect(cards.map((c) => c.id)).toEqual(["q3", "q4", "q5"]);
+    expect(cards[2]).toMatchObject({ who: "Someone", chat: "" });
+    expect(parseBrowserNativeEvent({ type: "call-cards", id: "w3", cards: "no" })).toEqual({ type: "call-cards", id: "w3", cards: [] });
+  });
+  test("call-chat needs a session id; call-notes falls back to pending", () => {
+    expect(parseBrowserNativeEvent({ type: "call-chat", id: "w3", chat: "abc-1" })).toEqual({ type: "call-chat", id: "w3", chat: "abc-1" });
+    expect(parseBrowserNativeEvent({ type: "call-chat", id: "w3", chat: "a b" })).toBeNull();
+    expect(parseBrowserNativeEvent({ type: "call-notes", id: "w3", state: "odd", site: "meet.google.com", path: "/x-notes.md", chat: 3, shown: 1 })).toEqual({
+      type: "call-notes",
+      id: "w3",
+      state: "pending",
+      site: "meet.google.com",
+      path: "/x-notes.md",
+      chat: "",
+      shown: false,
+    });
+  });
+});

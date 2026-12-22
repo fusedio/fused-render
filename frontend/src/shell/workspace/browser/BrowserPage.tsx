@@ -48,11 +48,11 @@ import { useDocumentTitle } from "@platform/lib/hooks";
 import { isMod } from "@platform/lib/platform";
 import { isTabHidden, TAB_VISIBILITY_EVENT } from "@platform/lib/pause-while-hidden";
 import { navigateUrl } from "@platform/lib/router";
-import { useWorkspacePlace, workspaceHost, type BrowserPort, type WorkspaceBrowserApi } from "@platform/lib/workspace-bridge";
+import { usePanelOpen, useWorkspacePlace, workspaceHost, type BrowserPort, type WorkspaceBrowserApi } from "@platform/lib/workspace-bridge";
 import { getBrowserSite } from "@platform/lib/api";
 import { profileById, profilesNeedRestart, restartForProfiles, useBrowserProfiles } from "@platform/lib/browser-profiles";
 import { displayName } from "@platform/lib/flavor";
-import type { BrowserNativeEvent, BrowserPickedElement } from "@platform/lib/browser-native";
+import type { BrowserNativeEvent, BrowserPickedElement, CallCard } from "@platform/lib/browser-native";
 import { useCanvasesFeature } from "@apps/canvases/feature-flag";
 import {
   adoptIdOf,
@@ -84,6 +84,12 @@ import { openProfileMenu, ProfileButton, ProfileGone } from "./ProfileButton";
 import { ListenControl, useListenOffered } from "./ListenControl";
 import { originOf, permHintText, rawHostOf, type CaptureMark, type ListenMark } from "./browser-lib";
 import { SitePermissionsControl, type SitePerms } from "./SitePermissions";
+// Suggestion pills on the page while the panel is closed (D1784, BT-29).
+import { PagePills, usePagePillsOn } from "./PagePills";
+// Questions from the call and their answers over the page (D1791, BT-34).
+import { CallCards } from "./CallCards";
+import { addDismissed, dismissKey, pagePillsAsk, readDismissed } from "./page-pills-lib";
+import { notePillClick, type PillTarget } from "@apps/claude/ui/SuggestionPills";
 import { useTabProfile } from "./use-tab-profile";
 
 type Status =
@@ -188,6 +194,19 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
   const [permHint, setPermHint] = useState<string | null>(null);
   const endPermHint = useCallback(() => setPermHint(null), []);
   const listenOffered = useListenOffered();
+  // THE PILLS ON THE PAGE (D1784): the panel's state, the page's own full
+  // screen, the preference, and this session's dismissed sites.
+  const panelOpen = usePanelOpen(!!api);
+  const [fullscreen, setFullscreen] = useState(false);
+  // The question cards over the page while the tab listens (D1791, BT-34).
+  const [callCards, setCallCards] = useState<CallCard[]>([]);
+  const pagePillsOn = usePagePillsOn(!!api);
+  const [pillsHidden, setPillsHidden] = useState(() => readDismissed(sessionStore()));
+  useEffect(() => {
+    const sync = () => setPillsHidden(readDismissed(sessionStore()));
+    window.addEventListener("storage", sync);
+    return () => window.removeEventListener("storage", sync);
+  }, []);
   // Either switch going off (the preference, Browser tabs) clears this tab's
   // pill at once; native ends the session too (SPEC BT-26).
   useEffect(() => {
@@ -453,6 +472,16 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
         // A late answer for the page before this one is dropped.
         if (e.site !== rawHostOf(viewUrl.current)) return;
         setSitePerms({ site: e.site, perms: e.perms, reload: e.reload });
+        return;
+      case "fullscreen":
+        setFullscreen(e.on);
+        return;
+      case "call-cards":
+        setCallCards(e.cards);
+        return;
+      case "call-chat":
+        // A chat a call started for this tab (D1791/D1792): the tab carries it.
+        workspaceHost()?.bindTabChat?.(window, e.chat);
         return;
       default:
         // `close`: the host closes this tab.
@@ -1191,6 +1220,30 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
         <ProfileButton api={api} profile={tab.profile} on={tab.on} url={startPage ? null : url} />
         {loading && <div className="browser-progress" aria-hidden="true" />}
       </div>
+      <CallCards
+        cards={callCards}
+        slotRef={slotRef}
+        hidden={!api || !tab.on || tab.gone || fullscreen}
+        listening={heard !== null}
+        onOpenChat={(chat) => workspaceHost()?.openTabChat?.(window, chat)}
+      />
+      {(() => {
+        const key = dismissKey(url, startPage);
+        const ask =
+          !!api && tab.on && !tab.gone && !!key && pagePillsAsk({ on: pagePillsOn, panelOpen, fullscreen, dismissed: pillsHidden.has(key) });
+        const target: PillTarget | null = ask ? { url: url ?? "", profile: tab.profile, start: startPage, site: null } : null;
+        return (
+          <PagePills
+            target={target}
+            slotRef={slotRef}
+            onPick={(p) => {
+              notePillClick(target, p);
+              workspaceHost()?.runTabPill?.(window, p.prompt);
+            }}
+            onDismiss={() => setPillsHidden(addDismissed(sessionStore(), key))}
+          />
+        );
+      })()}
       <div id="content" className="browser-content">
         <div
           ref={slotRef}
@@ -1230,4 +1283,13 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
       </div>
     </>
   );
+}
+
+/** The window's session storage (shared by its tab frames), or null. */
+function sessionStore(): Storage | null {
+  try {
+    return window.sessionStorage;
+  } catch {
+    return null;
+  }
 }

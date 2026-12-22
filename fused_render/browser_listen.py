@@ -49,10 +49,21 @@ THE PIECES:
 
 The panel's live view gets both channels' levels and the last lines
 (`Session.live`, a `listen-live` event 4 times a second, D1786). Later steps
-hang off `subscribe` (live segments for suggestion pills) and
-`tell_others_on_call` (the notice to the others on the call: NOT BUILT).
-Frames on change (a screen share or the main video changing a lot) are not
-built yet: the chat sees the call with `browser_screenshot` when it asks.
+hang off `subscribe` (live segments: the call's suggestion pills,
+`browser_live_pills`, D1782) and `tell_others_on_call` (the notice to the
+others on the call: NOT BUILT).
+
+THE SHARED SCREEN CHANGING (D1783, `browser_screen`): apart from the audio
+hook, a small script in an isolated world of the page (the page cannot see
+it) samples the largest playing <video> (the shared screen or the main
+speaker) every SAMPLE_S into a 32x18 grayscale canvas that never enters the
+page; `TabSource` pulls the 576 bytes with the audio. `ScreenWatch` decides:
+a big change that then settles (a slide change) is one "[screen changed
+HH:MM:SS]" line in the transcript, which the chat reads with
+`browser_transcript` and can follow with `browser_screenshot`. No picture is
+ever sent to the model by this. A video whose frames are cross-origin
+(tainted) is skipped after one try, with one log line. Nothing runs while
+listening is off.
 """
 from __future__ import annotations
 
@@ -63,6 +74,7 @@ import logging
 import os
 import re
 import subprocess
+import sys
 import threading
 import time
 from collections import deque
@@ -966,6 +978,11 @@ def forget_view(owner, vid: str) -> None:
         _PRIMED.pop((id(owner), vid), None)
 
 
+# ---- the shared screen changing (D1783): `browser_screen` -------------------------------
+
+from fused_render.browser_screen import FRAME_BYTES, SAMPLE_S, ScreenWatch, Sampler, frame_diff  # noqa: E402,F401
+
+
 class TabSource:
     """What the tab plays, pulled from the page's capture (HOOK_JS).
     ``feed(pcm16)`` gets 16 kHz mono signed 16-bit PCM on this source's
@@ -982,6 +999,10 @@ class TabSource:
         self._spk_ctx = None
         self._spk_next = 0.0
         self._thread = threading.Thread(target=self._run, name="listen-tab", daemon=True)
+        #: `on_frame(frame_bytes, info)` for each screen sample (D1783); set
+        #: by the session; `_screen` its sampler (`browser_screen`).
+        self.on_frame = None
+        self._screen = None
 
     def start(self) -> None:
         self._thread.start()
@@ -1073,6 +1094,7 @@ class TabSource:
                         logger.info("%s", diag_line(value))
                     if pcm:
                         self._feed(base64.b64decode(pcm))
+                self._screen_step()
             except RuntimeError as exc:
                 # The page went with a navigation, or the tab is gone
                 # (`has_view` decides at the next inject).
@@ -1098,6 +1120,18 @@ class TabSource:
                                                                    "contextId": self._spk_ctx}, timeout=3.0)
             except Exception:  # noqa: BLE001 — gone with the page
                 pass
+        if self._screen is not None:
+            self._screen.stop()
+
+    def _screen_step(self) -> None:
+        """The screen sampler's last sample, handed to `on_frame` (D1783)."""
+        if self.on_frame is None:
+            return
+        if self._screen is None:
+            self._screen = Sampler(self.owner, self.vid)
+        value = self._screen.step()
+        if value is not None:
+            self.on_frame(value.pop("frame", b""), value)
 
 
 def _main(fn):
@@ -1338,6 +1372,8 @@ class Session:
         #: Closed because listening is no longer allowed: not a word more
         #: is kept, not even the recognisers' last lines.
         self._hard = False
+        self._screen = ScreenWatch()
+        self.screen = {"samples": 0, "cost_ms": 0.0, "tainted": False, "markers": 0}
         #: The live view's numbers (D1786): each channel's loudest level
         #: since the last tick, when it was last voiced, the capture's counts.
         self._level = {WHO_TAB: 0.0, WHO_MIC: 0.0}
@@ -1368,6 +1404,7 @@ class Session:
         tab = FACTORIES["tab"](self.owner, self.vid, self.site, lambda pcm: self._feed(WHO_TAB, pcm),
                                self._left, self._on_tab_info)
         self._sources.append(tab)
+        tab.on_frame = self._frame
         tab.start()
         tell_others_on_call(self)
         self._start_mic()
@@ -1603,6 +1640,36 @@ class Session:
         self._tell()
 
     # -- segments
+    # -- the shared screen (D1783)
+    def _frame(self, frame: bytes, info: dict) -> None:
+        if self._closed:
+            return
+        tainted = bool(info.get("tainted"))
+        if tainted and not self.screen["tainted"]:
+            logger.info("listen: tab %s video frames are cross-origin; screen changes not watched", self.vid)
+        self.screen.update(samples=int(info.get("samples") or 0),
+                           cost_ms=round(float(info.get("cost") or 0), 2), tainted=tainted)
+        if not frame:
+            return
+        at = self._screen.feed(frame, time.time())
+        if at is not None:
+            self.screen_changed(at)
+
+    def screen_changed(self, t: float) -> None:
+        """One "[screen changed HH:MM:SS]" line in the transcript."""
+        stamp = time.strftime("%H:%M:%S", time.localtime(t))
+        seg = {"t": round(t, 2), "who": "Screen", "text": "[screen changed %s]" % stamp,
+               "final": True, "kind": "screen"}
+        with self._lock:
+            if self._closed:
+                return
+            seg["id"] = self.next_id
+            self.next_id += 1
+            self.segments.append(seg)
+            self.screen["markers"] += 1
+        self._write(seg)
+        _publish({"type": "screen", "tab": self.key(), "site": self.site, "segment": dict(seg)})
+
     def _segment(self, who: str, start_s: float, end_s: float, text: str, final: bool) -> None:
         text = _clean(text)
         if not text or self._hard or self._closed and not final:
@@ -1660,7 +1727,9 @@ class Session:
                 if fresh:
                     fh.write("# Call on %s, %s\n\n" % (self.site, time.strftime("%Y-%m-%d %H:%M", time.localtime(self.started))))
                 stamp = time.strftime("%H:%M:%S", time.localtime(seg["t"]))
-                if seg.get("event"):
+                if seg.get("kind") == "screen":
+                    fh.write("- %s _screen changed_\n" % stamp)
+                elif seg.get("event"):
                     fh.write("- %s _%s_\n" % (stamp, seg["text"].replace("\n", " ")))
                 else:
                     fh.write("- %s **%s:** %s\n" % (stamp, seg.get("speaker") or seg["who"], seg["text"].replace("\n", " ")))
@@ -1728,12 +1797,35 @@ class Session:
             self.partial.clear()
         logger.info("listen: tab %s off (%s)", self.vid, reason)
         self._tell()
-        _publish({"type": "state", "tab": self.key(), "site": self.site, "state": OFF})
+        _publish(dict({"type": "state", "tab": self.key(), "site": self.site, "state": OFF},
+                      **self.ended_facts(reason, hard)))
+
+    def ended_facts(self, reason: str, hard: bool) -> dict:
+        """What the OFF event carries for the meeting notes (D1792): why it
+        ended, whether listening was no longer allowed (``hard``: nothing is
+        sent then), the transcript file, its first and last final lines'
+        times, how many, and the speakers the call's captions named."""
+        with self._lock:
+            spoken = [s for s in self.segments if s.get("who") in (WHO_TAB, WHO_MIC)]
+            me = getattr(self, "_me", "") or ""
+            speakers = []
+            # Names the call gave: who spoke, and who joined (D1787).
+            for s in self.segments:
+                name = s.get("speaker")
+                if s.get("who") == WHO_MIC or (s.get("who") == WHO_CALL and s.get("event") != "joined"):
+                    continue
+                if name and name not in ("Someone", me) and name not in speakers:
+                    speakers.append(name)
+        return {"reason": reason, "hard": bool(hard), "file": self.file, "since": self.started,
+                "profile": self.profile, "lines": len(spoken),
+                "first_t": spoken[0]["t"] if spoken else None, "last_t": spoken[-1]["t"] if spoken else None,
+                "speakers": speakers[:20]}
 
     def snapshot(self) -> dict:
         with self._lock:
             return {"state": self.state, "detail": self.detail, "site": self.site,
-                    "since": self.started, "lines": len(self.segments), "file": self.file}
+                    "since": self.started, "lines": len(self.segments), "file": self.file,
+                    "screen": dict(self.screen)}
 
 
 # ---- the module's API -------------------------------------------------------------------
@@ -1758,6 +1850,14 @@ def _publish(event: dict) -> None:
             fn(event)
         except Exception:  # noqa: BLE001 — a listener never breaks listening
             logger.debug("listen: a subscriber failed", exc_info=True)
+
+
+def tab_listening(vid: str) -> bool:
+    """Is view ``vid``'s switch on (starting or listening) in any window? The
+    call pills' privacy gate (D1782)."""
+    with _LOCK:
+        sessions = [s for (_oid, v), s in _SESSIONS.items() if v == vid]
+    return any(s.state in (STARTING, LISTENING) and not s._closed for s in sessions)
 
 
 def session_of(owner, vid: str) -> Session | None:
@@ -1788,6 +1888,18 @@ def start(owner, vid: str, by: str = "person") -> dict:
         _SESSIONS[(id(owner), vid)] = session
     _ensure_watch()
     session._set(STARTING, None)
+    try:
+        # The call's suggestion pills hear its lines from now on (D1782),
+        # its questions may be answered (D1791) and its end makes notes
+        # (D1792); the window is remembered for their events.
+        from fused_render import browser_call_answers, browser_call_chat, browser_call_notes, browser_live_pills
+
+        browser_call_chat.remember_owner(owner, vid, state.get("chat"))
+        browser_live_pills.ensure()
+        browser_call_answers.ensure()
+        browser_call_notes.ensure()
+    except Exception:  # noqa: BLE001 — none of them is needed to listen
+        logger.debug("listen: call helpers not installed", exc_info=True)
     try:
         session.start()
     except Exception:  # noqa: BLE001 — a broken start is an error line, not a crash
@@ -1843,6 +1955,11 @@ def _watch() -> None:
                 return
         try:
             stop_if_disabled()
+            # …and the call's pills, when their own switch went off (D1782).
+            for name in ("fused_render.browser_live_pills", "fused_render.browser_call_answers"):
+                mod = sys.modules.get(name)
+                if mod is not None:
+                    mod.stop_if_disabled()   # …and the call's answers (D1791)
         except Exception:  # noqa: BLE001 — the watchdog never dies on one bad read
             logger.debug("listen: watchdog step failed", exc_info=True)
 

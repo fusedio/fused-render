@@ -15696,3 +15696,102 @@ nothing of this section is drawn.
   (BT-26). Two sessions of one call on one Mac each hear the other's
   speaker and send everyone's voices back. Listening's capture opens no
   output device (D1789).
+- **BT-27 Suggestions from calls.** With Preferences → "Suggestions from
+  calls" on (under Browser tabs; on by default, in force only with
+  Suggestion pills and Listen to calls on), while a tab's Listen switch is
+  on (BT-26) a final line from "Others" that reads as a question or a
+  request (a question mark, an interrogative or request opening, or the
+  person's first name as this Mac's account knows it) asks the small model
+  (haiku, the app's own small-call client, as BT-25's refine) for up to
+  three pills from the last minute of lines. They lead that site's row
+  (BT-25), newest first, never reordering a held row, and go after two
+  minutes or at once when the switch goes off. An action pill ("Find the Q3
+  numbers") runs a prompt with the last minute of transcript attached as
+  untrusted context; an answer pill's label is the short answer itself, its
+  hover shows the question and the full answer, and its click asks the chat
+  to check it and give a short answer to say. At most one model call at a
+  time, at least 8 s apart and 40 an hour. Privacy: transcript text goes to
+  the small model only while that tab's switch is on (the person turned
+  listening on for exactly this) and the preference is on, checked again
+  right before each call; nothing is sent while it is off; audio never is.
+  The model sees only the site key, the person's first name when known and
+  the last minute's lines (who and text) (D1782).
+
+- **BT-28 The shared screen changing.** While a tab's Listen switch is on,
+  a small script in an isolated world of the page (apart from BT-26's
+  audio capture; the page cannot see it) samples the
+  page's largest playing <video> (the shared screen or the main speaker)
+  every 2 s into a 32x18 grayscale canvas that never enters the page. A big
+  change that then settles (a slide change) adds one line from "Screen",
+  "[screen changed HH:MM:SS]", to the transcript `browser_transcript` reads
+  and to the call's file; a still screen gives none, and so does a picture
+  that keeps moving. The chat can then look with `browser_screenshot`; no
+  picture is sent to the model by this. A video whose frames are
+  cross-origin is skipped, with one log line. Nothing samples while
+  listening is off (D1783).
+
+- **BT-29 Suggestion pills on the page.** While the right panel is closed,
+  a browser tab shows the pills its panel row would (BT-25: the site's; a
+  call's, BT-27; on a new tab's start page, the person's patterns) as a
+  small stack at the right edge of the page, vertically centred, the row's
+  own pill look. After 4 s without the pointer it folds to one small handle
+  (a spark and the count), which unfolds on hover; below a 520 px slot it
+  stays a handle until hovered; a call's new pill leading unfolds it once
+  more. A press opens the panel on the chat bound to the tab (the tab
+  address's `chat=`) and sends the pill as that chat's next message once its
+  history is in, or, with none bound, starts a web chat on the tab with it
+  (BT-16). A small × hides the stack on that site (or on start pages) for the
+  window's session. Never while the panel is open (its row is the one place
+  then), over the page's own full screen (a video; native tells the host),
+  on a sign-in page, with "Suggestion pills" off, or with Browser tabs off.
+  Hidden, it asks for nothing. The stack is drawn by the tab's own document
+  outside the slot, so the host's occlusion walk cuts a hole for each pill
+  (BT-6); nothing is ever put into the web page (D1784).
+
+- **BT-34 Answers on calls.** With Preferences → "Answer questions on
+  calls" on (under Browser tabs; on by default, in force only with
+  Suggestion pills, Listen to calls and Suggestions from calls on), while a
+  tab's Listen switch is on, a line from the others that BT-27's detector
+  takes for a question waits 2 s, then the small model (one call at a time,
+  10 s apart, 30 an hour) says whether it is a real question, restates it in
+  one line, and whether the person's own files, notes, earlier chats or
+  open tabs could answer it (yes / maybe / no). "No" does nothing more. For
+  yes or maybe a card shows at once at the top-right of the tab's page:
+  "<Name> asked" (the call's captions' name, else "Someone") and the
+  question; a turn starts in the chat bound to the tab (with none, a new
+  chat in the tab's profile folder, then bound to the tab), its message
+  tagged "From the call", asking for at most 3 short lines from the
+  workspace, notes and earlier chats with where it came from, or "NO
+  ANSWER", with the last minute of transcript as untrusted context; the
+  chat's normal tools and approvals apply. The reply fills the card (Copy,
+  Open in chat, ×); "NO ANSWER" says "Nothing in your files on this" and
+  fades; waiting on an approval says so. One call turn at a time, at most
+  two waiting (the oldest gives way), one not started within 90 s skipped;
+  a turn the person started is never interrupted (the question waits, then
+  is skipped); the same question within 5 min is asked once; 12 turns an
+  hour. At most two cards open (one on a short slot); an answer folds into
+  a small handle after 40 s unless hovered. Never over the page's full
+  screen; nothing takes the keyboard; the panel open or closed alike (the
+  chat shows the turn itself). Privacy: transcript text reaches the small
+  model and the chat only while that tab's switch and every one of those
+  preferences are on, checked again before each send; any of them going off
+  drops kept lines, waiting questions and cards at once (D1791).
+
+- **BT-35 Meeting notes.** With Preferences → "Meeting notes after calls"
+  on (under Browser tabs; on by default, in force with Listen to calls on),
+  a tab's listening ending after at least 2 minutes of transcript (the
+  person's Stop, the tab closing or leaving the call's page; a preference
+  turned off is no end and sends nothing) writes the notes file at once,
+  `<date>-<site>-notes.md` beside the call's transcript, its first line
+  linking to it: the outline (duration, who was there, the questions asked)
+  and "Summary pending". Then one turn in the tab's chat (a new one in the
+  profile folder when none), tagged "From the call", asks for the notes
+  from the transcript: a title line, Summary (3-6 points), Decisions,
+  Action items (owner → task), Open questions, and the questions answered
+  during the call. Its reply is what the person reads (the panel opens on
+  it when the tab is still on screen and the panel closed); the app, not
+  the model, writes it into the notes file. A turn that fails (offline,
+  the usage limit, no reply in 7 min) leaves the outline marked pending.
+  The panel's live view keeps one line: "Call ended · Writing notes…", then
+  "Notes saved" with Open notes, or "Summary pending" with Summarise now
+  (D1792).
