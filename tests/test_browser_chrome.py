@@ -248,9 +248,13 @@ def test_state_back_and_a_failed_load(rig):
     state = [e for e in rig.events if e["type"] == "state"][-1]
     assert (state["url"], state["loading"], state["back"]) == (WEB, False, False)  # a blank start is no page
     rig.cdp.answers["Runtime.evaluate"] = {"result": {"type": "string", "value": "ERR_CONNECTION_REFUSED"}}
+    rig.event("T1", "Page.frameStartedNavigating", frameId="T1", navigationType="differentDocument")
     rig.event("T1", "Page.frameNavigated", frame={"id": "T1", "url": "chrome-error://chromewebdata/", "unreachableUrl": "http://x.test/"})
     rig.event("T1", "Page.frameStoppedLoading", frameId="T1")
-    assert rig.events[-1] == {"type": "fail", "id": "w1", "url": "http://x.test/", "code": -102, "text": "ERR_CONNECTION_REFUSED"}
+    fail = {"type": "fail", "id": "w1", "url": "http://x.test/", "code": -102, "text": "ERR_CONNECTION_REFUSED"}
+    # Told before the load is over: a page that never came is no visit.
+    before = [e for e in rig.events[:rig.events.index(fail)] if e.get("url") == "http://x.test/"]
+    assert all(e["loading"] for e in before) and not rig.events[-1]["loading"]
 
 
 def test_a_popup_needs_a_press_and_keeps_its_target(rig):

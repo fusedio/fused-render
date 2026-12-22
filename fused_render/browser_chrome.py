@@ -78,6 +78,8 @@ logger = logging.getLogger(__name__)
 IDLE_STOP_S = 300.0
 #: How often the switch is looked at while anything runs.
 WATCH_S = 1.0
+#: How often the pages' titles are read (`ProfileChrome._titles`).
+TITLES_S = 1.0
 #: A slot being dragged to a new size resizes the page at most this often.
 RESIZE_S = 0.08
 #: The person's own browser is where a frame is shown: past 2x a JPEG costs
@@ -780,20 +782,23 @@ class Page:
     def _stopped(self, p: dict, session: str) -> None:
         if not self._main(p, session):
             return
-        self.loading = False
-        self._moved()
-        failed, self.failed = self.failed, None
-        if failed is None:
-            self.error = ""
-            return
-        if self.error:
-            text, self.error = self.error, ""
-            self.tabs.view_failed(self.vid, -2, failed, text)
+        failed, own, self.error = self.failed, self.error, ""
+
+        def over(code: int = 0, text: str = "") -> None:
+            # A failure is told before the load is: a page that never came is
+            # no visit.
+            if failed is not None:
+                self.tabs.view_failed(self.vid, code, failed, text)
+            self.loading = False
+            self._moved()
+
+        if failed is None or own:
+            over(-2, own)
             return
 
         def why(result, _error) -> None:
             name = bp.devtools_value(json.dumps(result)) if result else None
-            self.tabs.view_failed(self.vid, _ERRORS.get(name or "", -2), failed, name or "")
+            over(_ERRORS.get(name or "", -2), name or "")
 
         self.call("Runtime.evaluate", {"returnByValue": True, "expression":
                                        "((document.body||{}).innerText||'').match(/\\bERR_[A-Z_]+/)?.[0]||''"}, why)
@@ -807,6 +812,8 @@ class Page:
             self.back, self.forward = at > first, at + 1 < len(entries)
             if at < len(entries) and not self.failed:
                 self.title = str(entries[at].get("title") or "")
+                if not self.loading:  # a load that was stopped left the page where it was
+                    self.url = str(entries[at].get("url") or self.url)
             self.tabs.view_changed(self.vid)
 
         self.tabs.view_changed(self.vid)
@@ -893,6 +900,7 @@ class ProfileChrome:
         self._creating: dict[str, Page] = {}
         self._unclaimed: dict[str, str] = {}
         self._blank: str | None = None
+        self._reading = False
 
     def run(self, fn) -> None:
         """``fn`` once Chrome is up (now, if it is)."""
@@ -983,6 +991,8 @@ class ProfileChrome:
         if self._blank:  # the page Chrome came up on is nobody's
             self.cdp.call("Target.closeTarget", {"targetId": self._blank})
             self._blank = None
+        if not self._reading:
+            self._titles()
 
     def forget(self, page: Page) -> None:
         self.pages.discard(page)
@@ -1012,12 +1022,6 @@ class ProfileChrome:
             return
         if method == "Target.attachedToTarget":
             self._came(p)
-        elif method == "Target.targetInfoChanged":
-            info = p.get("targetInfo") or {}
-            page = next((x for x in self.pages if x.target == info.get("targetId")), None)
-            if page is not None and info.get("title") != page.title and not page.failed:
-                page.title = str(info.get("title") or "")
-                page.tabs.view_changed(page.vid)
         elif method == "Target.targetDestroyed":
             page = next((x for x in self.pages if x.target == p.get("targetId")), None)
             if page is not None and not page.gone:
@@ -1025,6 +1029,25 @@ class ProfileChrome:
                 page.tabs.view_wants_close(page.vid)
         elif method == "Browser.downloadProgress":
             self._progress(p)
+
+    def _titles(self) -> None:
+        """A page that renames itself ("(3) Inbox") sends no event (measured,
+        Chrome 159): every page's title is read once a second, in one call."""
+        if self.cdp is None or not self.pages:
+            self._reading = False
+            return
+        self._reading = True
+
+        def got(result, _error) -> None:
+            names = {t.get("targetId"): t.get("title") for t in (result or {}).get("targetInfos") or []}
+            for page in list(self.pages):
+                title = names.get(page.target)
+                if title and title != page.title and not page.failed and not page.loading:
+                    page.title = str(title)
+                    page.tabs.view_changed(page.vid)
+            self.host.loop.after(TITLES_S, self._titles)
+
+        self.cdp.call("Target.getTargets", {"filter": [{"type": "page"}]}, None, got)
 
     def _came(self, p: dict) -> None:
         info, sid = p.get("targetInfo") or {}, p.get("sessionId")

@@ -652,7 +652,7 @@ function AskDialog({ ask, onAnswer, onFiles }: { ask: PageAsk; onAnswer: (more: 
           </DialogHeader>
           {(ask.kind === "prompt" || ask.kind === "auth" || ask.again) && (
             <div className="flex flex-col gap-3 px-6 pb-5">
-              {ask.kind === "prompt" && <Input autoFocus aria-label="Your answer" value={text} onChange={(e) => setText(e.currentTarget.value)} />}
+              {ask.kind === "prompt" && <Input autoFocus aria-label="Your answer" value={text} onFocus={(e) => e.currentTarget.select()} onChange={(e) => setText(e.currentTarget.value)} />}
               {ask.kind === "auth" && (
                 <>
                   <Input autoFocus aria-label="User name" placeholder="User name" autoComplete="off" value={user} onChange={(e) => setUser(e.currentTarget.value)} />
