@@ -887,6 +887,25 @@
   box-shadow: 0 0 0 1.5px var(--bg);
 }
 
+/* This tab's call has a new question or answer not seen yet (D1793): an
+   accent dot where the notes count sits, out of flow for the same reasons,
+   gone once the tab is shown. */
+.ws-tab-attention {
+  position: absolute;
+  top: calc(50% - 10px - 0.5px);
+  left: 26px;
+  transform: translateX(-100%);
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 1.5px var(--bg-alt);
+  pointer-events: none;
+}
+.ws-tab[data-icon-only]:not(.is-active):not(.is-pinned) > .ws-tab-attention {
+  left: calc(50% + 9px);
+}
+
 /* A page of this tab uses the camera or microphone (D1788): a small badge on
    the icon's LOWER corner (the notes count holds the upper one), out of flow
    for the same reasons, in the recording red: what leaves the Mac. */

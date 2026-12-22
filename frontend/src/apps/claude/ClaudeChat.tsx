@@ -232,6 +232,7 @@ import { queueCaption } from "@platform/lib/queue";
 import { chipPath, hasWhereTag, homeSplit, homeTask, isTasksUrl, ownPlace, placeTabHref, railScope, standsOn, switchToneOf } from "@shell/claude-rail/claude-rail-lib";
 import { PanelHomeContext } from "./ui/panel-home";
 import { notePillClick, SuggestionPills, useSuggestionPills, type Pill } from "./ui/SuggestionPills";
+import { CallQuestions } from "./ui/CallQuestionBlock";
 import { hasBrowserTools, pillTargetOf } from "./ui/pills-lib";
 import { PILL_RUN_EVENT, takePillFollowUp } from "@platform/lib/pill-run";
 import { taskInPane } from "./ui/list-rows";
@@ -5902,13 +5903,26 @@ function ChatBody(props: ChatBodyProps) {
       ? pillTargetOf(chatWeb, !inChat)
       : null;
   const pillRead = () => (file ? pillTargetOf(webStartFor(props.newTaskHere, file), !inChat) : null);
-  const { pills, hold: holdPills } = useSuggestionPills(pillTarget, pillRead);
+  const { pills, questions: callQuestions, hold: holdPills } = useSuggestionPills(pillTarget, pillRead);
   const pickPill = (p: Pill) => {
     notePillClick(pillTarget, p);
     card.onSend(p.prompt, { model: card.controls.model, effort: card.controls.effort, permission: card.controls.permission });
   };
   const running =
     state.status === "running" || state.status === "starting" || state.status === "stopping";
+  // A CALL'S QUESTIONS (D1793): their own block above the pills, never mixed
+  // into them, on the home and in a chat. Lookups run apart from this chat;
+  // only what is handed to the chat waits for a running turn.
+  const callBlock = () =>
+    callQuestions.length ? (
+      <CallQuestions
+        questions={callQuestions}
+        actions={{
+          chatBusy: running || !!card.blocked || !!ann.locked || attach.items.length > 0,
+          handoff: (prompt) => card.onSend(prompt, { model: card.controls.model, effort: card.controls.effort, permission: card.controls.permission }),
+        }}
+      />
+    ) : null;
   // A PILL PRESSED ON THE TAB'S PAGE FOR THIS CHAT (D1784; platform/lib
   // pill-run): taken once this chat is on screen in the panel with its
   // history in — a fresh turn when idle, else a follow-up into the run.
@@ -8536,6 +8550,7 @@ function ChatBody(props: ChatBodyProps) {
               />
             ) : null}
             {!compact ? composerTop : null}
+            {!compact && pillTarget ? callBlock() : null}
             {!compact && pillTarget ? (
               // A running turn, a blocked composer or a draft with attachments
               // holds the pills: they send a new message of their own words.
@@ -8604,6 +8619,7 @@ function ChatBody(props: ChatBodyProps) {
                   actionsRow: (
                     <>
                       {composerTop}
+                      {callBlock()}
                       <SuggestionPills pills={pills} disabled={!!ann.locked || !!card.blocked || attach.items.length > 0} onPick={pickPill} onHold={holdPills} />
                     </>
                   ),

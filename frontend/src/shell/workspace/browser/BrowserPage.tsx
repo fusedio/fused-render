@@ -52,7 +52,7 @@ import { usePanelOpen, useWorkspacePlace, workspaceHost, type BrowserPort, type 
 import { getBrowserSite } from "@platform/lib/api";
 import { profileById, profilesNeedRestart, restartForProfiles, useBrowserProfiles } from "@platform/lib/browser-profiles";
 import { displayName } from "@platform/lib/flavor";
-import type { BrowserNativeEvent, BrowserPickedElement, CallCard } from "@platform/lib/browser-native";
+import type { BrowserNativeEvent, BrowserPickedElement } from "@platform/lib/browser-native";
 import { useCanvasesFeature } from "@apps/canvases/feature-flag";
 import {
   adoptIdOf,
@@ -87,9 +87,9 @@ import { SitePermissionsControl, type SitePerms } from "./SitePermissions";
 // Suggestion pills on the page while the panel is closed (D1784, BT-29).
 import { PagePills, usePagePillsOn } from "./PagePills";
 // Questions from the call and their answers over the page (D1791, BT-34).
-import { CallCards } from "./CallCards";
+import { CallCards, useCallAttention } from "./CallCards";
 import { addDismissed, dismissKey, pagePillsAsk, readDismissed } from "./page-pills-lib";
-import { notePillClick, type PillTarget } from "@apps/claude/ui/SuggestionPills";
+import { notePillClick, useSuggestionPills, type PillTarget } from "@apps/claude/ui/SuggestionPills";
 import { useTabProfile } from "./use-tab-profile";
 
 type Status =
@@ -198,8 +198,6 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
   // screen, the preference, and this session's dismissed sites.
   const panelOpen = usePanelOpen(!!api);
   const [fullscreen, setFullscreen] = useState(false);
-  // The question cards over the page while the tab listens (D1791, BT-34).
-  const [callCards, setCallCards] = useState<CallCard[]>([]);
   const pagePillsOn = usePagePillsOn(!!api);
   const [pillsHidden, setPillsHidden] = useState(() => readDismissed(sessionStore()));
   useEffect(() => {
@@ -475,9 +473,6 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
         return;
       case "fullscreen":
         setFullscreen(e.on);
-        return;
-      case "call-cards":
-        setCallCards(e.cards);
         return;
       case "call-chat":
         // A chat a call started for this tab (D1791/D1792): the tab carries it.
@@ -1005,6 +1000,21 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
     input?.blur();
   };
   const omni = useOmnibox({ enabled: !!api, blank: !url || startPage, home, canvasesOn, inputRef, onPick: pickRow });
+  // ONE POLL FOR THE PAGE (D1784, D1793): the pill stack's pills while it may
+  // show, and a call's questions while this tab listens — whether or not the
+  // panel is open or the tab is the one on screen, so a question arriving
+  // here can mark the tab in the strip. The cards show only with the panel
+  // closed (its block is the one place then).
+  const dismissedKey = dismissKey(url, startPage);
+  const pillsAsk =
+    !!api && tab.on && !tab.gone && !!dismissedKey && pagePillsAsk({ on: pagePillsOn, panelOpen, fullscreen, dismissed: pillsHidden.has(dismissedKey) });
+  const callAsk = !!api && tab.on && !tab.gone && pagePillsOn && !!heard && heard.state !== "error" && !startPage;
+  const pollTarget: PillTarget | null = pillsAsk || callAsk ? { url: url ?? "", profile: tab.profile, start: startPage, site: null } : null;
+  const pollRef = useRef(pollTarget);
+  pollRef.current = pollTarget;
+  const page = useSuggestionPills(pollTarget, () => pollRef.current, { noSignin: true });
+  const callQuestions = callAsk ? page.questions : [];
+  useCallAttention(callQuestions);
 
   // THE FIELD TAKES THE KEYBOARD. From a press on it: the press's release
   // decides the selection. Handed back by the window's return: its text and
@@ -1221,29 +1231,22 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
         {loading && <div className="browser-progress" aria-hidden="true" />}
       </div>
       <CallCards
-        cards={callCards}
+        questions={callQuestions}
         slotRef={slotRef}
-        hidden={!api || !tab.on || tab.gone || fullscreen}
-        listening={heard !== null}
-        onOpenChat={(chat) => workspaceHost()?.openTabChat?.(window, chat)}
+        hidden={!api || !tab.on || tab.gone || fullscreen || panelOpen}
+        onHandoff={(prompt) => workspaceHost()?.runTabPill?.(window, prompt)}
       />
-      {(() => {
-        const key = dismissKey(url, startPage);
-        const ask =
-          !!api && tab.on && !tab.gone && !!key && pagePillsAsk({ on: pagePillsOn, panelOpen, fullscreen, dismissed: pillsHidden.has(key) });
-        const target: PillTarget | null = ask ? { url: url ?? "", profile: tab.profile, start: startPage, site: null } : null;
-        return (
-          <PagePills
-            target={target}
-            slotRef={slotRef}
-            onPick={(p) => {
-              notePillClick(target, p);
-              workspaceHost()?.runTabPill?.(window, p.prompt);
-            }}
-            onDismiss={() => setPillsHidden(addDismissed(sessionStore(), key))}
-          />
-        );
-      })()}
+      <PagePills
+        target={pillsAsk ? pollTarget : null}
+        pills={pillsAsk ? page.pills : []}
+        hold={page.hold}
+        slotRef={slotRef}
+        onPick={(p) => {
+          notePillClick(pollTarget, p);
+          workspaceHost()?.runTabPill?.(window, p.prompt);
+        }}
+        onDismiss={() => setPillsHidden(addDismissed(sessionStore(), dismissedKey))}
+      />
       <div id="content" className="browser-content">
         <div
           ref={slotRef}

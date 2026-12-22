@@ -1,121 +1,82 @@
 // THE QUESTION CARDS OVER A BROWSER TAB'S PAGE, THE PURE PART (SPEC §58
-// BT-34, D1791): which cards are open, which have folded away, which are
-// gone, and the words each state says.
+// BT-34, D1791, D1793): which of a call's questions are open over the page,
+// which have folded into the handle, which are gone, where the stack sits.
 //
-// A card is open while the chat works on it, then for FOLD_MS after its last
-// change (kept open while the pointer is on the stack); at most MAX_OPEN are
-// open (fewer on a short slot) and the oldest folds first. A folded card
-// counts in the stack's small handle; hovering the stack shows the newest
-// again. "Nothing in your files" and "skipped" cards fade after FADE_MS and
-// are gone (not folded). A dismissed card is gone for this page.
-import type { CallCard } from "@platform/lib/browser-native";
+// A question is open while it waits on the small model or a lookup, then for
+// FOLD_MS after its last change (kept open while the pointer is on the stack);
+// at most MAX_OPEN are open (fewer on a short slot), the oldest folds first.
+// A folded one counts in the handle; hovering the stack opens them again.
+// "Nothing in your files on this" fades after FADE_MS and is gone. A
+// dismissed question is gone (the panel's too: the server forgets it).
+import { dismissKey, type CallQuestion } from "@apps/claude/ui/call-questions-lib";
 
-/** An answered (or failed) card folds this long after its last change. */
+/** A question folds this long after its last change. */
 export const FOLD_MS = 40_000;
-/** "Nothing in your files on this" / a skipped question, then gone. */
+/** "Nothing in your files on this", then gone. */
 export const FADE_MS = 6_000;
 export const MAX_OPEN = 2;
 /** Below this slot height only one card is open at a time. */
 export const SHORT_SLOT_PX = 420;
 export const CARD_W = 300;
 
-export const IN_FLIGHT = new Set(["asking", "answering", "waiting"]);
-const FADES = new Set(["none", "skipped"]);
+/** Still moving: waiting on the small model or a lookup — never folds. */
+const MOVING = new Set(["pending", "queued", "looking", "slow"]);
+const FADES = new Set(["none"]);
 
-/** When each card's CURRENT state was first seen here, `${id}:${state}` →
- *  ms; the component keeps it, `noteSeen` fills it. */
+/** When each question's CURRENT state (and answer) was first seen here; the
+ *  component keeps it, `noteSeen` fills it. */
 export type SeenAt = Map<string, number>;
 
-export function seenKey(c: CallCard): string {
-  return `${c.id}:${c.state}`;
+export function seenKey(q: CallQuestion): string {
+  return `${q.id}:${q.state}:${q.state === "answered" ? q.answer.length : 0}`;
 }
 
-/** Record the first sight of each card's state (a new state restarts its clock). */
-export function noteSeen(seen: SeenAt, cards: readonly CallCard[], now: number): SeenAt {
+/** Record the first sight of each question's state (a new state restarts its clock). */
+export function noteSeen(seen: SeenAt, qs: readonly CallQuestion[], now: number): SeenAt {
   const next = new Map(seen);
-  for (const c of cards) if (!next.has(seenKey(c))) next.set(seenKey(c), now);
-  // Forget keys of cards that are gone, so the map stays small.
-  const live = new Set(cards.map(seenKey));
+  for (const q of qs) if (!next.has(seenKey(q))) next.set(seenKey(q), now);
+  const live = new Set(qs.map(seenKey));
   for (const k of Array.from(next.keys())) if (!live.has(k)) next.delete(k);
   return next;
 }
 
 export interface CardsView {
-  /** Open cards, newest first. */
-  open: CallCard[];
-  /** How many have folded away (the handle's number). */
-  folded: number;
+  /** Open questions, newest first. */
+  open: CallQuestion[];
+  /** Folded into the handle, newest first. */
+  folded: CallQuestion[];
   /** When the next fold or fade is due (ms), or null. */
   nextAt: number | null;
 }
 
 /** The stack's picture now (module comment). */
 export function cardsView(
-  cards: readonly CallCard[],
+  qs: readonly CallQuestion[],
   s: { now: number; seen: SeenAt; hovered: boolean; dismissed: ReadonlySet<string>; slotHeight: number },
 ): CardsView {
   const max = s.slotHeight > 0 && s.slotHeight < SHORT_SLOT_PX ? 1 : MAX_OPEN;
-  const live: CallCard[] = [];
+  const live: CallQuestion[] = [];
   let nextAt: number | null = null;
   const due = (t: number) => {
     if (t > s.now && (nextAt === null || t < nextAt)) nextAt = t;
   };
   const timeFolded = new Set<string>();
-  for (const c of cards) {
-    if (s.dismissed.has(c.id)) continue;
-    const since = s.seen.get(seenKey(c)) ?? s.now;
-    if (FADES.has(c.state)) {
+  for (const q of qs) {
+    if (s.dismissed.has(dismissKey(q))) continue;
+    const since = s.seen.get(seenKey(q)) ?? s.now;
+    if (FADES.has(q.state)) {
       if (s.now - since >= FADE_MS) continue;
       due(since + FADE_MS);
-    } else if (!IN_FLIGHT.has(c.state)) {
-      if (s.now - since >= FOLD_MS) timeFolded.add(c.id);
+    } else if (!MOVING.has(q.state)) {
+      if (s.now - since >= FOLD_MS) timeFolded.add(q.id);
       else due(since + FOLD_MS);
     }
-    live.push(c);
+    live.push(q);
   }
   const newestFirst = live.slice().reverse();
-  const eligible = newestFirst.filter((c) => s.hovered || !timeFolded.has(c.id));
-  const open = eligible.slice(0, max);
-  return { open, folded: live.length - open.length, nextAt };
-}
-
-/** The card's title line: "<Name> asked". */
-export function askedLine(c: CallCard): string {
-  return `${c.who || "Someone"} asked`;
-}
-
-/** What the card says under the question, by state. */
-export function stateLine(c: CallCard): string {
-  switch (c.state) {
-    case "asking":
-      return "Looking in your files…";
-    case "answering":
-      return "Claude is answering…";
-    case "waiting":
-      return "Waiting for your OK in the chat";
-    case "none":
-      return "Nothing in your files on this";
-    case "skipped":
-      return c.note ? `Skipped · ${c.note}` : "Skipped";
-    case "failed":
-      return c.note || "No answer yet; see the chat";
-    default:
-      return "";
-  }
-}
-
-/** The answer as plain lines (markdown marks dropped, at most 6 lines). */
-export function answerLines(text: string): string[] {
-  return text
-    .split("\n")
-    .map((l) =>
-      l
-        .replace(/^\s*(?:[-*•]|\d+[.)])\s+/, "")
-        .replace(/\*\*|__|`/g, "")
-        .trim(),
-    )
-    .filter(Boolean)
-    .slice(0, 6);
+  const open = newestFirst.filter((q) => s.hovered || !timeFolded.has(q.id)).slice(0, max);
+  const openIds = new Set(open.map((q) => q.id));
+  return { open, folded: newestFirst.filter((q) => !openIds.has(q.id)), nextAt };
 }
 
 /** The stack's anchor from the slot's rect: its top-right corner. */

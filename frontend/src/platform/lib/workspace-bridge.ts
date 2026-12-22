@@ -249,6 +249,9 @@ export interface WorkspaceHostApi {
   /** A CHAT A CALL STARTED FOR BROWSER TAB `win` (D1791/D1792): the tab
    *  carries it from now on (its address's `chat=`, the server's web record). */
   bindTabChat?(win: Window, session: string): void;
+  /** A CALL'S QUESTION ARRIVED OR WAS ANSWERED in browser tab `win` (D1793):
+   *  while another tab is on screen, the strip marks it until it is shown. */
+  tabAttention?(win: Window): void;
   /** "Open in chat" on a question card over tab `win` (D1791): the panel
    *  opens on chat `session`. */
   openTabChat?(win: Window, session: string): void;
@@ -347,6 +350,7 @@ export function bootWorkspaceHost(fallback: (url: string) => void, opts?: { brow
     panelOpen: () => impl?.panelOpen?.() ?? false,
     runTabPill: (win, prompt) => impl?.runTabPill?.(win, prompt),
     bindTabChat: (win, session) => impl?.bindTabChat?.(win, session),
+    tabAttention: (win) => impl?.tabAttention?.(win),
     openTabChat: (win, session) => impl?.openTabChat?.(win, session),
     tasksDialog: (win, req) => impl?.tasksDialog?.(win, req) ?? null,
     closeTasksDialog: (win, id) => impl?.closeTasksDialog?.(win, id),

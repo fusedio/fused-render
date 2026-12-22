@@ -564,6 +564,9 @@ export default function WorkspaceHost({
     // no other's. `hop` numbers the hops handed to a tab's own router.
     arms: new Map<string, PendingArm[]>(),
     hop: 0,
+    // Tabs whose call has a new question or answer not seen yet (D1793,
+    // `tabAttention`): the strip's accent dot until the tab is shown.
+    attention: new Set<string>(),
     // Each tab's OWN armed bookmark, as its document last said (`tabArmed`):
     // the sidebar marks the row for the tab on screen. Like a publication, it
     // is the document's, not the frame's.
@@ -1050,6 +1053,8 @@ export default function WorkspaceHost({
     if (!st.tabs.has(id)) return;
     const changed = st.active !== id;
     st.active = id;
+    // Shown: its call's new question is seen (D1793).
+    R.attention.delete(id);
     // TM-5 lazy mount: the frame exists once its tab has been shown.
     if (!st.mounted.includes(id)) st.mounted = [...st.mounted, id];
     for (const m of st.mounted) signalVisibility(m);
@@ -1770,6 +1775,14 @@ export default function WorkspaceHost({
     attachWebChat(id, sid, profileOf(href) ?? defaultProfileId(), webUrlOf(href));
   };
 
+  // A CALL'S QUESTION IN A TAB NOT ON SCREEN (D1793): the strip marks it.
+  const tabAttention = (win: Window) => {
+    const id = st.order.find((x) => frames.get(x)?.contentWindow === win);
+    if (!id || id === st.active || R.attention.has(id)) return;
+    R.attention.add(id);
+    rerender();
+  };
+
   // "OPEN IN CHAT" ON A QUESTION CARD (D1791): the panel on that chat.
   const openTabChat = (win: Window, sid: string) => {
     const id = st.order.find((x) => frames.get(x)?.contentWindow === win);
@@ -2420,8 +2433,8 @@ export default function WorkspaceHost({
 
   // Handlers close over `st` and stable maps but are re-created per render, so
   // the effects below read them through a ref.
-  const live = useRef({ modeHost, onPopState, open, close, requestClose, openHref, openInNewTab, openRightView, takeHop, takeModeSwitch, adoptArrival, publishPlace, tabArmed, pageArm, hostUrl, replaceMirror, askClaude, runTabPill, bindTabChat, openTabChat, openCallSummary, newTab, searchKey, openTabs, switchToTab, askTasksDialog, closeTasksDialog, onShared, reopenClosed, reopenTab, activate, appendTab });
-  live.current = { modeHost, onPopState, open, close, requestClose, openHref, openInNewTab, openRightView, takeHop, takeModeSwitch, adoptArrival, publishPlace, tabArmed, pageArm, hostUrl, replaceMirror, askClaude, runTabPill, bindTabChat, openTabChat, openCallSummary, newTab, searchKey, openTabs, switchToTab, askTasksDialog, closeTasksDialog, onShared, reopenClosed, reopenTab, activate, appendTab };
+  const live = useRef({ modeHost, onPopState, open, close, requestClose, openHref, openInNewTab, openRightView, takeHop, takeModeSwitch, adoptArrival, publishPlace, tabArmed, pageArm, hostUrl, replaceMirror, askClaude, runTabPill, bindTabChat, tabAttention, openTabChat, openCallSummary, newTab, searchKey, openTabs, switchToTab, askTasksDialog, closeTasksDialog, onShared, reopenClosed, reopenTab, activate, appendTab });
+  live.current = { modeHost, onPopState, open, close, requestClose, openHref, openInNewTab, openRightView, takeHop, takeModeSwitch, adoptArrival, publishPlace, tabArmed, pageArm, hostUrl, replaceMirror, askClaude, runTabPill, bindTabChat, tabAttention, openTabChat, openCallSummary, newTab, searchKey, openTabs, switchToTab, askTasksDialog, closeTasksDialog, onShared, reopenClosed, reopenTab, activate, appendTab };
   // The rail's + (and a new tab's new chat), set where its target is known.
   const openHomeRef = useRef<(overTab?: boolean, carry?: string, landed?: () => void) => void>(noop);
   // The active tab as a web tab, read at a panel chat's first send (D1742).
@@ -2617,6 +2630,7 @@ export default function WorkspaceHost({
       panelOpen: () => !!parseRight(S.current?.right ?? null),
       runTabPill: (win, prompt) => live.current.runTabPill(win, String(prompt)),
       bindTabChat: (win, session) => live.current.bindTabChat(win, String(session)),
+      tabAttention: (win) => live.current.tabAttention(win),
       openTabChat: (win, session) => live.current.openTabChat(win, String(session)),
       tasksDialog: (win, req) => live.current.askTasksDialog(win, req),
       closeTasksDialog: (win, id) => live.current.closeTasksDialog(win, String(id)),
@@ -2794,6 +2808,7 @@ export default function WorkspaceHost({
       ...(drivenTabs?.has(id) ? { driven: true } : {}),
       ...(heardTabs && heardTabs.get(id) && heardTabs.get(id)?.state !== "error" ? { listening: true } : {}),
       ...(sharingTabs?.has(id) ? { sharing: true } : {}),
+      ...(R.attention.has(id) && id !== st.active ? { attention: true } : {}),
       ...(capturingTabs?.get(id)?.camera ? { camera: true } : {}),
       ...(capturingTabs?.get(id)?.microphone ? { microphone: true } : {}),
     };
