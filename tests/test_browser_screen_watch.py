@@ -126,3 +126,4 @@ def test_the_page_script_samples_only_inside_the_capture():
     assert "setInterval(sample, 2000)" in js and "clearInterval(frameTimer)" in js
     assert "getImageData(0, 0, 32, 18)" in js
     assert "appendChild" not in js                         # the canvas never enters the page
+    assert "skip.add(best)" in js                          # a cross-origin video is drawn once, never again

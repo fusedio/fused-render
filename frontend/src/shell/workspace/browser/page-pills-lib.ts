@@ -5,6 +5,8 @@
 
 /** Folded to its handle after this long without the pointer on it. */
 export const COLLAPSE_MS = 4000;
+/** A leave this soon followed by an enter (a gap between pills) is none. */
+export const LEAVE_MS = 350;
 /** Below this slot width the stack stays a handle until hovered. */
 export const NARROW_SLOT_PX = 520;
 /** Its distance from the slot's right edge. */

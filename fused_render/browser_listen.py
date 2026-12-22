@@ -163,16 +163,21 @@ CAPTURE_JS = r"""(() => {
   const timer = setInterval(scan, 1000);
   scan();
   // THE SHARED SCREEN (D1766): the largest playing <video>, 32x18 gray.
+  // A video found cross-origin once is never drawn again (a draw costs
+  // tens of ms on a decoded frame): `skip`.
   let cv = null, g2 = null, frame = null, frameNew = false, tainted = false, cost = 0, samples = 0;
+  const skip = new WeakSet();
   function sample() {
     if (stopped) return;
     const t0 = performance.now();
-    let best = null, area = 0;
+    let best = null, area = 0, skipped = false;
     for (const v of document.querySelectorAll("video")) {
       if (v.paused || v.readyState < 2 || !v.videoWidth) continue;
+      if (skip.has(v)) { skipped = true; continue; }
       const r = v.getBoundingClientRect(), a = r.width * r.height;
       if (a > area) { area = a; best = v; }
     }
+    if (!best || area < 14400) tainted = skipped && !best;
     if (best && area >= 14400) {
       if (!cv) { cv = document.createElement("canvas"); cv.width = 32; cv.height = 18; g2 = cv.getContext("2d", {willReadFrequently: true}); }
       try {
@@ -180,7 +185,7 @@ CAPTURE_JS = r"""(() => {
         const d = g2.getImageData(0, 0, 32, 18).data, out = new Uint8Array(576);
         for (let i = 0; i < 576; i++) out[i] = (d[4 * i] * 77 + d[4 * i + 1] * 150 + d[4 * i + 2] * 29) >> 8;
         frame = out; frameNew = true; tainted = false;
-      } catch (_) { tainted = true; frame = null; }
+      } catch (_) { tainted = true; frame = null; skip.add(best); }
     }
     cost += performance.now() - t0; samples++;
   }

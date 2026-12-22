@@ -448,6 +448,13 @@
   align-items: flex-end;
   gap: 6px;
   max-width: 240px;
+  /* Only the pills take the pointer: the gaps between them stay the page's
+     (no hole is cut there; the leave is debounced in PagePills). */
+  pointer-events: none;
+}
+
+.page-pills > * {
+  pointer-events: auto;
 }
 
 .page-pills .page-pill {

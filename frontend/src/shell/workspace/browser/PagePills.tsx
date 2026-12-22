@@ -17,7 +17,7 @@ import { createPortal } from "react-dom";
 import { Sparkles, X } from "lucide-react";
 import { pillHint, pillIcon, useSuggestionPills, type Pill, type PillTarget } from "@apps/claude/ui/SuggestionPills";
 import { getPrefsShared, onPrefsWrittenElsewhere, type Prefs } from "@platform/lib/api";
-import { COLLAPSE_MS, NARROW_SLOT_PX, stackAnchor, unfoldsFor } from "./page-pills-lib";
+import { COLLAPSE_MS, LEAVE_MS, NARROW_SLOT_PX, stackAnchor, unfoldsFor } from "./page-pills-lib";
 
 const pillsPref = (p: Prefs) => p.browser_tabs?.enabled === true && p.browser_pills?.enabled !== false;
 
@@ -61,6 +61,8 @@ export function PagePills({
   const hovered = useRef(false);
   const [hover, setHover] = useState(false);
   const timer = useRef(0);
+  const leaveTimer = useRef(0);
+  useEffect(() => () => window.clearTimeout(leaveTimer.current), []);
   const lastLead = useRef("");
 
   const foldLater = () => {
@@ -70,14 +72,28 @@ export function PagePills({
     }, COLLAPSE_MS);
   };
 
-  // A new page (or the stack coming back) starts unfolded, then folds.
+  // A new page (or the stack coming back) starts unfolded once its pills
+  // are there, then folds.
   const key = target ? `${target.profile ?? "*"}|${target.start ? "start" : target.url}` : "";
+  const any = pills.length > 0;
   useEffect(() => {
     lastLead.current = "";
     setOpen(true);
-    foldLater();
+    if (any) foldLater();
     return () => window.clearTimeout(timer.current);
-  }, [key]);
+  }, [key, any]);
+
+  // THE STACK GOING AWAY UNDER THE POINTER (the press that opened the panel,
+  // a dismissal, full screen) gets no pointerleave: it must not stay held,
+  // or its pills would never drop or reorder again.
+  const shownNow = !!target && pills.length > 0;
+  useEffect(() => {
+    if (shownNow) return;
+    window.clearTimeout(leaveTimer.current);
+    hovered.current = false;
+    setHover(false);
+    hold(false);
+  }, [shownNow, hold]);
 
   // A call's new pill leading the stack unfolds it once more.
   const lead = pills[0];
@@ -113,17 +129,23 @@ export function PagePills({
   // Unfolded: hovered, or still in its first seconds (never at a narrow slot).
   const unfolded = hover || (open && !anchor.narrow);
   const enter = () => {
+    window.clearTimeout(leaveTimer.current);
     hovered.current = true;
     setHover(true);
     window.clearTimeout(timer.current);
     hold(true);
     setOpen(true);
   };
+  // The gaps between pills are the page's: crossing one is a leave and an
+  // enter a moment apart, which must not let the row reorder (LEAVE_MS).
   const leave = () => {
-    hovered.current = false;
-    setHover(false);
-    hold(false);
-    foldLater();
+    window.clearTimeout(leaveTimer.current);
+    leaveTimer.current = window.setTimeout(() => {
+      hovered.current = false;
+      setHover(false);
+      hold(false);
+      foldLater();
+    }, LEAVE_MS);
   };
   const stack = (
     <div
