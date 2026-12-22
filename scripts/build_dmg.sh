@@ -1144,8 +1144,16 @@ fi
 #     the apple-helper rule (4e). cmake is what a dev Mac may lack.
 #
 #     Must run BEFORE 4f / 4f-bis (its Mach-Os are checked like everything
-#     else: CEF 139 carries minos 12.0) and before signing (step 5), which
-#     signs the engine as bundles, inside out, with the helper entitlements.
+#     else: CEF 150 carries minos 12.0, the manifest's `min_macos`; below it
+#     the app runs with WebKit windows, D1761) and before signing (step 5),
+#     which signs the engine as bundles, inside out, with the helper
+#     entitlements.
+#
+#     The engine must sit INSIDE the app bundle (it does, here): the helpers
+#     run in Chromium's macOS sandbox, whose policy lets them read the main
+#     bundle and little else; an engine outside it runs them unsandboxed
+#     (FRChromiumEngine.mm, D1761). The sandbox needs no entitlement: it is
+#     seatbelt, not the App Sandbox.
 # ---------------------------------------------------------------------------
 echo "==> building the Chromium engine"
 CHROMIUM_DEST="$APP_DIR/Contents/Frameworks/FusedChromium"
@@ -1155,7 +1163,18 @@ rm -rf "$CHROMIUM_DEST"
 # step 5 auto-detects from the keychain would otherwise sail past them, so
 # step 5 re-checks this flag once SIGN_IDENTITY is resolved.
 CHROMIUM_MISSING=""
-CHROMIUM_PINNED="$(python3 -c 'import json,sys;print("yes" if (json.load(open(sys.argv[1])).get("cef_sha1") or {}).get(sys.argv[2]) else "")' "$REPO_ROOT/fused_render/chromium/manifest.json" "$ARCH")"
+# Pinned = the manifest names a CEF for this arch, either way native/build.sh
+# fetches it (cef_source.py: `cef_download` url + sha256, D1761, or the CDN's
+# `cef_sha1`); exit 2 = nothing pinned, any other failure is a broken pin.
+CHROMIUM_PINNED=""
+CEF_SOURCE_RC=0
+python3 "$REPO_ROOT/fused_render/chromium/native/cef_source.py" \
+  "$REPO_ROOT/fused_render/chromium/manifest.json" "$ARCH" >/dev/null || CEF_SOURCE_RC=$?
+case "$CEF_SOURCE_RC" in
+  0) CHROMIUM_PINNED="yes" ;;
+  2) ;;
+  *) echo "FATAL: fused_render/chromium/manifest.json has a malformed CEF pin for $ARCH" >&2; exit 1 ;;
+esac
 if [[ -z "$CHROMIUM_PINNED" ]]; then
   echo "    skipped: the manifest pins no CEF for $ARCH (new windows use WebKit on this build)"
 elif ! command -v cmake >/dev/null 2>&1; then
@@ -1179,6 +1198,13 @@ else
     if [[ -n "$STRAY" ]]; then
       echo "FATAL: non-bundle entries in $CHROMIUM_DEST (strict sealing refuses them):" >&2
       echo "$STRAY" >&2
+      exit 1
+    fi
+    # The helpers enter Chromium's macOS sandbox before anything else
+    # (D1761, FRHelperMain.mm): a helper that cannot load this dylib exits
+    # at once, and a GPU helper that cannot start takes the whole app down.
+    if [[ ! -f "$CHROMIUM_DEST/Chromium Embedded Framework.framework/Libraries/libcef_sandbox.dylib" ]]; then
+      echo "FATAL: the engine has no Libraries/libcef_sandbox.dylib (its helpers would not start)" >&2
       exit 1
     fi
     "$BUILD_VENV/bin/python" - "$APP_DIR/Contents/Resources/chromium-engine.json" "$ARCH" "$CHROMIUM_DEST" <<'PYEOF'

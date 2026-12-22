@@ -599,6 +599,54 @@ FAVICON_SCRIPT = (
 )
 
 
+#: VIDEO THE ENGINE CANNOT PLAY. Run in a web page beside the icon probe:
+#: once per document, a capture-phase `error` listener on the document sees a
+#: video or audio element (or its <source>) fail, and the elements already
+#: there are checked once. It counts only a format failure: a media error
+#: whose message names an unsupported stream or decoder (the engine has no
+#: H.264 / AAC: an MP4 fails with "DEMUXER_ERROR_NO_SUPPORTED_STREAMS",
+#: measured), or a <source> that left its element with no playable source
+#: and whose type the element cannot play, or is MP4-family by its type or
+#: address (a bare "video/mp4" is a "maybe": the container is known). A media
+#: element's missing file ("Format error") is not one. It posts one fixed
+#: message per document; it reads no page text and keeps nothing.
+MEDIA_SCRIPT = (
+    "(function(){try{"
+    "if(window.__fusedMediaWatch)return;"
+    "Object.defineProperty(window,'__fusedMediaWatch',{value:1});"
+    "var told=false;"
+    "function tell(){if(told)return;told=true;"
+    "window.webkit.messageHandlers.%s.postMessage(JSON.stringify({media:'unsupported'}));}"
+    "function bad(m){var e=m.error;return !!e&&(e.code===3||e.code===4)"
+    "&&/NO_SUPPORTED_STREAMS|NOT_SUPPORTED|nsupported/.test(e.message||'');}"
+    "function check(el){"
+    "if(el instanceof HTMLSourceElement){var m=el.parentElement;"
+    "if(!(m instanceof HTMLMediaElement))return;"
+    "setTimeout(function(){if(m.networkState!==3)return;"
+    "var t=el.getAttribute('type')||'';"
+    "if((t&&m.canPlayType(t)==='')||/^(video|audio)\\/(mp4|quicktime|x-m4v)/i.test(t)"
+    "||/\\.(mp4|m4v|m4a|mov)([?#]|$)/i.test(el.src||''))tell();},0);return;}"
+    "if(el instanceof HTMLMediaElement&&bad(el))tell();}"
+    "document.addEventListener('error',function(ev){check(ev.target);},true);"
+    "var all=document.querySelectorAll('video,audio');"
+    "for(var i=0;i<all.length;i++)check(all[i]);"
+    "}catch(e){}})();" % HANDLER_NAME
+)
+
+
+def web_media_message(body) -> bool:
+    """Is this message a WEB PAGE posted on `HANDLER_NAME` (untrusted) the
+    media probe's "a video here cannot play" (`MEDIA_SCRIPT`)? Nothing else
+    is read from it."""
+    if not isinstance(body, str) or len(body) > 64:
+        return False
+    try:
+        msg = json.loads(body)
+    except ValueError:
+        return False
+    return isinstance(msg, dict) and msg == {"media": "unsupported"}
+
+
 def web_page_message(body) -> str | None:
     """A message a WEB PAGE posted on `HANDLER_NAME` (untrusted): the http(s)
     address of its icon, or None. Nothing else is ever read from it."""
