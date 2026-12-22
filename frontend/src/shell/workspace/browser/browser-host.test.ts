@@ -499,6 +499,29 @@ describe("the sync loop", () => {
   });
 });
 
+describe("the sharing mark (D1785)", () => {
+  const H = () => harness([{ id: "t2", url: browserPageUrl("https://meet.example.com/") }]);
+  const share = (on: boolean) => ({ type: "share" as const, id: "w1", on });
+
+  test("a view whose page shares the screen marks its tab until it stops or closes", () => {
+    let changed = 0;
+    const { ctl, port, frameWin } = H();
+    (ctl as unknown as { host: { driveChanged?: () => void } }).host.driveChanged = () => changed++;
+    ctl.attach(frameWin, port);
+    expect(ctl.sharingTabs().size).toBe(0);
+    ctl.onNative(share(true));
+    ctl.onNative(share(true));
+    expect([...ctl.sharingTabs()]).toEqual(["t2"]);
+    ctl.onNative(share(false));
+    expect(ctl.sharingTabs().size).toBe(0);
+    expect(changed).toBe(2);
+    ctl.onNative(share(true));
+    ctl.onNative({ type: "close", id: "w1" });
+    expect(ctl.sharingTabs().size).toBe(0);
+    ctl.dispose();
+  });
+});
+
 describe("the drive mark (D1745)", () => {
   const H = () => harness([{ id: "t2", url: browserPageUrl("https://a.com/") }]);
   const drive = (on: boolean, chat: string | null = null) => ({ type: "drive" as const, id: "w1", on, chat });
