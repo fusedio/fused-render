@@ -17,6 +17,11 @@ says about itself. Capping rules, applied in order, each can only lower it:
    at most "likely".
 6. A quick take from the small model with no source read is "likely" when it is
    grounded in the transcript, else "guess" (quick_label).
+7. "computed" (D1802): an instant fact the APP worked out itself (its clock,
+   arithmetic, a conversion between known zones or units; browser_call_compute)
+   is "solid" with that one source. A model can never earn it: a "computed"
+   source in its trailer is never read and never primary, so it keeps the
+   lower label.
 
 Each source the model lists keeps read=true only when a tool of that kind
 really succeeded in this run.
@@ -35,7 +40,9 @@ DISPLAY = {
     "research": "Needs more research",
     "guess": "My guess",
 }
-SOURCE_KINDS = ("file", "pr", "issue", "release", "web", "chat", "transcript", "page")
+SOURCE_KINDS = ("file", "pr", "issue", "release", "web", "chat", "transcript", "page", "computed")
+#: The app's own worked-out value (rule 7): no tool of a run can support it.
+COMPUTED = "computed"
 PRIMARY_KINDS = frozenset({"file", "pr", "issue", "release", "page", "web"})
 
 TRAILER_INSTRUCTIONS = (
@@ -311,9 +318,17 @@ _SUPPORT = {
 }
 
 
-def quick_label(grounded_in_transcript: bool) -> str:
-    """Label for a quick take from the small model that read no source."""
+def quick_label(grounded_in_transcript: bool, computed_by_app: bool = False) -> str:
+    """Label for a quick take that read no source: "solid" only for a value
+    the app computed itself (rule 7), else the small model's (rule 6)."""
+    if computed_by_app:
+        return "solid"
     return "likely" if grounded_in_transcript else "guess"
+
+
+def computed_source(ref: str) -> dict:
+    """The one source of an app-computed value ("This Mac's clock", …)."""
+    return {"kind": COMPUTED, "ref": ref, "read": True, "date": None}
 
 
 def label(

@@ -781,7 +781,17 @@ class Answers:
             if heard:
                 q["heard"] = _norm(heard)
             quick = lp._clean(tri.get("quick_take"), MAX_ANSWER)
-            if quick:
+            # An instant fact the app works out itself (the clock, arithmetic,
+            # a known zone or unit) is the quick take, "Solid" (D1802); the
+            # model's own stays "Likely" at best.
+            done = _computed(text, heard) if mode == "instant" else None
+            if done:
+                q["instant"] = done["text"]
+                q["answers"].append({"kind": "quick", "label": "Quick take", "state": ANSWERED,
+                                     "text": done["text"], "note": "", "conf": _quick_label(True, True),
+                                     "conf_why": "Worked out on this Mac", "sources": [_computed_source(done["ref"])],
+                                     "status": "", "steps": []})
+            elif quick:
                 label = "likely" if mode == "instant" and tri.get("needs") == "instant_fact" else "guess"
                 q["instant"] = quick
                 q["answers"].append({"kind": "quick", "label": "Quick take", "state": ANSWERED,
@@ -1449,7 +1459,12 @@ class Answers:
         srcs = [s for s in srcs if s in SOURCE_LABELS] or ["web"]
         tri = {"restated": text, "best_source": srcs[0],
                "alternatives": [{"source": s, "label": SOURCE_LABELS[s][0]} for s in srcs[1:]]}
-        qid = self.surface(vid, site, "You", tri, {"action": "show", "block": "question", "mode": "lookup",
+        # Typed follows the spoken rules: an instant fact the app can work out
+        # is answered on the spot and nothing runs (D1802).
+        mode = "instant" if _computed(text, "") else "lookup"
+        if mode == "instant":
+            tri.update(needs="instant_fact", best_source="instant", alternatives=[])
+        qid = self.surface(vid, site, "You", tri, {"action": "show", "block": "question", "mode": mode,
                                                    "quiet": True}, heard=text)
         return {"ok": bool(qid), "id": qid} if qid else {"ok": False, "error": "Asked a moment ago."}
 
@@ -1551,6 +1566,28 @@ class Answers:
 
 
 DISPLAY = {"solid": "Solid", "likely": "Likely", "research": "Needs more research", "guess": "My guess"}
+
+
+def _computed(text: str, heard: str) -> dict | None:
+    """The app's own value for an instant fact (browser_call_compute), or None."""
+    try:
+        from fused_render import browser_call_compute as bcc
+
+        return bcc.compute(text) or (bcc.compute(heard) if heard and heard != text else None)
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _quick_label(grounded: bool, computed_by_app: bool) -> str:
+    from fused_render import browser_call_confidence as cc
+
+    return cc.quick_label(grounded, computed_by_app)
+
+
+def _computed_source(ref: str) -> dict:
+    from fused_render import browser_call_confidence as cc
+
+    return cc.computed_source(ref)
 
 
 def _prefixed(text: str, label: str) -> str:

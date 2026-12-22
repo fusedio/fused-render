@@ -29,7 +29,9 @@ export interface CallApproach {
 
 /** One thing an answer read: a file, a PR, a page… */
 export interface AnswerSource {
-  kind: "file" | "pr" | "issue" | "release" | "web" | "chat" | "transcript" | "page";
+  /** "computed": worked out by the app itself (the clock, arithmetic, a
+   *  conversion), never by the model (D1800). */
+  kind: "file" | "pr" | "issue" | "release" | "web" | "chat" | "transcript" | "page" | "computed";
   ref: string;
   read: string;
   date: string;
@@ -97,7 +99,7 @@ export const SOURCE_KINDS: ReadonlySet<string> = new Set(["code", "github", "cal
 const ANSWER_KINDS: ReadonlySet<string> = new Set(["instant", "quick", ...SOURCE_KINDS, "expand", "shorter", "ask"]);
 const CONFS: ReadonlySet<string> = new Set(["solid", "likely", "research", "guess"]);
 const MODES: ReadonlySet<string> = new Set(["instant", "lookup", "web", "heads_up", "plan", "offer"]);
-const REF_KINDS: ReadonlySet<string> = new Set(["file", "pr", "issue", "release", "web", "chat", "transcript", "page"]);
+const REF_KINDS: ReadonlySet<string> = new Set(["file", "pr", "issue", "release", "web", "chat", "transcript", "page", "computed"]);
 /** A run is waiting or going. */
 export const RUNNING: ReadonlySet<AnswerState> = new Set(["queued", "looking", "slow"]);
 /** Every poll while a tab on the page's site listens. */
@@ -334,6 +336,8 @@ export function sourceLabel(s: AnswerSource): string {
       return "A past chat";
     case "transcript":
       return "This call";
+    case "computed":
+      return "Computed";
   }
 }
 
@@ -449,6 +453,14 @@ export function pagerStep(p: Pager, live: readonly CallQuestion[], by: number): 
   const i = live.findIndex((q) => q.id === p.view);
   const j = Math.max(0, Math.min(live.length - 1, (i < 0 ? live.length - 1 : i) + by));
   return { view: live[j]?.id ?? null, follow: j === live.length - 1 };
+}
+
+/** A question the person typed in the card (D1802): once its id is on the
+ *  list, the pager shows it (following again when it is the newest); null
+ *  while it has not come in yet. */
+export function pagerOnAsked(live: readonly CallQuestion[], id: string): Pager | null {
+  if (!id || !live.some((q) => q.id === id)) return null;
+  return { view: id, follow: live[live.length - 1]?.id === id };
 }
 
 /** The pager's picture: the question on view, its place, the dots. */

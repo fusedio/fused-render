@@ -18,6 +18,7 @@ import {
   listeningOf,
   liveQuestions,
   PAGER0,
+  pagerOnAsked,
   pagerOnList,
   pagerStep,
   pagerView,
@@ -127,6 +128,13 @@ describe("the question pager (D1793)", () => {
   const A = q("a", { t: 1 });
   const B = q("b", { t: 2 });
   const C = q("c", { t: 3 });
+
+  test("a question typed in the card (D1802): shown once it is on the list, following when newest", () => {
+    expect(pagerOnAsked([A], "b")).toBe(null);
+    expect(pagerOnAsked([A], "")).toBe(null);
+    expect(pagerOnAsked([A, B], "b")).toEqual({ view: "b", follow: true });
+    expect(pagerOnAsked([A, B, C], "b")).toEqual({ view: "b", follow: false });
+  });
 
   test("following: the newest is on view", () => {
     let p = pagerOnList(PAGER0, [A], false);
@@ -277,6 +285,12 @@ describe("trustworthy answers (D1800)", () => {
     expect(sourceTarget(src("issue", "#12"))).toBe(null);
     expect(sourceTarget(src("web", "https://x.y/z"))).toEqual({ href: "https://x.y/z" });
     expect(sourceTarget(src("chat", "abc"))).toBe(null);
+    // D1802: a value the app worked out itself (its clock, arithmetic) names no file.
+    expect(sourceLabel(src("computed", "Arithmetic"))).toBe("Computed");
+    expect(sourceTarget(src("computed", "Arithmetic"))).toBe(null);
+    expect(questionsOf({ questions: [{ id: "a", question: "12 x 7?", state: "ready", answers: [{ kind: "quick", state: "answered", text: "84", conf: "solid", sources: [{ kind: "computed", ref: "Arithmetic", read: true }] }] }] })[0].answers[0].sources).toEqual([
+      { kind: "computed", ref: "Arithmetic", read: "", date: "" },
+    ]);
   });
 
   test("Add to chat carries the source and the confidence; a task's line", () => {

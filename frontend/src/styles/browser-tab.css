@@ -1209,9 +1209,37 @@
 }
 
 /* Open: the question's breakout window. */
-.cq-btn.cq-open {
+.cq-btn.cq-open,
+.cq-btn.cq-new {
   flex: 0 0 auto;
   height: 20px;
+}
+
+/* ASK ABOUT THE CALL (D1802): with no block yet, one slim row in the call
+   card's family (the accent rule and wash) under the live view. */
+.cq-ask.is-call {
+  margin-top: 0;
+  height: 30px;
+  padding-left: 9px;
+  gap: 6px;
+  background: color-mix(in srgb, var(--accent) 6%, var(--bg-alt));
+  border-color: color-mix(in srgb, var(--accent) 28%, var(--border));
+  border-left: 3px solid var(--accent);
+  border-radius: 10px;
+}
+
+.cq-ask.is-call:focus-within {
+  border-color: color-mix(in srgb, var(--accent) 60%, var(--border));
+  border-left-color: var(--accent);
+}
+
+.cq-ask-lead {
+  flex: 0 0 auto;
+  color: var(--accent-soft);
+}
+
+.cq-ask.is-call input {
+  font-size: 12.5px;
 }
 
 /* The person's own question ("You asked"): lower emphasis. */
@@ -1254,7 +1282,8 @@
 }
 
 @container (max-width: 250px) {
-  .cq-btn.cq-open {
+  .cq-btn.cq-open,
+  .cq-btn.cq-new {
     padding: 0 3px;
   }
 }

@@ -111,6 +111,19 @@ def test_quick_label():
     assert bc.quick_label(False) == "guess"
 
 
+def test_only_an_app_computed_value_is_solid_a_models_computed_claim_keeps_the_lower_label():
+    # D1802: the app's own clock / arithmetic / conversion earns "solid" with the "computed" source.
+    assert bc.quick_label(True, computed_by_app=True) == bc.quick_label(False, computed_by_app=True) == "solid"
+    assert bc.computed_source("Arithmetic") == {"kind": "computed", "ref": "Arithmetic", "read": True, "date": None}
+    # A model that says it "computed" the value: never read, never primary, so never solid.
+    m = bc.split_trailer('12 x 7 = 84\n```answer-meta\n{"confidence":"solid","why":"maths","sources":'
+                         '[{"kind":"computed","ref":"calc","read":true}]}\n```')[1]
+    assert m is not None and m["sources"][0]["kind"] == "computed"
+    out = bc.label(m, FILE_EV, status="done", answer="12 x 7 = 84")
+    assert out["label"] == "likely" and out["sources"][0]["read"] is False
+    assert bc.label(m, EMPTY, status="done", answer="12 x 7 = 84")["label"] == "guess"
+
+
 # ---------------------------------------------------------------- trailer
 
 META_JSON = json.dumps(

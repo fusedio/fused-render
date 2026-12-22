@@ -306,7 +306,7 @@ import {
 } from "@platform/lib/api";
 import { hasAgentPeeks, openAgentPeek, publishPeekTurns, useAgentPeeks } from "./agent-peeks";
 import { GATE_FALLBACK_MS, useFallbackAfter } from "@platform/lib/clock";
-import { Split, X } from "lucide-react";
+import { X } from "lucide-react";
 import "./styles/ann.css";
 import "./styles/chat.css";
 import "./styles/hljs.css";
@@ -5912,25 +5912,22 @@ function ChatBody(props: ChatBodyProps) {
       : null;
   const pillRead = () => (file ? pillTargetOf(webStartFor(props.newTaskHere, file), !inChat) : null);
   const { pills, questions: callQuestions, listening: callListening, hold: holdPills } = useSuggestionPills(pillTarget, pillRead);
-  // "ASK AS BREAKOUT" (D1800): while a tab on this chat's site listens, a
-  // toggle chip in the composer sends what is typed to its own breakout
-  // (a quiet "You asked" block), never into this chat. Gone with the call.
+  // ASK ABOUT THE CALL (D1800, D1802): while a tab on this chat's site
+  // listens, the call's card (never the composer) takes a typed question to
+  // its own breakout (a quiet "You asked" block), never into this chat.
   const callSite = pillTarget?.site ?? "";
-  const askBreakoutShown = callListening && !!callSite && !props.breakout;
-  const [askBreakoutOn, setAskBreakoutOn] = useState(false);
-  const askBreakout = askBreakoutOn && askBreakoutShown;
-  useEffect(() => {
-    if (!askBreakoutShown) setAskBreakoutOn(false);
-  }, [askBreakoutShown]);
-  const askAsBreakout = useCallback(
-    (text: string) => {
+  const canAskCall = callListening && !!callSite && !props.breakout;
+  const askCall = useCallback(
+    (text: string): Promise<string> => {
       const t = text.trim();
-      if (!t || !callSite) return;
-      void mutateJson<{ ok?: boolean; error?: string }>("POST", "/api/browser/call-questions/ask", { site: callSite, text: t })
-        .then((r) => {
-          if (r && r.ok === false) notify({ title: r.error || "Could not ask that as a breakout", tone: "info" });
-        })
-        .catch(() => notify({ title: "Could not ask that as a breakout", tone: "info" }));
+      if (!t || !callSite) return Promise.resolve("");
+      const fail = (title: string) => {
+        notify({ title, tone: "info" });
+        return "";
+      };
+      return mutateJson<{ ok?: boolean; id?: string; error?: string }>("POST", "/api/browser/call-questions/ask", { site: callSite, text: t })
+        .then((r) => (r && r.ok !== false ? (r.id ?? "") : fail(r?.error || "Could not ask that")))
+        .catch(() => fail("Could not ask that"));
     },
     [callSite],
   );
@@ -5943,13 +5940,16 @@ function ChatBody(props: ChatBodyProps) {
   // A CALL'S QUESTIONS (D1793): their own block above the pills, never mixed
   // into them, on the home and in a chat. Lookups run apart from this chat;
   // only what is handed to the chat waits for a running turn.
+  // While the tab listens there is always one place to ask: the block's
+  // "+ New question", or with no block yet the "Ask about this call…" row.
   const callBlock = () =>
-    callQuestions.length ? (
+    callQuestions.length || canAskCall ? (
       <CallQuestions
         questions={callQuestions}
         variant="panel"
         chatBusy={running || !!card.blocked || !!ann.locked || attach.items.length > 0}
         handoff={callHandoff}
+        {...(canAskCall ? { ask: askCall } : {})}
       />
     ) : null;
   // What a call's question or breakout window hands to this chat (Add to
@@ -7252,12 +7252,6 @@ function ChatBody(props: ChatBodyProps) {
       // worse state than the one this feature prevents.
       // …AND FOR AN AGENT SWITCHED OFF IN PREFERENCES (D17): same closed box,
       // its own sentence, and the link to the switch under it.
-      ...(askBreakout && !picking
-        ? {
-            pickPlaceholder: "Ask as breakout · not in your chat",
-            pickSubmit: { canStart: true, onStart: askAsBreakout },
-          }
-        : {}),
       ...(picking
         ? {
             pickPlaceholder: "Ask the breakout · Enter starts it",
@@ -7301,8 +7295,6 @@ function ChatBody(props: ChatBodyProps) {
     [
       props.extraParams,
       props.settingsFixed,
-      askBreakout,
-      askAsBreakout,
       picking,
       breakoutSel,
       withExpert,
@@ -7723,22 +7715,8 @@ function ChatBody(props: ChatBodyProps) {
           // the node the server resolved, not the target's spelling (D1698)
           inChat ? head.task?.canvas?.file : (homeAt?.canvas?.file ?? null),
         );
-  const askBreakoutChip = askBreakoutShown ? (
-    <div className="c-ask-breakout-row">
-      <button
-        type="button"
-        className={"c-ask-breakout" + (askBreakout ? " is-on" : "")}
-        aria-pressed={askBreakout}
-        data-hint={askBreakout ? "Enter asks it in its own breakout, not in this chat" : "Ask what you type as a breakout: answered beside the call, not in this chat"}
-        onClick={() => setAskBreakoutOn((v) => !v)}
-      >
-        <Split size={12} strokeWidth={2} aria-hidden="true" />
-        Ask as breakout
-      </button>
-    </div>
-  ) : null;
   callHandoffRef.current = (prompt) => card.onSend(prompt, { model: card.controls.model, effort: card.controls.effort, permission: card.controls.permission });
-  const placeSwitchRow =
+  const placeSwitch =
     switchTone && switchAt && props.newTaskHere ? (
       <PlaceSwitchRow
         tone={switchTone}
@@ -7772,13 +7750,6 @@ function ChatBody(props: ChatBodyProps) {
         }}
       />
     ) : null;
-  const placeSwitch =
-    placeSwitchRow && askBreakoutChip ? (
-      <>
-        {placeSwitchRow}
-        {askBreakoutChip}
-      </>
-    ) : (placeSwitchRow ?? askBreakoutChip);
   const homePlace = homeScope && homeOwn ? (
     <PlaceTags scope={homeScope} at={homeOwn} pageRoot={props.pageRoot ?? null} part="place" />
   ) : null;
