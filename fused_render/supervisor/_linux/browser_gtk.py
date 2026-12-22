@@ -123,6 +123,7 @@ class _BView:
         self.dim = None
         self.visible = False
         self.clipped = True
+        self.shaped = False  # an input shape is set on its windows
 
 
 class GtkBrowserBackend:
@@ -301,6 +302,9 @@ class GtkBrowserBackend:
         x, y, w, h = (int(round(v)) for v in frame)
         w, h = max(1, w), max(1, h)
         handle.frame, handle.holes, handle.block, handle.dim = (x, y, w, h), list(holes), block, dim
+        # The request is what WebKit sizes and paints its page to (without it
+        # the view stays blank); `get-child-position` makes it exact.
+        view.set_size_request(w, h)
         handle.visible = True
         # A view is shown only where its cut-out can be drawn: without the
         # clip (no pycairo) the page would cover the app's own menus.
@@ -369,6 +373,9 @@ class GtkBrowserBackend:
         if parent is not None and parent is not self._win.window.get_window() \
                 and parent.get_width() == alloc.width and parent.get_height() == alloc.height:
             windows.append(parent)
+        if not handle.holes and not handle.shaped:
+            return
+        handle.shaped = bool(handle.holes)
         cairo = self._cairo
         region = cairo.Region(cairo.RectangleInt(0, 0, alloc.width, alloc.height))
         if handle.holes:

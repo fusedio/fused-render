@@ -478,3 +478,34 @@ def test_gtk_overlay_places_view_at_exactly_its_frame():
     assert handler(overlay, other, Alloc()) is False
     bview.frame = None  # hidden
     assert handler(overlay, view, Alloc()) is False
+
+
+def test_gtk_view_keeps_a_size_request_so_webkit_paints():
+    """Without `set_size_request` WebKit leaves the page blank: `place` asks
+    for the frame's size and no longer sets margins."""
+    from fused_render.supervisor._linux import browser_gtk as bg
+
+    class View:
+        def __init__(self):
+            self.calls = []
+
+        def __getattr__(self, name):
+            return lambda *a: self.calls.append((name, a))
+
+    class Overlay:
+        def connect(self, *_a):
+            pass
+
+        def set_overlay_pass_through(self, *_a):
+            pass
+
+        def queue_resize(self):
+            pass
+
+    backend = bg.GtkBrowserBackend(None, None, Overlay(), None, None, lambda *_a: None)
+    backend._cairo = None
+    view = View()
+    bview = bg._BView("b1", view, None)
+    backend.place(bview, (47, 91, 320, 1277), [], False, None)
+    assert ("set_size_request", (320, 1277)) in view.calls
+    assert not any(name.startswith("set_margin") for name, _ in view.calls)
