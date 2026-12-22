@@ -8,15 +8,19 @@ import { join } from 'node:path';
 import { describe, expect } from 'e2e';
 import { PROJECT, explorerPath, tabFrame, test } from './explorer-helpers.ts';
 
+// A site's title is its FRONT page's title (browser_sites.py): a deep page's
+// title would be dropped to the site key on read, so the front page is visited.
 const WIKI = JSON.stringify({
   v: 1,
   site: 'en.wikipedia.org',
-  title: 'Cat - Wikipedia',
+  title: 'Wikipedia, the free encyclopedia',
+  title_root: true,
   first: 1766200000,
   last: 1766230000,
   last_url: 'https://en.wikipedia.org/wiki/Cat',
   visits: [
-    { url: 'https://en.wikipedia.org/wiki/Cat', title: 'Cat - Wikipedia', count: 3, typed: 1, last: 1766230000 },
+    { url: 'https://en.wikipedia.org/', title: 'Wikipedia, the free encyclopedia', count: 1, typed: 1, last: 1766200000 },
+    { url: 'https://en.wikipedia.org/wiki/Cat', title: 'Cat - Wikipedia', count: 3, typed: 0, last: 1766230000 },
   ],
   chats: {},
 });
@@ -47,7 +51,7 @@ describe('Site files', () => {
     await card.getByRole('button', 'Open in default browser').waitFor();
 
     await expect(card.getByText('en.wikipedia.org').first()).toBeVisible();
-    await expect(card.getByText('Cat - Wikipedia').first()).toBeVisible();
+    await expect(card.getByText('Wikipedia, the free encyclopedia').first()).toBeVisible();
     await expect(card.getByRole('button', 'Open in default browser')).toBeVisible();
     await expect(card.getByText('"visits"')).toBeHidden();
   });

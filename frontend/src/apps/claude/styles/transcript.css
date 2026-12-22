@@ -3837,8 +3837,8 @@
   width: fit-content;
   margin-bottom: 4px;
   padding: 1px 6px;
-  font-size: 11px;
-  line-height: 16px;
+  font-size: calc(11px * var(--c-zoom, 1));
+  line-height: calc(16px * var(--c-zoom, 1));
   color: var(--c-fg-muted, var(--fg-muted));
   border: 1px solid var(--c-border);
   border-radius: 999px;

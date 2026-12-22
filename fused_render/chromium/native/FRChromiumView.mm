@@ -1076,6 +1076,9 @@ class FRClient : public CefClient,
   // request context while this view holds it. nil / nullptr = global store.
   NSString *_profilePath;
   CefRefPtr<CefRequestContext> _requestContext;
+  // Self, while CEF still has to parent a browser under this view (see
+  // holdUntilCreated): nil otherwise.
+  FRChromiumView *_creationHold;
 }
 
 @synthesize URL = _URL;
@@ -1295,12 +1298,48 @@ class FRClient : public CefClient,
   info.SetAsChild((__bridge void *)self, CefRect(0, 0, (int)NSWidth(b), (int)NSHeight(b)));
   CefBrowserSettings settings;
   settings.background_color = [self backgroundCefColor];
+  // CEF keeps `self` from `info` as a raw pointer until it makes the host
+  // window: this view must outlive that (holdUntilCreated).
+  [self holdUntilCreated];
   // Asynchronous: OnAfterCreated hands the browser back (browserCreated:).
   // Never CreateBrowserSync: on a fresh request context it crashed the
   // browser process (#3018's spike); this call waits for the context to
   // initialise. nullptr = the global context (the app's own windows).
-  CefBrowserHost::CreateBrowser(info, _client, url.UTF8String, settings,
-                                FRClient::ExtraInfo(_engine), _requestContext);
+  if (!CefBrowserHost::CreateBrowser(info, _client, url.UTF8String, settings,
+                                     FRClient::ExtraInfo(_engine), _requestContext)) {
+    _creating = NO;
+    _closing = YES;
+    [self releaseCreationHold];
+  }
+}
+
+// ---- the view outlives its browser's creation ----
+//
+// CefWindowInfo::SetAsChild hands CEF this view as a raw, unretained NSView,
+// and creation is asynchronous (a posted task; on a fresh profile context,
+// after the context initialises). A tab closed in that window is dropped by
+// its owner at once: the view was freed, and CEF's CreateHostWindow then
+// retained the dead parent view and the whole app died (EXC_BAD_ACCESS in
+// Chromium's zombie guard, -[CrZombie forwardingTargetForSelector:], from
+// CefBrowserPlatformDelegateNativeMac::CreateHostWindow — the 2026-12-22
+// crash after a call's tabs were closed). So the view keeps itself alive
+// from CreateBrowser / OnBeforePopup until the browser exists — and, for one
+// closed before it existed, until that browser is gone again — or until
+// its creation failed. A cycle by design, always broken by one of those.
+
+- (void)holdUntilCreated {
+  _creationHold = self;
+}
+
+- (void)releaseCreationHold {
+  FRChromiumView *held = _creationHold;
+  _creationHold = nil;
+  if (!held) return;
+  // Never the last release inside a CEF callback (it would free this view
+  // and its CEF subview mid-callback): the next main-queue turn lets go.
+  dispatch_async(dispatch_get_main_queue(), ^{
+    (void)held;
+  });
 }
 
 - (void)browserCreated:(CefRefPtr<CefBrowser>)browser {
@@ -1310,11 +1349,13 @@ class FRClient : public CefClient,
   if (_closeWhenCreated) {
     // closeBrowser ran before the browser existed (a window closed during
     // the ~100 ms of creation): close it now, or its renderer would live on
-    // in a detached view.
+    // in a detached view. The hold stays until it is gone (browserClosed):
+    // the close may tear this view's CEF subview down on a later turn.
     _closeWhenCreated = NO;
     [self closeBrowser];
     return;
   }
+  [self releaseCreationHold];
   [self focusBrowserView];
   if (_pendingRequest) {
     NSURLRequest *req = _pendingRequest;
@@ -1332,6 +1373,7 @@ class FRClient : public CefClient,
   // the request context, and Chromium closes the store's files.
   [self releaseProfileContext];
   [_engine unregisterView:self];
+  [self releaseCreationHold];  // one closed before it existed: gone now
 }
 
 - (void)tearDownBrowserView {
@@ -1344,6 +1386,8 @@ class FRClient : public CefClient,
 
 - (void)popupCreationStarted {
   _creating = YES;
+  // OnBeforePopup handed CEF this view as the popup's raw parent.
+  [self holdUntilCreated];
 }
 
 - (void)popupAborted {
@@ -1354,6 +1398,7 @@ class FRClient : public CefClient,
   if ([d respondsToSelector:@selector(chromiumViewDidRequestClose:)]) {
     [d chromiumViewDidRequestClose:self];
   }
+  [self releaseCreationHold];
 }
 
 - (void)focusBrowserView {
