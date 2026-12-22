@@ -102,33 +102,27 @@ def api_browser_pills(url: str = "", profile: str = "", start: int = 0, live: in
         return {"mode": "", "pills": [], "kind": ""}
 
 
-@router.post("/api/browser/call-questions/run")
-def api_call_question_run(body: dict = Body(default={}), x_fused: str | None = Header(default=None)):
-    """`{id, chip}`: look a call question's prompt chip up in a read-only
-    breakout (D1793). `{ok}`, or `{ok: false, handoff: true, prompt}` when
-    the page should hand it to the tab's chat instead, or `{ok: false, error}`."""
+@router.post("/api/browser/call-questions/act")
+def api_call_question_act(body: dict = Body(default={}), x_fused: str | None = Header(default=None)):
+    """`{id, op, approach?, text?}`: one button of a call question's block
+    (D1793) — `run` a way to answer (cancels the run going), `retry`,
+    `expand`, `shorter`, `ask` (a typed follow-up), `dismiss`, `added` (Add
+    to chat). `{ok}`, or `{ok: false, handoff: true, prompt}` when the chat
+    should take it, or `{ok: false, error}`."""
     guard = _require_fused(x_fused)
     if guard is not None:
         return guard
     from fused_render import browser_call_answers as ca
 
     job = ca.current()
-    chip = body.get("chip") if isinstance(body, dict) else None
-    if job is None or not isinstance(chip, int) or isinstance(chip, bool):
+    body = body if isinstance(body, dict) else {}
+    op = str(body.get("op") or "")
+    approach = body.get("approach")
+    if approach is not None and (not isinstance(approach, int) or isinstance(approach, bool)):
+        return {"ok": False, "error": "Not a way to answer this."}
+    if job is None or op not in ("run", "retry", "expand", "shorter", "ask", "dismiss", "added"):
         return {"ok": False, "error": "This question is gone."}
-    return job.run(str(body.get("id") or ""), chip)
-
-
-@router.post("/api/browser/call-questions/dismiss")
-def api_call_question_dismiss(body: dict = Body(default={}), x_fused: str | None = Header(default=None)):
-    """`{id}`: the person closed a call question (the panel and the page alike)."""
-    guard = _require_fused(x_fused)
-    if guard is not None:
-        return guard
-    from fused_render import browser_call_answers as ca
-
-    job = ca.current()
-    return {"ok": bool(job is not None and job.dismiss(str((body or {}).get("id") or "")))}
+    return job.act(str(body.get("id") or ""), op, approach, str(body.get("text") or "")[:300])
 
 
 @router.post("/api/browser/pills/click")

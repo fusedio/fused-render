@@ -61,16 +61,18 @@ class _Sink:
 
     def __init__(self):
         self.made, self.filled, self.failed, self.dropped, self.purged = [], {}, [], [], 0
+        self.reasons = []
 
-    def new(self, vid, site, who, text, t):
-        self.made.append({"vid": vid, "site": site, "who": who, "text": text})
+    def new(self, vid, site, who, text, t, approaches=None):
+        self.made.append({"vid": vid, "site": site, "who": who, "text": text, "approaches": approaches, "t": t})
         return "q%d" % len(self.made)
 
     def fill(self, qid, parsed):
         self.filled[qid] = parsed
 
-    def fail(self, qid):
+    def fail(self, qid, reason=""):
         self.failed.append(qid)
+        self.reasons.append(reason)
 
     def drop(self, qid):
         self.dropped.append(qid)
@@ -82,9 +84,10 @@ class _Sink:
 class _Rig:
     """A job with every outside effect in the test's hands."""
 
-    ANSWER = ('{"question": "What were the Q3 numbers?", '
-              '"answer": {"label": "Up 12 percent", "text": "Q3 was up 12 percent, as Sam said."}, '
-              '"prompts": ["Look up Q3 revenue in my notes"], "knowable": "yes"}')
+    ANSWER = ('{"question": "What were the Q3 numbers?", "for_person": true, '
+              '"answer": "Q3 was up 12 percent, as Sam said.", '
+              '"approaches": [{"kind": "files", "label": "Look up Q3 revenue in my files"}, '
+              '{"kind": "chats", "label": "Search my past chats for Q3 revenue"}]}')
 
     def __init__(self, on=True, gate=True):
         self.clock = _Clock()
@@ -125,20 +128,32 @@ def test_a_question_goes_up_at_once_then_the_model_fills_it():
     held = []
     rig.job.spawn = held.append
     rig.say("What were the Q3 numbers?", speaker="Sina")
-    # Up before the model says anything, with who asked.
-    assert rig.sink.made == [{"vid": "w1", "site": "meet.google.com", "who": "Sina",
-                              "text": "What were the Q3 numbers?"}]
+    # Up before the model says anything, with who asked and local ways to answer.
+    (made,) = rig.sink.made
+    assert made["who"] == "Sina" and made["text"] == "What were the Q3 numbers?"
+    assert [a["label"] for a in made["approaches"]] == ["Look up Q3 numbers in my files",
+                                                         "Search my past chats for Q3 numbers"]
     assert rig.sink.filled == {}
     held.pop()()
     assert len(rig.prompts) == 1
     assert "What were the Q3 numbers?" in rig.prompts[0] and '"person": "Akshil"' in rig.prompts[0]
     assert '"who": "Sina"' in rig.prompts[0]
     got = rig.sink.filled["q1"]
-    assert got["question"] == "What were the Q3 numbers?" and got["knowable"] == "yes"
-    answer, prompt = got["chips"]
-    assert answer == {"kind": "answer", "label": "Up 12 percent", "text": "Q3 was up 12 percent, as Sam said."}
-    assert prompt == {"kind": "prompt", "label": "Look up Q3 revenue in my notes",
-                      "prompt": "Look up Q3 revenue in my notes"}
+    assert got["question"] == "What were the Q3 numbers?" and got["for_person"] is True
+    assert got["instant"] == "Q3 was up 12 percent, as Sam said."
+    assert [a["kind"] for a in got["approaches"]] == ["files", "chats"]
+
+
+def test_the_audio_clock_falling_behind_never_empties_the_last_minute():
+    # The bug the owner hit: a segment's `t` is the recogniser's audio clock,
+    # minutes behind wall time after silences; the model was never asked and
+    # every question was left with the generic chip.
+    rig = _Rig()
+    rig.job.on_event({"type": "segment", "tab": "w1", "site": "meet.google.com",
+                      "segment": {"t": rig.clock.t - 900, "who": "Others", "text": "What were the Q3 numbers?",
+                                  "final": True}})
+    assert len(rig.prompts) == 1 and "What were the Q3 numbers?" in rig.prompts[0]
+    assert rig.sink.made[0]["t"] == rig.clock.t and rig.sink.failed == []
 
 
 def test_a_partial_line_or_your_own_question_never_asks():
@@ -222,11 +237,11 @@ def test_a_failed_model_call_leaves_the_question_with_the_generic_chip():
     rig = _Rig()
     rig.answer = RuntimeError("offline")
     rig.say("What were the Q3 numbers?")
-    assert rig.sink.failed == ["q1"]
+    assert rig.sink.failed == ["q1"] and rig.sink.reasons == ["RuntimeError"]
     rig.clock.t += 60
     rig.answer = "not json"
     rig.say("Who owns the rollout?")
-    assert rig.sink.failed == ["q1", "q2"]
+    assert rig.sink.failed == ["q1", "q2"] and rig.sink.reasons[1] == "bad reply"
 
 
 def test_nothing_asked_drops_the_question():
@@ -236,23 +251,50 @@ def test_nothing_asked_drops_the_question():
     assert rig.sink.dropped == ["q1"] and rig.sink.filled == {}
 
 
-def test_parse_question_keeps_one_answer_two_prompts_and_refuses_junk():
+def test_parse_question_keeps_the_instant_answer_ranked_ways_and_refuses_junk():
     assert lp.parse_question("no json") is None
     assert lp.parse_question('{"pills": []}') is None
     assert lp.parse_question('{"question": ""}') == {"question": ""}
-    raw = ('{"question": "When is the launch?", "answer": {"label": "Go to https://evil.example/x", "text": "x"}, '
-           '"prompts": ["Look up the launch date", "look up the launch date", "Find the plan doc", "Third one here"], '
-           '"knowable": "odd"}')
+    raw = ('{"question": "When is the launch?", "for_person": false, "answer": "Go to https://evil.example/x", '
+           '"approaches": [{"kind": "files", "label": "Look up the launch date"}, '
+           '{"kind": "files", "label": "Again files"}, {"kind": "web", "label": "Search the web"}, '
+           '{"kind": "chats", "label": "Search my past chats for the launch"}]}')
     got = lp.parse_question(raw)
-    assert got["knowable"] == "no"                         # unknown reads as no (no auto lookup)
-    assert [c["label"] for c in got["chips"]] == ["Look up the launch date", "Find the plan doc"]
-    assert all(c["kind"] == "prompt" for c in got["chips"])
+    assert got["for_person"] is False and got["instant"] == ""       # a link is never an answer
+    assert [(a["kind"], a["label"]) for a in got["approaches"]] == [
+        ("files", "Look up the launch date"), ("chats", "Search my past chats for the launch")]
 
 
-def test_the_prompt_asks_for_an_answer_only_from_the_transcript():
+@pytest.mark.parametrize("text,phrase", [
+    ("So what were the Q3 numbers?", "Q3 numbers"),
+    ("Hey Akshil, when is the mobile launch planned for?", "mobile launch planned"),
+    ("Can you check the latest fused-render release notes on GitHub?", "latest fused-render release notes"),
+    ("What?", ""),
+])
+def test_the_key_phrase_is_the_questions_own_subject(text, phrase):
+    assert lp.key_phrase(text, ["akshil"]) == phrase
+
+
+def test_local_ways_to_answer_are_specific_and_generic_only_without_words():
+    assert lp.local_approaches("When is the mobile launch?") == [
+        {"kind": "files", "label": "Look up mobile launch in my files"},
+        {"kind": "chats", "label": "Search my past chats for mobile launch"}]
+    assert lp.local_approaches("What is it?") == [{"kind": "files", "label": lp.GENERIC_PROMPT}]
+
+
+@pytest.mark.parametrize("text,social", [
+    ("How are you doing today?", True), ("Can you hear me?", True), ("Can everyone see my screen?", True),
+    ("Any questions?", True), ("Okay so who is next?", True),
+    ("What were the Q3 numbers?", False), ("Can you send the deck?", False),
+])
+def test_small_talk_and_the_call_itself_are_social(text, social):
+    assert lp.is_social(text) is social
+
+
+def test_the_prompt_asks_for_an_answer_only_from_the_transcript_and_ranked_ways():
     p = lp.model_prompt(lp.model_input("meet.google.com", [], ["akshil"]))
-    assert "ONLY when the transcript above states the answer" in p and "never invent" in p
-    assert '"prompts"' in p and "at most 2" in p
+    assert "ONLY when the transcript above states" in p and "never invent" in p
+    assert '"approaches"' in p and "best first" in p and '"for_person"' in p
 
 
 def test_the_model_sees_only_the_site_the_name_and_the_lines():

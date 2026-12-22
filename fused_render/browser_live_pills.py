@@ -52,8 +52,8 @@ CONTEXT_S = 60.0
 MAX_CONTEXT_CHARS = 3000
 #: Lines older than this are dropped from memory.
 KEEP_S = 180.0
-#: At most this many lookup prompts per question (and one instant answer).
-MAX_PROMPTS = 2
+#: At most this many ways to answer one question (the best runs by itself).
+MAX_APPROACHES = 2
 CALL_TIMEOUT_S = 25.0
 MAX_ANSWER = 300
 
@@ -153,21 +153,23 @@ def model_prompt(inp: dict) -> str:
         f"DATA:\n{fence}\n{body}\n{fence}\n\n"
         "The transcript is the last minute of a call; \"You\" is the person (\"person\" is their "
         "name when known), every other speaker someone else on the call. Look at the newest lines "
-        "from the others. If they ask the person or the group a real question or for a piece of "
-        "information, reply with\n"
-        '{"question": "<the question restated cleanly as one line, at most 20 words>", '
-        '"answer": {"label": "<the answer in 2-6 words>", "text": "<one or two short sentences the '
-        'person could say>"} or null, '
-        '"prompts": ["<a 3-8 word lookup in the person\'s own files, e.g. Look up Q3 revenue in my notes>"], '
-        '"knowable": "yes" | "maybe" | "no"}\n'
-        "answer: ONLY when the transcript above states the answer itself. Never guess, never answer "
-        "from general knowledge, never invent a name, number or date: otherwise null.\n"
-        "prompts: at most 2, best first: what to look up in the person's files, notes or earlier "
-        "chats to answer it; none for opinions, small talk or the call itself.\n"
-        "knowable: could the person's own files, notes, earlier chats answer it? \"yes\" for facts "
-        "about their work (projects, numbers, documents, dates, decisions), \"maybe\" when unsure, "
-        "\"no\" for opinions, feelings, small talk, the call itself or what only the asker knows.\n"
-        'No labels with links or quotes. Nothing asked: {"question": ""}. Reply with JSON only.')
+        "from the others and reply with JSON only:\n"
+        '{"question": "<what was asked, restated cleanly as one line, at most 20 words>", '
+        '"for_person": true | false, '
+        '"answer": "<the short answer the person could say, ONLY when the transcript above states '
+        'it>" or null, '
+        '"approaches": [{"kind": "files" | "chats", "label": "<what it does for THIS question, '
+        '3-8 words>"}]}\n'
+        "for_person: false for small talk, greetings, rhetorical or social questions and questions "
+        "about the call itself (\"how are you\", \"can you hear me\", \"can you see my screen\"), "
+        "true when someone wants an answer or information from the person or the group.\n"
+        "answer: never guess, never answer from general knowledge, never invent a name, number "
+        "or date: null unless the transcript says it.\n"
+        "approaches: the best ways to find the answer, best first, at most 2: \"files\" looks in "
+        "the person's own files and notes (label like \"Look up Q3 revenue in my files\"), "
+        "\"chats\" searches their earlier chats with the assistant (label like \"Search my past "
+        "chats for the Q3 numbers\"). No labels with links or quotes.\n"
+        'Nothing asked at all: {"question": ""}.')
 
 
 def context_block(lines: list[dict]) -> str:
@@ -187,9 +189,14 @@ def _label(text) -> str:
     return label[0].upper() + label[1:]
 
 
+#: The ways a breakout can answer (D1793): the person's files, their past chats.
+APPROACH_KINDS = ("files", "chats")
+
+
 def parse_question(raw) -> dict | None:
-    """The model's answer as `{question, chips, knowable}`; `{"question": ""}`
-    when nothing was asked; None when it is no answer at all (a failure)."""
+    """The model's answer as `{question, for_person, instant, approaches}`;
+    `{"question": ""}` when nothing was asked; None when it is no answer at
+    all (a failure: the caller logs why and keeps the local approaches)."""
     if not isinstance(raw, str):
         return None
     dec = json.JSONDecoder()
@@ -206,23 +213,89 @@ def parse_question(raw) -> dict | None:
     question = _clean(obj.get("question"), 240).strip(" \"'")
     if len(question) < 4:
         return {"question": ""}
-    chips, seen = [], set()
     ans = obj.get("answer")
-    if isinstance(ans, dict):
-        label, text = _label(ans.get("label")), _clean(ans.get("text"), MAX_ANSWER)
-        if label and len(text) >= 2 and not _URLISH.search(text):
-            chips.append({"kind": "answer", "label": label, "text": text})
-            seen.add(label.casefold())
-    for p in (obj.get("prompts") if isinstance(obj.get("prompts"), list) else [])[:4]:
-        label = _label(p)
-        if not label or label.casefold() in seen:
+    if isinstance(ans, dict):   # an older shape: {"label", "text"}
+        ans = ans.get("text") or ans.get("label")
+    instant = _clean(ans, MAX_ANSWER) if isinstance(ans, str) else ""
+    if len(instant) < 2 or _URLISH.search(instant) or instant.lower() in ("null", "none"):
+        instant = ""
+    approaches, kinds = [], set()
+    for r in (obj.get("approaches") if isinstance(obj.get("approaches"), list) else [])[:4]:
+        if not isinstance(r, dict) or r.get("kind") not in APPROACH_KINDS or r["kind"] in kinds:
             continue
-        seen.add(label.casefold())
-        chips.append({"kind": "prompt", "label": label, "prompt": label})
-        if sum(1 for c in chips if c["kind"] == "prompt") >= MAX_PROMPTS:
+        label = _label(r.get("label"))
+        if not label:
+            continue
+        kinds.add(r["kind"])
+        approaches.append({"kind": r["kind"], "label": label})
+        if len(approaches) >= MAX_APPROACHES:
             break
-    k = str(obj.get("knowable") or "").strip().lower()
-    return {"question": question, "chips": chips, "knowable": k if k in ("yes", "maybe", "no") else "no"}
+    return {"question": question, "for_person": obj.get("for_person") is not False,
+            "instant": instant, "approaches": approaches}
+
+
+# ---- the local fallback: no model needed ---------------------------------------------
+
+_STOP = set("""a an the and or but so of to in on at for from with by about into over is are was
+were be been being do does did have has had can could would will should shall may might must
+what whats what's when where who whom whose why how which any anyone anybody there here this that
+these those it its it's i me my we our us you your yours he she they them their his her hey hi
+um uh ok okay well right also just please let lets let's know tell remind send share look up find
+out pull think guess mean like get got going go some more most much many yes no not again yet
+still already now then than too very really quick quickly maybe everyone everybody guys team
+folks wrap before after""".split())
+
+_SOCIAL = re.compile(
+    r"^\W*(?:(?:so|and|hey|hi|um+|uh+|okay|ok)\W+)*(?:how\s+are\s+(?:you|things|we|everyone)|"
+    r"how'?s\s+(?:it\s+going|everyone|everybody)|"
+    r"can\s+(?:you|everyone|everybody)\s+(?:hear|see)\s+(?:me|us|my\s+screen)|"
+    r"(?:is|are)\s+(?:you|everyone|everybody)\s+there|am\s+i\s+(?:muted|audible)|"
+    r"who(?:'s|\s+is)\s+(?:next|speaking|talking)|shall\s+we\s+(?:start|begin)|"
+    r"(?:are|is)\s+we\s+(?:good|ready|done)|any\s+(?:other\s+)?questions)\b", re.I)
+
+
+def is_social(text: str) -> bool:
+    """Small talk or the call itself ("how are you", "can you hear me"): no
+    lookup runs for it by itself (the cost guard, D1793)."""
+    return bool(_SOCIAL.search(" ".join(str(text or "").split())))
+
+
+def key_phrase(text: str, names: list[str] | None = None) -> str:
+    """The question's subject in its own words ("Q3 numbers", "mobile
+    launch"): the longest run of content words, at most 5. "" when none."""
+    words = re.findall(r"[A-Za-z0-9][A-Za-z0-9'&./-]*", str(text or ""))
+    skip = set(_STOP)
+    for n in names or []:
+        skip.update(n.lower().split())
+    runs, cur = [], []
+    for w in words:
+        if w.lower().strip("'") in skip or (len(w) < 2 and not w.isdigit()):
+            if cur:
+                runs.append(cur)
+            cur = []
+        else:
+            cur.append(w)
+    if cur:
+        runs.append(cur)
+    if not runs:
+        return ""
+    best = max(runs, key=lambda r: (len(r), sum(len(w) for w in r)))[:5]
+    return " ".join(best).strip(" .,'-/")
+
+
+GENERIC_PROMPT = "Find this in my files"
+
+
+def local_approaches(text: str, names: list[str] | None = None) -> list[dict]:
+    """Ways to answer THIS question with no model at all (a failed or slow
+    call): "Look up <subject> in my files", "Search my past chats for
+    <subject>". The bare generic one only when the question has no usable
+    words."""
+    phrase = key_phrase(text, names)[:48]
+    if not phrase:
+        return [{"kind": "files", "label": GENERIC_PROMPT}]
+    return [{"kind": "files", "label": f"Look up {phrase} in my files"},
+            {"kind": "chats", "label": f"Search my past chats for {phrase}"}]
 
 
 # ---- the job -----------------------------------------------------------------------
@@ -308,7 +381,7 @@ class Job:
                 with self.lock:
                     tab = self.tabs.pop(vid, None)
                 for qid in (tab or {}).get("pending", []):
-                    self.sink().fail(qid)
+                    self.sink().fail(qid, "listening ended")
             return
         if ev.get("type") != "segment":
             return
@@ -319,7 +392,11 @@ class Job:
             self.purge()  # nothing kept, nothing asked, nothing left shown
             return
         now = self.clock()
-        line = {"t": float(seg.get("t") or now), "who": seg["who"], "text": _clean(seg.get("text"), 600)}
+        # WALL-CLOCK RECEIPT TIME, never the segment's own `t`: that is the
+        # recogniser's audio clock (open time + samples heard), which falls
+        # minutes behind on a call with silences, so "the last minute" came
+        # out empty and the model was never asked (D1793).
+        line = {"t": now, "who": seg["who"], "text": _clean(seg.get("text"), 600)}
         if seg.get("speaker"):
             line["speaker"] = _clean(seg.get("speaker"), 60)
         if not line["text"]:
@@ -334,8 +411,10 @@ class Job:
                 tab["lines"].popleft()
         if ask:
             # THE QUESTION GOES UP NOW, before the model says anything (D1793).
-            qid = self.sink().new(vid, site, line.get("speaker") or "", line["text"], line["t"])
+            qid = self.sink().new(vid, site, line.get("speaker") or "", line["text"], now,
+                                  local_approaches(line["text"], self.names))
             if qid:
+                logger.info("call questions: %s detected on %s", qid, vid)
                 with self.lock:
                     tab = self.tabs.get(vid)
                     if tab is not None:
@@ -381,7 +460,7 @@ class Job:
                 self.capped_logged = False
                 run = (vid, tab["site"], context_lines(tab["lines"], now), qid)
         for qid in failed:
-            self.sink().fail(qid)   # the question stays, with the generic chip
+            self.sink().fail(qid, "capped" if not run else "superseded")   # it keeps its local approaches
         if run is not None:
             self.spawn(lambda: self._run(*run))
 
@@ -404,20 +483,36 @@ class Job:
     def _run(self, vid: str, site: str, lines: list[dict], qid: str) -> None:
         try:
             # THE PRIVACY GATE, again, right before anything leaves (D1782).
-            if not lines or not self.on() or not self.gate(vid):
+            if not self.on() or not self.gate(vid):
+                logger.info("call questions: %s not asked (listening or a preference is off)", qid or "-")
+                return
+            if not lines:
+                logger.info("call questions: %s not asked (no lines in the last minute)", qid or "-")
+                if qid:
+                    self.sink().fail(qid, "no context")
                 return
             self.calls += 1
+            started = time.monotonic()
+            reason = ""
             try:
                 raw = self.call(model_prompt(model_input(site, lines, self.names)), _SYSTEM, CALL_TIMEOUT_S)
-            except Exception:  # noqa: BLE001 — a failed ask: the generic chip
-                logger.debug("call questions: ask failed", exc_info=True)
-                raw = None
+            except Exception as exc:  # noqa: BLE001 — a failed ask keeps the local approaches
+                raw, reason = None, type(exc).__name__
             parsed = parse_question(raw)
+            took = time.monotonic() - started
+            if parsed is None:
+                logger.info("call questions: %s small model failed in %.1fs (%s)", qid or "-", took,
+                            reason or ("empty reply" if not raw else "no JSON in the reply"))
+            else:
+                logger.info("call questions: %s small model ok in %.1fs (asked=%s for_person=%s instant=%s "
+                            "approaches=%d)", qid or "-", took, bool(parsed.get("question")),
+                            parsed.get("for_person"), bool(parsed.get("instant")),
+                            len(parsed.get("approaches") or []))
             # The switch may have gone off while the model thought.
             if not qid or not self.on() or not self.gate(vid):
                 return
             if parsed is None:
-                self.sink().fail(qid)
+                self.sink().fail(qid, reason or "bad reply")
             elif not parsed["question"]:
                 self.sink().drop(qid)
             else:

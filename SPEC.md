@@ -15704,33 +15704,38 @@ nothing of this section is drawn.
   person's first name as this Mac's account knows it) puts a QUESTION BLOCK
   up at once, above the panel's pills and never among them: a mic glyph in
   the accent, "Sina asked:" (the call's speaker, else "Someone") and the
-  question in full (two lines at most, the rest in its caption), with a
-  left accent rule and a faint accent wash, in dark and light alike. Under
-  it two skeleton chips hold the row while the small model (haiku, the
-  app's own small-call client, as BT-25's refine) reads the last minute of
-  lines: it restates the question and gives the chips, in their own accent
-  outline: at most one instant ANSWER, only when the transcript itself
-  states it (its label the answer in a few words; a click copies it and
-  says "Copied", a small "Say more" asks the chat), and at most two lookup
-  PROMPTS ("Look up Q3 revenue in my notes", BT-34). Nothing asked: the
-  block goes. The model failing, capped or overtaken by a newer question:
-  the block keeps the question with one chip, "Find this in my files". A
-  new question, an instant answer or a looked-up answer landing plays a
-  short accent highlight (none under reduced motion). The newest question
-  is open; older ones fold into "1 earlier question" (an accent dot while
-  one holds something not seen); × dismisses one everywhere; one goes 3
-  minutes after its last change (never mid-lookup) or when the switch goes
-  off. What a block hands the chat ("Say more", Open in chat) waits while
-  a turn runs; its lookups and copies do not. The question rides the pills
-  answer (`questions`, asked every second while a tab on the site
-  listens), so the panel and the card over the page (BT-34) show the same
-  thing. At most one model call at a time, at least 8 s apart and 40 an
-  hour. Privacy: transcript text goes to the small model only while that
-  tab's switch is on (the person turned listening on for exactly this) and
-  the preference is on, checked again right before each call; nothing is
-  sent while it is off; audio never is. The model sees only the site key,
-  the person's first name when known and the last minute's lines (who and
-  text) (D1782, D1793).
+  question (two lines at most, the rest in its caption), with a left accent
+  rule and a faint accent wash, in dark and light alike. It comes with ways
+  to answer built from the question's own words ("Look up Q3 numbers in my
+  files", "Search my past chats for Q3 numbers"; "Find this in my files"
+  only when it has none), clickable at once. The small model (haiku, the
+  app's own small-call client, as BT-25's refine) then reads the last
+  minute of lines (timed by when they were heard, never the recogniser's
+  audio clock): it restates the question, says whether it is for the person
+  (small talk, greetings and the call itself — "how are you", "can you hear
+  me" — are not), gives the answer only when the transcript itself states
+  it ("From the call"), and ranks the ways to answer (files, past chats).
+  The answer then writes itself (BT-34). Several questions page with
+  "‹ 2/3 ›" beside ×, one on view, each keeping its own answers; the newest
+  shows unless the person is reading another (pointer or keyboard on the
+  block, or paged back): then a dot on › and a flash on the counter, never a
+  jump; an unseen answer on another question puts a dot on the chevron its
+  way; ←/→ page while the block has focus; a narrow block keeps only the
+  chevrons. A new question or a landed answer plays a short accent highlight
+  (none under reduced motion). × closes the question on view (the next
+  newest shows). A block stays until dismissed, added to the chat, the
+  call's listening ends, or 10 minutes after its last change; never because
+  a model call or a lookup failed. The same question again within 2 minutes
+  is shown and looked up once (it comes back to the top). The question
+  rides the pills answer (`questions`, asked every second while a tab on the
+  site listens), so the panel and the card over the page (BT-34) show the
+  same thing. At most one model call at a time, at least 8 s apart and 40 an
+  hour; a model silent for 3 s does not hold the answer back. Privacy:
+  transcript text goes to the small model only while that tab's switch is on
+  (the person turned listening on for exactly this) and the preference is
+  on, checked again right before each call; nothing is sent while it is
+  off; audio never is. The model sees only the site key, the person's first
+  name when known and the last minute's lines (who and text) (D1782, D1793).
 
 - **BT-28 The shared screen changing.** While a tab's Listen switch is on,
   a small script in an isolated world of the page (apart from BT-26's
@@ -15766,42 +15771,52 @@ nothing of this section is drawn.
 
 - **BT-34 Answers on calls.** With Preferences → "Answer questions on
   calls" on (under Browser tabs; on by default, in force only with
-  Suggestion pills, Listen to calls and Suggestions from calls on), a
-  question block's lookup PROMPT (BT-27) runs at once when clicked, and the
-  first one by itself when the small model says the person's files could
-  answer it and the transcript gave no instant answer. A lookup is a
-  BREAKOUT: its own short background run of the app's Claude CLI, never a
-  turn in the tab's chat (the chat stays the person's): the app's haiku id,
-  no thinking, a few turns, asked for at most 3 short lines the person can
-  say plus where it came from, or "NO ANSWER", with the last minute of
-  transcript as untrusted data. READ-ONLY AND PRE-APPROVED, so no approval
-  card ever shows: its only tools are Read, Grep and Glob, each allowed only
-  inside the workspace and denied in its `browser/` folder; no MCP server,
-  no settings, no hooks; anything else (writing, a shell command, driving
-  the browser, sending, the network) is not on its roster and an unmatched
-  call is refused, never asked. Up to 3 run at once; more wait, newest
-  first, and one waiting over 90 s is dropped; 12 an hour (past that, a
-  prompt goes to the chat instead). Its words stream into the block (the
-  chip spins, "Looking in your files…"); after 20 s "Still looking…" with
-  Open in chat; stopped at 45 s ("No answer in time"). The answer shows
-  under the chips with Copy and Open in chat, the chip a check; "NO ANSWER"
-  says "Nothing in your files on this". Open in chat sends the question and
-  the answer to the tab's chat as a message to go on from (with the panel
-  closed it opens on that chat). An answer joins the call's record: the
-  meeting notes' questions (BT-35) and a line in the call's transcript
-  file. With the panel closed the same blocks stand as cards at the
-  top-right of the tab's page, the cards' own look: at most two open (one
-  on a short slot), an answer folds after 40 s unless hovered, "Nothing in
-  your files" fades; the handle wears an accent dot while a folded one
-  holds something not seen. With the panel open only its block shows.
-  A question arriving or answered in a tab that is not on screen puts an
-  accent dot on that tab in the strip until it is shown. Never over the
-  page's full screen; nothing takes the keyboard. Privacy: transcript text
-  reaches only the small model and these runs, only while that tab's switch
-  and every one of those preferences are on, checked again before each
-  start; a parent preference going off drops every question and stops every
-  run at once; this one alone off stops the runs (a prompt then goes to the
-  chat) (D1791, D1793).
+  Suggestion pills, Listen to calls and Suggestions from calls on), a call
+  question (BT-27) ANSWERS ITSELF: the best way runs at once with no click
+  (not for small talk, not when the call itself gave the answer, once per
+  question), and its words stream into the block's answer area — the short
+  answer first, at most 3 lines to say, then "Source: …" — which scrolls
+  inside at about six lines and can be selected; a small line says what it
+  is doing ("Looking in your files…", "Still looking…" after 20 s) or where
+  it came from. Under it: Copy, Add to chat, Expand and Shorter (in a "…"
+  menu when narrow), Retry on "Nothing in your files on this" or a failed
+  run, "Tap to look this up" when the hourly cap held it back, the next ways
+  as "do this instead" ("Search my past chats for Q3 revenue instead"), and
+  "Ask more…" (one line). Each run is the question's own BREAKOUT session:
+  a background `claude -p` of the app's haiku id, never a turn in the tab's
+  chat, resumed (`--resume`) for every follow-up so it keeps the question
+  and its answers; "do this instead" cancels the run going and replaces it,
+  Expand / Shorter / Ask wait behind it; each answer stays reachable inside
+  the answer area ("‹ 1/3 ›"). Nothing from a breakout enters the tab's chat
+  unless the person presses Add to chat: one compact message ("From the call
+  — Sina asked: … Answer: …") into the tab's chat (the panel opens on it
+  when closed), after which the block says "Added to chat" and its
+  breakout closes. READ-ONLY AND PRE-APPROVED, so no approval card ever
+  shows: its only tools are Read, Grep and Glob, allowed only inside the
+  workspace (its `browser/` folder denied) and the past chats' folder; no
+  MCP server, no settings, no hooks; anything else (writing, a shell
+  command, driving the browser, sending, the network) is not on its roster
+  and an unmatched call is refused, never asked. Breakouts run in
+  `<home>/call-breakouts/<tab>` and are never listed as tasks, on the rail
+  or in recents; their session files are removed when the call's listening
+  ends, on Add to chat, or when a preference goes off. Up to 3 run at once
+  (one per question); more wait, newest first, and one waiting over 90 s is
+  dropped; stopped at 45 s ("No answer in time"); 12 an hour (past that,
+  "Tap to look this up" hands the question to the chat). With the panel
+  closed the same block stands as a card at the top-right of the tab's page
+  (the card's own look; no timer folds or fades it); with the panel open
+  only its block shows. A question arriving or answered in a tab that is
+  not on screen puts an accent dot on that tab in the strip until it is
+  shown. Never over the page's full screen; nothing takes the keyboard. The
+  app log says, with ids and reasons only (never transcript text): a
+  question detected, the small model's result or failure, a breakout
+  started / first words / answered / nothing / timed out / failed /
+  cancelled, and a block removed with why. Privacy: transcript text reaches
+  only the small model and these runs, only while that tab's switch and
+  every one of those preferences are on, checked again before each start; a
+  parent preference going off drops every question, stops every run and
+  removes every breakout at once; this one alone off stops the runs (a
+  lookup then goes to the chat) (D1791, D1793).
 
 - **BT-35 Meeting notes.** EVERY END of a tab's listening (Stop, the tab
   closing, leaving the site or the call page, the call ending on its page,
