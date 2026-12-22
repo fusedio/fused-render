@@ -12,9 +12,13 @@ as every other runner's; each step is a line under the tab's "Starting…".
 PRIVACY (the rules of `browser_listen`): sound is held in memory only, at most
 `BACKLOG_S` of it, and goes nowhere but the worker's stdin. Nothing of it, nor
 a word of text, is written or logged here; the worker's stderr is discarded.
-Nothing is fetched, and no process lives, unless a tab is listening: `kill`
-ends the worker, or the download, at once, and `close` within `CLOSE_S`.
-Server exit ends them all (`shutdown`).
+No process lives, and nothing is fetched, unless a tab is listening: `kill`
+ends the worker, the download or the install at once, `close` within
+`CLOSE_S`, a clean server exit all of them (`shutdown`). Two installs are not
+ours to end, `_ours`: one another running app process started, and this app's
+Python when something else here asked for it. A server killed outright leaves
+its install running, as every runner's does; it ends by itself, or the next
+Listen joins it and from then on owns it.
 """
 from __future__ import annotations
 
@@ -153,9 +157,11 @@ def _frames(proc):
 _SETUP = threading.Lock()
 #: The setup's current line, shown by whoever waits for it too.
 _setup_line: str | None = None
-#: The install this process started and has not seen end (its key), and the
-#: recognisers alive: what `shutdown` ends.
+#: The install this module must end when nobody listens any more (its key), and
+#: the recognisers alive: what `shutdown` ends. `_STARTING` is held from the
+#: decision to install until the key is known.
 _installing: str | None = None
+_STARTING = threading.Lock()
 _LIVE: set = set()
 
 
@@ -163,15 +169,35 @@ def shutdown() -> None:
     """The server is going (`ai/supervisor.py` unload_all): every worker, and
     the install. `envinstall` runs installs detached, for a page's own must
     outlive the page; a runner's is cancelled on a clean exit, by the
-    supervisor for its runners and here for this one. A server killed outright
-    leaves its install running, as every runner's does: the next Listen joins it."""
+    supervisor for its runners and here for this one."""
     for rec in list(_LIVE):
         rec.kill()
+    # An install being started this moment is waited for, then ended; a killed
+    # recogniser starts no other.
+    held = _STARTING.acquire(timeout=6)
     key = _installing
+    if held:
+        _STARTING.release()
     if key:
         from fused_render import envinstall
 
         _cancel_install(envinstall, key)
+
+
+def _ours(envinstall, key: str, claimed: bool) -> bool:
+    """Is the install ``key`` ours to end? Ours: one we started, one whose
+    server is gone, and any of this engine's own environment in this process
+    (nobody else wants it). Not ours: what another live process runs, or this
+    app's Python, which something else here may be waiting for."""
+    if claimed:
+        return True
+    try:
+        pid = int((envinstall._claim_token(key) or b"").split()[0])
+    except (IndexError, ValueError):
+        return False
+    if pid == os.getpid():
+        return key != envinstall.PYTHON_BOOTSTRAP_KEY
+    return not envinstall._pid_alive(pid)
 
 
 def _cancel_install(envinstall, key: str) -> None:
@@ -327,9 +353,11 @@ class LocalRecognizer:
         # Rounds: on a machine without the app's Python the first install is
         # that Python (`ai/supervisor.py` _ensure_venv).
         for _ in range(3):
-            began = envinstall.start(folder(), report_job=False)
-            key = began.get("key") or envinstall.venv_key_for(folder())
-            _installing = key if began.get("claimed") else None
+            with _STARTING:
+                self._check()
+                began = envinstall.start(folder(), report_job=False)
+                key = began.get("key") or envinstall.venv_key_for(folder())
+                _installing = key if _ours(envinstall, key, bool(began.get("claimed"))) else None
             try:
                 while True:
                     self._check()

@@ -189,6 +189,13 @@ def helper_on_disk() -> str | None:
     return found if os.path.isfile(found) and os.access(found, os.X_OK) else None
 
 
+def helper_buildable() -> bool:
+    """Would `helper_path` try to build a missing helper (a source checkout
+    with a `swiftc` on PATH)? Looked up only, as `helper_on_disk` does."""
+    return (not os.environ.get(HELPER_ENV) and getattr(sys, "frozen", None) != "macosx_app"
+            and os.path.isfile(SOURCE) and shutil.which("swiftc") is not None)
+
+
 def helper_path(problems: list[str] | None = None) -> str | None:
     """The binary to spawn, or None (with the reasons appended to `problems`)."""
     problems = problems if problems is not None else []
