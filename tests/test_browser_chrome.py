@@ -10,6 +10,7 @@ import subprocess
 import sys
 import threading
 import time
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -743,3 +744,42 @@ def test_a_large_selection_in_any_script_is_delivered(rig):
     rig.cdp.answers["Runtime.evaluate"] = {"result": {"type": "object", "value": {"long": False, "t": text}}}
     rig.tell("w1", viewer, t="eval", n=1, js="1")
     assert got[-1]["r"]["value"]["t"] == text
+
+
+def test_a_tab_made_on_its_address_says_it_though_no_commit_was_told(rig):
+    rig.sync("w1")
+    rig.came("T1")
+    rig.event("T1", "Page.frameStoppedLoading", frameId="T1")
+    assert (rig.events[-1]["url"], rig.events[-1]["loading"]) == (WEB, False)
+
+
+def test_a_history_too_big_is_asked_once_and_moves_are_still_told(rig):
+    rig.sync("w1")
+    rig.came("T1")
+    rig.event("T1", "Page.frameNavigated", frame={"id": "T1", "url": WEB})
+    rig.event("T1", "Page.frameStoppedLoading", frameId="T1")
+    real = rig.cdp.call
+    asked = []
+
+    def big(m, p=None, s=None, d=None):
+        if m == "Page.getNavigationHistory":
+            asked.append(m)
+            d(None, bc.TOO_BIG)
+        else:
+            real(m, p, s, d)
+
+    rig.cdp.call = big
+    for n in range(5):
+        rig.event("T1", "Page.navigatedWithinDocument", frameId="T1", url=f"{WEB}{n}")
+    assert len(asked) == 1 and rig.events[-1]["url"] == WEB + "4" and rig.events[-1]["back"] is True
+    rig.event("T1", "Page.frameNavigated", frame={"id": "T1", "url": "https://other.example/"})
+    assert len(asked) == 2
+
+
+def test_a_refusal_is_never_kept_as_the_persons_own(rig):
+    cdp = FakeCdp()
+    rig.chrome.proc = SimpleNamespace(cache_dir="/no/such/folder")
+    rig.chrome._up(cdp)
+    asked = cdp.of("Browser.setPermission")
+    assert {p["permission"]["name"] for p in asked} >= {"camera", "microphone", "geolocation"}
+    assert all(p["setting"] == "prompt" and "origin" not in p for p in asked)

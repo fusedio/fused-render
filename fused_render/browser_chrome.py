@@ -121,6 +121,7 @@ MAX_ASKS = 8
 STOP_WAIT_S = 30.0
 #: A target nobody claims is a page paused for ever: closed after this long.
 UNCLAIMED_S = 5.0
+TOO_BIG = "the answer is too big"
 OWN_PAGE = "This app's own pages can't be shown in a web tab"
 TOKEN_RE = re.compile(r"[0-9a-f]{32}")
 
@@ -465,7 +466,7 @@ def dropped(head: bytes, tail: bytes) -> str:
     start, end = head.decode("utf-8", "replace"), tail.decode("utf-8", "replace")
     answer = re.match(r'\s*\{"id":(\d+)', start)
     if answer:
-        return json.dumps({"id": int(answer[1]), "error": {"message": "the answer is too big"}})
+        return json.dumps({"id": int(answer[1]), "error": {"message": TOO_BIG}})
     event = re.match(r'\s*\{"method":"([A-Za-z.]+)"(?:,"params":\{"requestId":"([^"\\]{1,200})")?', start)
     session = re.search(r'"sessionId":"([0-9A-Za-z]+)"\}\s*$', end)
     return json.dumps({"dropped": event[1], "request": event[2], "sessionId": session and session[1]}) if event else "{}"
@@ -648,6 +649,8 @@ class Page:
         self.docs = 0                       # documents its top frame has shown
         self.world: int | None = None       # `evaluate`'s, in this document
         self.sent = 0
+        self.looking = self.look_again = False  # `_moved`: the history is being read
+        self.deep = False                   # …and is too big to read
         self.frames: set[str] = set()       # its other-site frames' targets
         self._asked = 0
 
@@ -726,6 +729,7 @@ class Page:
         self.chrome.sessions[session] = self
         made, self.creating = self.creating, None
         self.applied = self.world = None
+        self.looking = self.deep = False
         self.call("Page.enable")
         self.call("Inspector.enable")
         self.call("Page.addScriptToEvaluateOnNewDocument", {"source": PAGE_SCRIPT, "runImmediately": True})
@@ -1060,6 +1064,7 @@ class Page:
             return
         self.docs += 1
         self.world = None
+        self.looking = self.deep = False
         dead = frame.get("unreachableUrl")
         self.failed = dead or None
         was, self.at = self.url, dead or str(frame.get("url") or "") + str(frame.get("urlFragment") or "")
@@ -1094,6 +1099,9 @@ class Page:
             if failed is not None:
                 self.tabs.view_failed(self.vid, code, failed, text)
             self.loading = False
+            # A tab made on its address tells no commit of it (measured); the
+            # history below says whether that is where it got.
+            self.at = self.at or self.url
             self.url = self.at  # a load that was stopped left the page where it was
             self._moved()
 
@@ -1109,7 +1117,14 @@ class Page:
                                        "((document.body||{}).innerText||'').match(/\\bERR_[A-Z_]+/)?.[0]||''"}, why)
 
     def _moved(self) -> None:
-        def got(result, _error) -> None:
+        def got(result, error) -> None:
+            self.looking = False
+            if error == TOO_BIG:
+                # A page that fills its history with huge addresses: not asked
+                # again in this document (each answer is the whole of them).
+                self.deep, self.back = True, True
+                self.tabs.view_changed(self.vid)
+                return
             entries = (result or {}).get("entries") or []
             at = (result or {}).get("currentIndex", 0)
             # The blank page a tab may start on is no page to go back to.
@@ -1117,10 +1132,19 @@ class Page:
             self.back, self.forward = at > first, at + 1 < len(entries)
             if at < len(entries) and not self.failed:
                 self.title = str(entries[at].get("title") or "")
+                self.at = str(entries[at].get("url") or self.at)
+                if not self.loading:
+                    self.url = self.at
             self.tabs.view_changed(self.vid)
+            if self.look_again:
+                self._moved()
 
-        if self.loading:
+        if self.loading or self.deep:
             self.tabs.view_changed(self.vid)  # over: told once, with its name
+        if self.looking or self.deep:
+            self.look_again = True
+            return
+        self.looking, self.look_again = True, False
         self.call("Page.getNavigationHistory", None, got)
 
     def _dialog(self, p: dict, _session: str) -> None:
@@ -1172,6 +1196,15 @@ _EVENTS = {
 }
 
 
+#: Kept at "not answered yet" for every site while a Chrome runs. A request is
+#: refused all the same (`--deny-permission-prompts`), but without this Chrome
+#: writes each refusal into the profile as the person's own "Block" (measured,
+#: 159), and the site would never ask again, whoever could answer it later. A
+#: grant for one site (`Browser.setPermission` with its ``origin``) wins over it,
+#: at once for a page that has not asked yet; one already refused holds on to
+#: that for camera and microphone until it is loaded again.
+PERMISSIONS = ("camera", "microphone", "geolocation", "notifications", "clipboard-read", "midi", "idle-detection",
+               "window-management", "local-fonts", "storage-access")
 DIALOGS = frozenset({"alert", "confirm", "prompt", "beforeunload"})
 
 
@@ -1278,6 +1311,8 @@ class ProfileChrome:
         cdp.call("Target.setAutoAttach", {"autoAttach": True, "waitForDebuggerOnStart": True, "flatten": True,
                                           "filter": [{"type": "page"}]})
         cdp.call("Browser.setDownloadBehavior", {"behavior": "allowAndName", "downloadPath": folder, "eventsEnabled": True})
+        for name in PERMISSIONS:
+            cdp.call("Browser.setPermission", {"permission": {"name": name}, "setting": "prompt"})
         todo, self._queue = self._queue, []
         for fn in todo:
             fn()
