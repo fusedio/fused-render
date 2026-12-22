@@ -278,6 +278,41 @@ def test_script_messages_reach_the_delegate_only_from_the_main_frame():
     assert at < guard < deliver
 
 
+def test_a_view_outlives_its_browsers_creation():
+    """CEF parents a browser it creates asynchronously under the view through
+    a raw pointer (SetAsChild): a tab closed before its browser existed freed
+    the view, and CEF's CreateHostWindow then retained the dead view and the
+    app crashed (2026-12-22, after a call's tabs were closed). The view holds
+    itself from CreateBrowser / OnBeforePopup until the browser exists, or is
+    gone again when it was closed meanwhile, or its creation failed — pinned
+    here against its source (the engine needs a real CEF to run)."""
+    import inspect
+    import pathlib
+    import re
+
+    src = (pathlib.Path(inspect.getsourcefile(window_policy)).parent
+           / "chromium" / "native" / "FRChromiumView.mm").read_text()
+
+    def body(signature: str) -> str:
+        # The definition, never a forward declaration (`…;`).
+        at = re.search(re.escape(signature) + r"[^;{]*\{", src).start()
+        return src[at:src.index("\n}\n", at)]
+
+    create = body("- (void)createBrowserWithURL:")
+    assert create.index("[self holdUntilCreated]") < create.index("CefBrowserHost::CreateBrowser(")
+    failed = create[create.index("CefBrowserHost::CreateBrowser("):]
+    assert "[self releaseCreationHold]" in failed
+    assert "[self holdUntilCreated]" in body("- (void)popupCreationStarted")
+    assert "[self releaseCreationHold]" in body("- (void)popupAborted")
+    assert "[self releaseCreationHold]" in body("- (void)browserClosed")
+    created = body("- (void)browserCreated:")
+    # Closed before it existed: the hold stays until browserClosed.
+    assert created.index("[self closeBrowser]") < created.index("return;") < created.index("[self releaseCreationHold]")
+    release = body("- (void)releaseCreationHold")
+    # Never the view's last release inside a CEF callback.
+    assert re.search(r"dispatch_async\(dispatch_get_main_queue\(\), \^\{\s*\(void\)held;", release)
+
+
 def test_renderer_crash_reloads_once(mac):
     d, manager, window, *_ = _delegate(mac)
     d.chromiumViewRenderProcessDidTerminate_(None)
