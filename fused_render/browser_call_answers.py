@@ -237,11 +237,13 @@ def _me_facts() -> str:
     if "gh" not in _ME:
         def run(cmd):
             try:
-                return subprocess.run(cmd, capture_output=True, text=True, timeout=4).stdout.strip()
+                # posix-spawn-exempt: cmd is the one `gh` argv below, never git.
+                return subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8",
+                                      errors="replace", timeout=4).stdout.strip()
             except Exception:  # noqa: BLE001
                 return ""
         _ME["gh"] = run(["gh", "api", "user", "-q", ".login"])
-        _ME["name"] = run(["git", "config", "--global", "user.name"])
+        _ME["name"] = ""   # a git spawn may not fork here; the login is enough
     now = datetime.datetime.now().astimezone()
     bits = ["Now: %s (%s, UTC%s)." % (now.strftime("%A %Y-%m-%d %H:%M"), now.tzname() or "local time",
                                       now.strftime("%z"))]

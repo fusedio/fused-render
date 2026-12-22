@@ -33,7 +33,7 @@ def left_over(monkeypatch, tmp_path):
     """A workspace used with Browser on, then switched off; per-feature keys
     of older builds and "Remember voices" still on in the preferences."""
     _BEFORE.clear()
-    _BEFORE.update(t.ident for t in threading.enumerate())
+    _BEFORE.update(threading.enumerate())   # the threads themselves: an ident is reused once its thread ends
     ws = tmp_path / "ws"
     monkeypatch.setenv("FUSED_RENDER_HOME", str(tmp_path / "home"))
     monkeypatch.setenv("FUSED_RENDER_DIR", str(ws))
@@ -66,7 +66,7 @@ _BEFORE: set = set()
 
 
 def _running():
-    return [t.name for t in threading.enumerate() if THREADS.match(t.name) and t.ident not in _BEFORE]
+    return [t.name for t in threading.enumerate() if THREADS.match(t.name) and t not in _BEFORE]
 
 
 def _browser_routes(app):
