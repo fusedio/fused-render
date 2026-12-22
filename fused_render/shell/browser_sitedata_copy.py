@@ -29,8 +29,13 @@ import sqlite3
 import sys
 import tempfile
 import threading
+import time
 
 from fused_render.shell import browser_profiles as profiles
+
+#: Only ordinary web pages are imported; never javascript:, data:, file:,
+#: chrome:, etc. (a stored javascript: "visit" is an injection vector).
+_WEB_SCHEMES = ("http://", "https://")
 
 logger = logging.getLogger(__name__)
 
@@ -53,22 +58,27 @@ class Refused(Exception):
 
 
 def _read_copy(src: str):
-    """A read-only connection to a private copy of Chrome SQLite file `src`
-    (Chrome locks the live one), with its `-wal`/`-shm` sidecars, or None when
-    the file is absent. The caller removes nothing; this cleans its own temp."""
+    """A connection to a private copy of Chrome SQLite file `src` (Chrome locks
+    the live one), with its `-wal`/`-shm` sidecars, or None when the file is
+    absent. These are PLAINTEXT (history, autofill), so the copies live in a
+    0700 temp dir and are swept if a crash leaves them. The caller removes
+    nothing; this cleans its own temp on any failure before it returns."""
     if not os.path.isfile(src):
         return None, None
-    fd, tmp = tempfile.mkstemp(prefix=TEMP_PREFIX, suffix=".db")
-    os.close(fd)
-    os.chmod(tmp, 0o600)
-    extra = []
-    shutil.copyfile(src, tmp)
-    for suffix in ("-wal", "-shm"):
-        if os.path.isfile(src + suffix):
-            shutil.copyfile(src + suffix, tmp + suffix)
-            extra.append(tmp + suffix)
-    con = sqlite3.connect(tmp)
-    return con, [tmp, *extra]
+    sweep_stale_temp()
+    d = tempfile.mkdtemp(prefix=TEMP_PREFIX)  # 0700; one dir holds db + sidecars, no 0644 window
+    try:
+        tmp = os.path.join(d, "db")
+        shutil.copyfile(src, tmp)
+        for suffix in ("-wal", "-shm"):
+            if os.path.isfile(src + suffix):
+                shutil.copyfile(src + suffix, tmp + suffix)
+        con = sqlite3.connect(tmp)
+        con.execute("PRAGMA trusted_schema=OFF")  # a crafted db must not run views/triggers
+        return con, [d]
+    except Exception:  # noqa: BLE001 — a copy/connect failure must not leak plaintext
+        shutil.rmtree(d, ignore_errors=True)
+        raise
 
 
 def _has_table(con: sqlite3.Connection, name: str) -> bool:
@@ -92,7 +102,7 @@ def read_history(profile_dir: str) -> list[dict]:
             "FROM visits v JOIN urls u ON u.id = v.url "
             "WHERE u.url <> '' ORDER BY v.visit_time").fetchall()
         cols = ("url", "title", "visit_count", "typed_count", "last_visit_time", "hidden", "visit_time", "transition")
-        return [dict(zip(cols, r)) for r in rows]
+        return [dict(zip(cols, r)) for r in rows if (r[0] or "").lower().startswith(_WEB_SCHEMES)]
     finally:
         con.close()
         _cleanup(paths)
@@ -120,10 +130,33 @@ def read_autofill(profile_dir: str) -> list[dict]:
 
 def _cleanup(paths) -> None:
     for p in paths or ():
+        shutil.rmtree(p, ignore_errors=True)
+
+
+#: A temp copy older than this is one a killed read left behind.
+TEMP_STALE_S = 600.0
+
+
+def sweep_stale_temp(now: float | None = None) -> int:
+    """Remove `fr-sitedata-*` temp dirs a killed read left behind (plaintext
+    history/autofill must not linger). Returns how many went."""
+    root = tempfile.gettempdir()
+    now = time.time() if now is None else now
+    gone = 0
+    try:
+        names = os.listdir(root)
+    except OSError:
+        return 0
+    for n in names:
+        p = os.path.join(root, n)
         try:
-            os.remove(p)
+            if not n.startswith(TEMP_PREFIX) or os.path.islink(p) or now - os.path.getmtime(p) <= TEMP_STALE_S:
+                continue
+            shutil.rmtree(p, ignore_errors=True) if os.path.isdir(p) else os.remove(p)
+            gone += 1
         except OSError:
-            pass
+            continue
+    return gone
 
 
 # ---- writing into the engine store (SQLite, store already released) -------------
