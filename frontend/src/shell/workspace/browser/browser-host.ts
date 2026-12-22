@@ -491,6 +491,11 @@ export class BrowserHostController implements WorkspaceBrowserApi {
         this.setDriven(e.id, { on: e.on, chat: e.chat });
         this.deliver(e.id, e);
         return;
+      case "show": {
+        const tab = this.tabOf(e.id);
+        if (tab) this.host.showTab(tab);
+        return;
+      }
       case "listen":
         this.setListening(e.id, e.state === "off" ? null : { state: e.state, detail: e.detail, site: e.site });
         this.deliver(e.id, e);

@@ -531,13 +531,27 @@ export const SCAN_SETTLE_FRAMES = 30;
  * the page (`lastCovered`: overlays move), and for SCAN_SETTLE_FRAMES frames
  * after the last of those (`quietFrames`: frames since, this one counted).
  */
-export function shouldScan(s: { dirty: boolean; rectChanged: boolean; lastCovered: boolean; quietFrames: number }): boolean {
-  return s.dirty || s.rectChanged || s.lastCovered || s.quietFrames <= SCAN_SETTLE_FRAMES;
+export function shouldScan(s: { dirty: boolean; rectChanged: boolean; lastCovered: boolean; quietFrames: number; animating?: boolean }): boolean {
+  return !!s.animating || s.dirty || s.rectChanged || s.lastCovered || s.quietFrames <= SCAN_SETTLE_FRAMES;
 }
 
 // The attributes that open, close and move the app's overlays.
 const WATCHED_ATTRS = ["class", "style", "hidden", "open", "aria-hidden", "data-state", "data-open"];
 const HOST_INPUT_EVENTS = ["pointermove", "pointerdown", "keydown"] as const;
+// An overlay that fades or slides (a tooltip, hint, menu, toast) animates over
+// many frames WITHOUT a mutation each frame, so the walk would cut its hole
+// once at the start and then miss it moving into place — a stale cut, the
+// "streak" left behind a tooltip. While a transition or animation is running
+// (and focus moves, which opens hints), keep scanning: any of these refreshes
+// a frame budget that forces a scan until the motion settles.
+const HOST_MOTION_EVENTS = [
+  "transitionrun", "transitionstart", "transitionend", "transitioncancel",
+  "animationstart", "animationiteration", "animationend", "animationcancel",
+  "focusin", "focusout",
+] as const;
+//: Frames to keep scanning after the last motion event (~1.5 s at 60 fps):
+//: covers a long animation and its settle, and self-limits if an end is lost.
+export const MOTION_SCAN_FRAMES = 90;
 
 /**
  * THE SCAN ON CHANGE, NOT EVERY FRAME (the controller's `tick`): the full scan
@@ -552,6 +566,7 @@ export class ScanScheduler {
   private dirty = true;
   private key = "";
   private quiet = 0;
+  private motion = 0; // frames left of forced scanning while overlays animate
   private last: Occlusion | null = null;
   private watching = false;
   private observing = false;
@@ -560,6 +575,10 @@ export class ScanScheduler {
   private frameDoc: Document | null = null;
   private readonly mark = () => {
     this.dirty = true;
+  };
+  private readonly markMotion = () => {
+    this.dirty = true;
+    this.motion = MOTION_SCAN_FRAMES;
   };
 
   constructor(private readonly doc: Document) {}
@@ -573,6 +592,7 @@ export class ScanScheduler {
       view?.addEventListener("resize", this.mark);
       this.doc.addEventListener("scroll", this.mark, { capture: true, passive: true });
       for (const t of HOST_INPUT_EVENTS) this.doc.addEventListener(t, this.mark, { capture: true, passive: true });
+      for (const t of HOST_MOTION_EVENTS) this.doc.addEventListener(t, this.markMotion, { capture: true, passive: true });
       this.hostObs = this.observe(this.doc);
       this.observing = this.hostObs !== null;
     }
@@ -592,6 +612,8 @@ export class ScanScheduler {
     view?.removeEventListener("resize", this.mark);
     this.doc.removeEventListener("scroll", this.mark, { capture: true });
     for (const t of HOST_INPUT_EVENTS) this.doc.removeEventListener(t, this.mark, { capture: true });
+    for (const t of HOST_MOTION_EVENTS) this.doc.removeEventListener(t, this.markMotion, { capture: true });
+    this.motion = 0;
     this.hostObs?.disconnect();
     this.frameObs?.disconnect();
     this.hostObs = null;
@@ -607,8 +629,10 @@ export class ScanScheduler {
     const rectChanged = key !== this.key;
     const dirty = this.dirty || !this.observing || this.last === null;
     const lastCovered = this.last !== null && covers(this.last);
-    this.quiet = dirty || rectChanged || lastCovered ? 0 : this.quiet + 1;
-    if (this.last && !shouldScan({ dirty, rectChanged, lastCovered, quietFrames: this.quiet })) return this.last;
+    const animating = this.motion > 0;
+    if (this.motion > 0) this.motion -= 1;
+    this.quiet = dirty || rectChanged || lastCovered || animating ? 0 : this.quiet + 1;
+    if (this.last && !shouldScan({ dirty, rectChanged, lastCovered, quietFrames: this.quiet, animating })) return this.last;
     this.dirty = false;
     this.key = key;
     this.last = scan();

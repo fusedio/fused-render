@@ -3,8 +3,10 @@
 #
 #   fused_render/chromium/native/build.sh [arm64|x86_64] [OUT_DIR]
 #
-# 1. reads `cef_version` / `cef_sha1` from ../manifest.json,
-# 2. fetches that CEF binary distribution (minimal) from cef-builds.spotifycdn.com,
+# 1. reads which CEF binary distribution (minimal) to use from ../manifest.json
+#    (cef_source.py: `cef_download` = a named https URL + SHA-256, D1761, else
+#    `cef_version` + `cef_sha1` = the official cef-builds.spotifycdn.com),
+# 2. fetches it and refuses a file whose checksum differs from the manifest's,
 # 3. builds FusedChromium.framework and the helper with CMake,
 # 4. assembles OUT_DIR/FusedChromium/ — the framework, the CEF framework,
 #    the five helper app bundles CEF expects, engine.json — and ad-hoc signs
@@ -28,61 +30,64 @@ if [[ "$(uname -s)" != "Darwin" ]]; then
   exit 1
 fi
 
-read -r CEF_VERSION CEF_SHA1 < <(python3 - "$HERE/../manifest.json" "$ARCH" <<'PYEOF'
-import json, sys
-m = json.load(open(sys.argv[1]))
-print(m["cef_version"], (m.get("cef_sha1") or {}).get(sys.argv[2]) or "-")
-PYEOF
-)
-if [[ "$CEF_SHA1" == "-" ]]; then
-  echo "FATAL: manifest.json has no cef_sha1 for $ARCH (the CDN publishes it beside the tarball)" >&2
+CEF_VERSION="$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["cef_version"])' "$HERE/../manifest.json")"
+# DIST URL ALGO DIGEST, or exit 2 when the manifest pins nothing for $ARCH.
+set +e
+SOURCE="$(python3 "$HERE/cef_source.py" "$HERE/../manifest.json" "$ARCH")"
+rc=$?
+set -e
+if [[ $rc -eq 2 ]]; then
+  echo "FATAL: manifest.json pins no CEF for $ARCH (cef_download or cef_sha1)" >&2
+  exit 1
+elif [[ $rc -ne 0 ]]; then
   exit 1
 fi
+read -r DIST DIST_URL CEF_ALGO CEF_DIGEST <<<"$SOURCE"
 # The engine's version is the app's: one build, one version.
 ENGINE_VERSION="$(sed -nE 's/^__version__ = "([^"]+)"/\1/p' "$HERE/../../__init__.py")"
-case "$ARCH" in
-  arm64) CEF_PLATFORM="macosarm64" ;;
-  x86_64) CEF_PLATFORM="macosx64" ;;
-esac
-DIST="cef_binary_${CEF_VERSION}_${CEF_PLATFORM}_minimal"
-# `+` in the version is %2B in the CDN's URL.
-DIST_URL="https://cef-builds.spotifycdn.com/$(python3 -c 'import sys,urllib.parse;print(urllib.parse.quote(sys.argv[1]))' "$DIST.tar.bz2")"
+# A named download may carry the same file name as the CDN's tarball of the
+# same CEF version (another build of it): its cache entry is keyed by digest
+# too, so the two never stand in for each other.
+CACHE_KEY="$DIST"
+[[ "$CEF_ALGO" == "sha1" ]] || CACHE_KEY="$DIST-${CEF_DIGEST:0:12}"
 CACHE="${FUSED_RENDER_CEF_CACHE:-$HERE/.cef-cache}"
 BUILD="$HERE/build-$ARCH"
 mkdir -p "$CACHE" "$BUILD" "$OUT_DIR"
 
 echo "==> engine ${ENGINE_VERSION:-dev} / CEF $CEF_VERSION / $ARCH"
-# The tarball is verified against the manifest's sha1 on EVERY run (a CI
+# The tarball is verified against the manifest's digest on EVERY run (a CI
 # cache is keyed by manifest, but a bad entry would otherwise be reused), and
 # the extracted tree counts only with a marker naming the verified digest:
 # an extraction that died halfway is redone, into a temp dir renamed into
 # place.
-TARBALL="$CACHE/$DIST.tar.bz2"
+TARBALL="$CACHE/$CACHE_KEY.tar.bz2"
 if [[ ! -f "$TARBALL" ]]; then
   echo "==> fetching $DIST_URL"
   # To a temp name, renamed only when curl succeeds: a partial file under
   # the final name would skip the fetch next time and fail the checksum.
   rm -f "$TARBALL.part"
-  curl -fL --retry 3 -o "$TARBALL.part" "$DIST_URL"
+  curl -fL --proto '=https' --proto-redir '=https' --retry 3 -o "$TARBALL.part" "$DIST_URL"
   mv "$TARBALL.part" "$TARBALL"
 fi
-ACTUAL_SHA1="$(shasum -a 1 "$TARBALL" | cut -d' ' -f1)"
-if [[ "$ACTUAL_SHA1" != "$CEF_SHA1" ]]; then
+ACTUAL="$(shasum -a "${CEF_ALGO#sha}" "$TARBALL" | cut -d' ' -f1)"
+if [[ "$ACTUAL" != "$CEF_DIGEST" ]]; then
   rm -f "$TARBALL"
-  echo "FATAL: $DIST.tar.bz2 sha1 $ACTUAL_SHA1 != manifest $CEF_SHA1 (removed; rerun to refetch)" >&2
+  echo "FATAL: $DIST.tar.bz2 $CEF_ALGO $ACTUAL != manifest $CEF_DIGEST (removed; rerun to refetch)" >&2
   exit 1
 fi
-MARKER="$CACHE/$DIST/.verified-sha1"
-if [[ ! -f "$MARKER" || "$(cat "$MARKER")" != "$CEF_SHA1" ]]; then
+MARKER="$CACHE/$CACHE_KEY/.verified-$CEF_ALGO"
+if [[ ! -f "$MARKER" || "$(cat "$MARKER")" != "$CEF_DIGEST" ]]; then
   echo "==> extracting $DIST"
-  rm -rf "$CACHE/$DIST" "$CACHE/.extract-$DIST"
-  mkdir -p "$CACHE/.extract-$DIST"
-  tar -xjf "$TARBALL" -C "$CACHE/.extract-$DIST"
-  mv "$CACHE/.extract-$DIST/$DIST" "$CACHE/$DIST"
-  rmdir "$CACHE/.extract-$DIST"
-  printf '%s' "$CEF_SHA1" > "$MARKER"
+  rm -rf "$CACHE/$CACHE_KEY" "$CACHE/.extract-$CACHE_KEY"
+  mkdir -p "$CACHE/.extract-$CACHE_KEY"
+  tar -xjf "$TARBALL" -C "$CACHE/.extract-$CACHE_KEY"
+  [[ -d "$CACHE/.extract-$CACHE_KEY/$DIST" ]] || {
+    echo "FATAL: $DIST.tar.bz2 has no top-level $DIST/" >&2; exit 1; }
+  mv "$CACHE/.extract-$CACHE_KEY/$DIST" "$CACHE/$CACHE_KEY"
+  rm -rf "$CACHE/.extract-$CACHE_KEY"
+  printf '%s' "$CEF_DIGEST" > "$MARKER"
 fi
-CEF_ROOT="$CACHE/$DIST"
+CEF_ROOT="$CACHE/$CACHE_KEY"
 
 echo "==> cmake"
 cmake -S "$HERE" -B "$BUILD" \

@@ -2948,7 +2948,7 @@ def _listen_tools_supported() -> bool:
 #: The tools a model must know by name to start browsing (a model that loads
 #: tools lazily sees only names until it asks for them).
 BROWSER_TOOL_NAMES = ("browser_open", "browser_read", "browser_find", "browser_click",
-                      "browser_type", "browser_screenshot", "browser_highlight")
+                      "browser_type", "browser_screenshot", "browser_highlight", "browser_use_tab")
 
 
 def _browser_note() -> str:
@@ -2965,8 +2965,15 @@ def _browser_note() -> str:
             "(to search: https://www.google.com/search?q=<query>) or browser_read for the "
             "tab the person is on. WebSearch and WebFetch are for a quick fact only. Stop "
             "at passwords, payment details and a final irreversible submit: point at them "
-            "with browser_highlight and ask. If these tools are not loaded yet, load them "
-            "first." % names
+            "with browser_highlight and ask. For a one-time code or PIN field, highlight it "
+            "with browser_highlight and a short label so the person types it; type it only "
+            "when the person explicitly asked you to type that code (browser_type with "
+            "user_asked: true). Your tab keeps working while the person looks "
+            "at another. Only when the person asks you to use another tab ('this tab', 'the "
+            "tab I'm looking at', 'my other profile's tab'), call browser_use_tab "
+            "(which=on_screen for the one they are looking at), never on your own; you "
+            "cannot create or switch browser profiles, only move to a tab already open in "
+            "one. If these tools are not loaded yet, load them first." % names
             # D1764: one sentence, only where the listen tools are offered.
             + (" When the person asks you to sit in on a call in a browser tab, turn on "
                "browser_listen and follow it with browser_transcript; only listen and show "

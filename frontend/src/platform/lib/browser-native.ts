@@ -115,6 +115,11 @@ export type BrowserNativeEvent =
   /** The chat's browser tools are driving this view (`on`), or let go;
    *  `chat`: the session driving it (D1745). */
   | { type: "drive"; id: string; on: boolean; chat: string | null }
+  /** Show the tab of this view: the chat's browser_show (D1745). */
+  | { type: "show"; id: string }
+  /** A video or audio element of this view's page failed on a format the
+   *  engine cannot play. */
+  | { type: "media"; id: string }
   /** The view's Listen switch (D1764 / SPEC BT-26): `detail` one plain line
    *  (a permission to give, an error and its fix), `site` what it listens to. */
   | { type: "listen"; id: string; state: ListenState; detail: string | null; site: string | null };
@@ -165,6 +170,10 @@ export function parseBrowserNativeEvent(detail: unknown): BrowserNativeEvent | n
         : null;
     case "key":
       return typeof d.n === "number" && typeof d.combo === "string" ? { type: "key", n: d.n, combo: d.combo } : null;
+    case "show":
+      return isViewId(d.id) ? { type: "show", id: d.id } : null;
+    case "media":
+      return isViewId(d.id) ? { type: "media", id: d.id } : null;
     case "listen":
       return isViewId(d.id)
         ? {
