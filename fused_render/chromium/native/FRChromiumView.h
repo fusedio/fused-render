@@ -99,6 +99,10 @@ typedef NS_ENUM(NSInteger, FRNavigationPolicy) {
 /// last live one stopped, its document went away, or every capture of the
 /// view ended.
 - (void)chromiumView:(FRChromiumView *)view screenSharingDidChange:(BOOL)sharing;
+/// What the view's pages may capture changed, as the engine tracks it
+/// (CefDisplayHandler::OnMediaAccessChange): `video` is a camera or a screen
+/// share, `audio` a microphone. The tab's in-use marks (D1788).
+- (void)chromiumView:(FRChromiumView *)view mediaAccessDidChangeVideo:(BOOL)video audio:(BOOL)audio;
 /// The right-click menu, one item at a time, under WebKit's identifiers
 /// (WKMenuItemIdentifierOpenLinkInNewWindow, …Copy, …Reload, …). Return
 /// the title to show, or nil to drop the item.

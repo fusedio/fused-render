@@ -2675,6 +2675,8 @@ export default function WorkspaceHost({
   const listenOn = useListenOffered();
   const heardTabs = listenOn ? browserCtl.current?.listeningTabs() : undefined;
   const sharingTabs = browserCtl.current?.sharingTabs();
+  // Tabs using the camera / microphone now, as the engine counts it (D1788).
+  const capturingTabs = browserCtl.current?.capturingTabs();
   const stripNow = st.order.map((id, i) => {
     const t = st.tabs.get(id)!;
     const kind = tabKindOf(t.url, t.place);
@@ -2696,6 +2698,8 @@ export default function WorkspaceHost({
       ...(drivenTabs?.has(id) ? { driven: true } : {}),
       ...(heardTabs && heardTabs.get(id) && heardTabs.get(id)?.state !== "error" ? { listening: true } : {}),
       ...(sharingTabs?.has(id) ? { sharing: true } : {}),
+      ...(capturingTabs?.get(id)?.camera ? { camera: true } : {}),
+      ...(capturingTabs?.get(id)?.microphone ? { microphone: true } : {}),
     };
   });
   // THE SAME ARRAY WHILE THE STRIP SAYS THE SAME (2026-12-03): the host

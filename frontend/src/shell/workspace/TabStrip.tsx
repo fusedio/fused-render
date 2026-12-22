@@ -86,7 +86,7 @@ import {
   type ReactNode,
 } from "react";
 import { flushSync } from "react-dom";
-import { AppWindow, Bot, FileText, Folder, Globe, ListTodo, Search, Settings, Store, X } from "lucide-react";
+import { AppWindow, Bot, FileText, Folder, Globe, ListTodo, Mic, Search, Settings, Store, Video, X } from "lucide-react";
 import ContextMenu from "@platform/ui/ContextMenu";
 import { MenuIcons } from "@platform/ui/MenuIcons";
 import { PinAngle } from "@shell/claude-rail/RailPin";
@@ -95,7 +95,7 @@ import { CanvasTile } from "@apps/canvases/tile";
 import { GIT_ICON } from "@shell/nav-icons";
 import TabSearch from "./TabSearch";
 import { dragPlace, dragShift, pressMove, revealDelta, stripFull, tabFit, type DragBox, type TabKind } from "./workspace-lib";
-import { DRIVEN_PHRASE, LISTENING_PHRASE, SHARING_PHRASE } from "./browser/browser-lib";
+import { capturePhrase, DRIVEN_PHRASE, LISTENING_PHRASE, SHARING_PHRASE } from "./browser/browser-lib";
 
 /** A drag under way: the tab, its group (ids, left to right) and where in
  *  it the tab started, the pointer's start, the group's resting boxes, the
@@ -207,6 +207,10 @@ export interface StripTab {
   /** A page of this tab shares the screen (D1785): the same outline, in the
    *  recording red, while the share is live. */
   sharing?: boolean;
+  /** A page of this tab uses the camera / the microphone now, as the engine
+   *  counts it (D1788): a small mark on the icon's corner, shown or not. */
+  camera?: boolean;
+  microphone?: boolean;
   /** Pinned: the left group, its icon alone, no ×. */
   pinned: boolean;
   /** A × is drawn: unpinned. */
@@ -214,14 +218,15 @@ export interface StripTab {
 }
 
 /** A tab's caption: its label, then its unsent notes, the drive mark and
- *  the listen mark and the sharing mark. */
-export function tabHint(t: Pick<StripTab, "label" | "notes" | "driven" | "listening" | "sharing">, sep: string): string {
+ *  the listen mark, the sharing mark and the in-use mark. */
+export function tabHint(t: Pick<StripTab, "label" | "notes" | "driven" | "listening" | "sharing" | "camera" | "microphone">, sep: string): string {
   return [
     t.label,
     t.notes ? notesPhrase(t.notes) : "",
     t.driven ? DRIVEN_PHRASE : "",
     t.listening ? LISTENING_PHRASE : "",
     t.sharing ? SHARING_PHRASE : "",
+    capturePhrase({ camera: !!t.camera, microphone: !!t.microphone }),
   ]
     .filter(Boolean)
     .join(sep);
@@ -834,7 +839,7 @@ function TabStrip({
                 // The whole title in the app's instant caption (platform/lib/hints),
                 // not the browser's slow `title` (D1688); none while a drag moves it.
                 data-hint={lift ? "" : tabHint(t, " — ")}
-                aria-label={t.notes || t.driven || t.listening || t.sharing ? tabHint(t, ", ") : t.pinned ? t.label : undefined}
+                aria-label={t.notes || t.driven || t.listening || t.sharing || t.camera || t.microphone ? tabHint(t, ", ") : t.pinned ? t.label : undefined}
                 className={
                   "ws-tab" +
                   (t.active ? " is-active" : "") +
@@ -885,6 +890,15 @@ function TabStrip({
                 {t.notes ? (
                   <span className="ws-tab-notes" aria-hidden="true">
                     {t.notes > 9 ? "9+" : t.notes}
+                  </span>
+                ) : null}
+                {/* IN USE (D1788): one mark on the icon's lower corner, out of
+                    flow like the notes count, so it never costs the label a
+                    letter and stays on an icon-only or pinned tab; the camera
+                    when both, the caption says which. */}
+                {t.camera || t.microphone ? (
+                  <span className="ws-tab-capture" aria-hidden="true">
+                    {t.camera ? <Video size={8} strokeWidth={2.5} /> : <Mic size={8} strokeWidth={2.5} />}
                   </span>
                 ) : null}
                 <span className="ws-tab-label">{t.label}</span>

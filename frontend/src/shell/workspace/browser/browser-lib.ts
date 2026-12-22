@@ -559,6 +559,37 @@ export interface ListenMark {
  *  caption (D1785). */
 export const SHARING_PHRASE = "Sharing your screen";
 
+/** What a view's page captures now (native's `capture`, D1788): the tab's
+ *  and the bar's in-use marks. */
+export interface CaptureMark {
+  camera: boolean;
+  microphone: boolean;
+}
+
+/** The in-use marks' captions (D1788). */
+export const CAMERA_PHRASE = "Using your camera";
+export const MICROPHONE_PHRASE = "Using your microphone";
+
+/** One caption for what a tab captures, or "" for nothing. */
+export function capturePhrase(mark: CaptureMark | null | undefined): string {
+  if (!mark) return "";
+  if (mark.camera && mark.microphone) return "Using your camera and microphone";
+  return mark.camera ? CAMERA_PHRASE : mark.microphone ? MICROPHONE_PHRASE : "";
+}
+
+/** The words of a site permission state in the bar's popover (D1788). */
+export const SITE_PERMISSION_WORDS = { allow: "Allowed", ask: "Ask", block: "Blocked" } as const;
+export const SITE_PERMISSION_NAMES = { camera: "Camera", microphone: "Microphone", geolocation: "Location", clipboard: "Clipboard" } as const;
+
+/** The quiet line after a request was answered from a remembered Allow
+ *  (D1788): "Camera and microphone allowed for meet.google.com". */
+export function permHintText(site: string, kinds: readonly ("camera" | "microphone" | "geolocation" | "clipboard")[]): string {
+  const names = kinds.map((k) => SITE_PERMISSION_NAMES[k].toLowerCase());
+  if (!names.length || !site) return "";
+  const what = names.length === 1 ? names[0] : names.slice(0, -1).join(", ") + " and " + names[names.length - 1];
+  return `${what.charAt(0).toUpperCase()}${what.slice(1)} allowed for ${site}`;
+}
+
 /** One view the chat's browser tools drove: a call is running (or its short
  *  tail, `on`) and by which chat (D1745). */
 export interface DriveMark {

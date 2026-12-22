@@ -116,6 +116,25 @@ describe("combos", () => {
 });
 
 describe("parseBrowserNativeEvent", () => {
+  test("the in-use marks and the site permissions answer are copied and bounded (D1788)", () => {
+    expect(parseBrowserNativeEvent({ type: "capture", id: "w1", camera: true, microphone: "yes" })).toEqual({ type: "capture", id: "w1", camera: true, microphone: false });
+    expect(parseBrowserNativeEvent({ type: "capture", id: "../x", camera: true })).toBeNull();
+    expect(parseBrowserNativeEvent({ type: "perm-hint", id: "w1", site: "meet.example.com", kinds: ["microphone", "camera", "midi"] })).toEqual({
+      type: "perm-hint",
+      id: "w1",
+      site: "meet.example.com",
+      kinds: ["camera", "microphone"],
+    });
+    expect(parseBrowserNativeEvent({ type: "site-perms", id: "w1", site: "meet.example.com", perms: { camera: "allow", microphone: "nope", geolocation: "block" }, in_use: { camera: true }, reload: true })).toEqual({
+      type: "site-perms",
+      id: "w1",
+      site: "meet.example.com",
+      perms: { camera: "allow", microphone: "ask", geolocation: "block", clipboard: "ask" },
+      inUse: { camera: true, microphone: false },
+      reload: true,
+    });
+  });
+
   test("a pick's element is bounded, or null", () => {
     const el = { id: "x", path: "", tag: "p", text: "t".repeat(200), rect: [0, 0, 1, 1] };
     expect(parseBrowserNativeEvent({ type: "pick", id: "w3", n: 1, el })).toMatchObject({ el: { text: "t".repeat(80) } });

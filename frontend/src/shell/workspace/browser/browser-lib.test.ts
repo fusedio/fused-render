@@ -2,6 +2,8 @@
 // field loads, what it shows, and the holes' geometry.
 import { describe, expect, test } from "bun:test";
 import {
+  capturePhrase,
+  permHintText,
   listenOffered,
   adoptIdOf,
   blankLike,
@@ -408,5 +410,18 @@ describe("Listen is offered (D1781 / SPEC BT-26)", () => {
     expect(listenOffered({ browser_tabs: { enabled: true }, browser_listen: { enabled: false } })).toBe(false);
     expect(listenOffered({ browser_listen: { enabled: true } })).toBe(false);
     expect(listenOffered(null)).toBe(false);
+  });
+});
+
+describe("the in-use marks' words (D1788)", () => {
+  test("captions and the remembered-Allow line", () => {
+    expect(capturePhrase(null)).toBe("");
+    expect(capturePhrase({ camera: true, microphone: false })).toBe("Using your camera");
+    expect(capturePhrase({ camera: false, microphone: true })).toBe("Using your microphone");
+    expect(capturePhrase({ camera: true, microphone: true })).toBe("Using your camera and microphone");
+    expect(permHintText("meet.google.com", ["camera", "microphone"])).toBe("Camera and microphone allowed for meet.google.com");
+    expect(permHintText("x.test", ["microphone"])).toBe("Microphone allowed for x.test");
+    expect(permHintText("x.test", ["camera", "microphone", "geolocation"])).toBe("Camera, microphone and location allowed for x.test");
+    expect(permHintText("", ["camera"])).toBe("");
   });
 });

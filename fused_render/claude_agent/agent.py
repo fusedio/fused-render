@@ -2977,12 +2977,17 @@ def _browser_note(backend: str = "") -> str:
             "tab I'm looking at', 'my other profile's tab'), call browser_use_tab "
             "(which=on_screen for the one they are looking at), never on your own; you "
             "cannot create or switch browser profiles, only move to a tab already open in "
-            "one. If these tools are not loaded yet, load them first."
+            "one. Never join a video call yourself (Meet, Zoom, Teams: no Join now, Ask to join "
+            "or 'Join here too', and never from a second tab): the person is likely already in it "
+            "on this Mac or another device, and a second session on one Mac echoes everyone's "
+            "voices back to them (D1789); ask them instead. If these tools are not loaded yet, "
+            "load them first."
             % (names, "Built-in web search or fetch tools are" if _non_claude(backend)
                else "WebSearch and WebFetch are")
             # D1781: one sentence, only where the listen tools are offered.
             + (" When the person asks you to join, sit in on or listen to a call in a browser "
-               "tab, call browser_listen and reply in one short line; then answer questions about "
+               "tab, that means the tab they are already in the call on: call browser_listen there "
+               "and reply in one short line; then answer questions about "
                "the call from browser_transcript, with a screenshot only when they ask about what "
                "is on screen. Only listen and show them things, never speak or post in the call."
                if _listen_tools_supported() else ""))

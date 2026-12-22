@@ -887,6 +887,32 @@
   box-shadow: 0 0 0 1.5px var(--bg);
 }
 
+/* A page of this tab uses the camera or microphone (D1788): a small badge on
+   the icon's LOWER corner (the notes count holds the upper one), out of flow
+   for the same reasons, in the recording red: what leaves the Mac. */
+.ws-tab-capture {
+  position: absolute;
+  top: calc(50% + 1px - 0.5px);
+  left: 28px;
+  transform: translateX(-100%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 12px;
+  height: 12px;
+  border-radius: 6px;
+  background: var(--rec-bg);
+  color: var(--rec-fg);
+  box-shadow: 0 0 0 1.5px var(--bg-alt);
+  pointer-events: none;
+}
+.ws-tab.is-active .ws-tab-capture {
+  box-shadow: 0 0 0 1.5px var(--bg);
+}
+.ws-tab[data-icon-only]:not(.is-active):not(.is-pinned) > .ws-tab-capture {
+  left: calc(50% + 11px);
+}
+
 /* The chat's browser tools drive this tab (D1745): a full outline in the
    accent, inside the tab's own box so it never changes the tab's size or
    overlaps its neighbours, on the tab whether it is shown or not. */

@@ -730,9 +730,15 @@ class FRClient : public CefClient,
 
   // Every capture of the browser ended (camera, microphone, screen): no
   // share is left, whatever a shim last said.
+  // Also what the tab's in-use marks show (D1788): the engine's own count
+  // of live captures, never a page's word.
   void OnMediaAccessChange(CefRefPtr<CefBrowser> browser,
                            bool has_video_access,
                            bool has_audio_access) override {
+    id<FRChromiumViewDelegate> d = delegate();
+    if ([d respondsToSelector:@selector(chromiumView:mediaAccessDidChangeVideo:audio:)]) {
+      [d chromiumView:view_ mediaAccessDidChangeVideo:has_video_access audio:has_audio_access];
+    }
     if (has_video_access) return;
     const bool was = !sharing_frames_.empty();
     sharing_frames_.clear();

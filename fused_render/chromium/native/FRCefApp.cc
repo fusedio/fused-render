@@ -1,5 +1,6 @@
 #include "FRCefApp.h"
 
+#include <cstdlib>
 #include <map>
 
 #include "include/base/cef_logging.h"
@@ -495,6 +496,14 @@ void FRCefApp::OnBeforeCommandLineProcessing(const CefString& process_type,
   // holds UI state, and file permissions guard it the way they guard the
   // WKWebView store today.
   command_line->AppendSwitch("use-mock-keychain");
+  // Test runs only (FR_FAKE_MEDIA=1, never set by the app): Chromium's fake
+  // camera and microphone, so an off-screen check of getUserMedia, the
+  // permission sheet and the in-use marks touches no real device and raises
+  // no macOS prompt (D1788).
+  const char* fake = getenv("FR_FAKE_MEDIA");
+  if (fake && fake[0] == '1' && !fake[1]) {
+    command_line->AppendSwitch("use-fake-device-for-media-stream");
+  }
 }
 
 void FRCefApp::OnScheduleMessagePumpWork(int64_t delay_ms) {

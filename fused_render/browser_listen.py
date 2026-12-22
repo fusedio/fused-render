@@ -197,7 +197,10 @@ HOOK_JS = r"""(() => {
   const MAX_CHUNKS = 80;
   function ensure() {
     if (ctx) return;
-    ctx = new AC({sampleRate: 16000});
+    // No output device at all (D1789): an AudioContext opens the default
+    // speaker even with nothing wired to it, a second playout stream beside
+    // the call's own, which the call's echo cancelling does not expect.
+    try { ctx = new AC({sampleRate: 16000, sinkId: {type: "none"}}); } catch (_) { ctx = new AC({sampleRate: 16000}); }
     proc = ctx.createScriptProcessor(4096, 1, 1);
     proc.onaudioprocess = (e) => {
       if (!active) return;

@@ -522,6 +522,31 @@ describe("the sharing mark (D1785)", () => {
   });
 });
 
+describe("the in-use marks (D1788)", () => {
+  const H = () => harness([{ id: "t2", url: browserPageUrl("https://meet.example.com/") }]);
+  const cap = (camera: boolean, microphone: boolean) => ({ type: "capture" as const, id: "w1", camera, microphone });
+
+  test("a view using the camera or microphone marks its tab until both stop or it closes", () => {
+    let changed = 0;
+    const { ctl, port, frameWin } = H();
+    (ctl as unknown as { host: { driveChanged?: () => void } }).host.driveChanged = () => changed++;
+    ctl.attach(frameWin, port);
+    expect(ctl.capturingTabs().size).toBe(0);
+    ctl.onNative(cap(false, true));
+    ctl.onNative(cap(false, true));
+    expect([...ctl.capturingTabs()]).toEqual([["t2", { camera: false, microphone: true }]]);
+    ctl.onNative(cap(true, true));
+    expect(ctl.capturingTabs().get("t2")).toEqual({ camera: true, microphone: true });
+    ctl.onNative(cap(false, false));
+    expect(ctl.capturingTabs().size).toBe(0);
+    expect(changed).toBe(3);
+    ctl.onNative(cap(true, false));
+    ctl.onNative({ type: "close", id: "w1" });
+    expect(ctl.capturingTabs().size).toBe(0);
+    ctl.dispose();
+  });
+});
+
 describe("the drive mark (D1745)", () => {
   const H = () => harness([{ id: "t2", url: browserPageUrl("https://a.com/") }]);
   const drive = (on: boolean, chat: string | null = null) => ({ type: "drive" as const, id: "w1", on, chat });

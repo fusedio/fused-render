@@ -618,6 +618,8 @@ def test_the_capture_runs_in_the_pages_main_world_and_hooks_webrtc():
         assert part in js, part
     # never the page's own microphone, never an output device
     assert "local.has(t)" in js and "isDevice" in js and "ctx.destination" not in js
+    # …and the capture's own context opens no speaker either (D1789)
+    assert 'sinkId: {type: "none"}' in js
     assert "createIsolatedWorld" not in open(bl.__file__, encoding="utf-8").read()
 
 

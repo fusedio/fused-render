@@ -42,7 +42,7 @@
 // plain text field. "Has the keyboard" is tracked from the field's and the
 // window's focus and blur: once the web view took the keyboard the field is
 // still the document's active element, so that is no answer.
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { ArrowLeft, ArrowRight, ExternalLink, RotateCw, X } from "lucide-react";
 import { useDocumentTitle } from "@platform/lib/hooks";
 import { isMod } from "@platform/lib/platform";
@@ -82,7 +82,8 @@ import { useOmnibox, type OmniPick } from "./Omnibox";
 // Browser profiles (D1741, BT-15): which profile the view is made in, and the circle.
 import { openProfileMenu, ProfileButton, ProfileGone } from "./ProfileButton";
 import { ListenControl, useListenOffered } from "./ListenControl";
-import type { ListenMark } from "./browser-lib";
+import { permHintText, type CaptureMark, type ListenMark } from "./browser-lib";
+import { SitePermissionsControl, type SitePerms } from "./SitePermissions";
 import { useTabProfile } from "./use-tab-profile";
 
 type Status =
@@ -180,6 +181,12 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
   const [title, setTitle] = useState("");
   // This tab's Listen switch as native last said (D1781); null = off.
   const [heard, setHeard] = useState<ListenMark | null>(null);
+  // What the page captures now (the engine's count), its site's permissions
+  // as native last said, and the remembered-Allow line (D1788).
+  const [capture, setCapture] = useState<CaptureMark | null>(null);
+  const [sitePerms, setSitePerms] = useState<SitePerms | null>(null);
+  const [permHint, setPermHint] = useState<string | null>(null);
+  const endPermHint = useCallback(() => setPermHint(null), []);
   const listenOffered = useListenOffered();
   // Either switch going off (the preference, Browser tabs) clears this tab's
   // pill at once; native ends the session too (SPEC BT-26).
@@ -366,6 +373,8 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
           else endStart();
         }
         if (e.url !== viewUrl.current) setMediaAt(null);
+        // Another site: the popover asks again (D1788).
+        if (hostOf(e.url) !== hostOf(viewUrl.current)) setSitePerms(null);
         viewUrl.current = e.url;
         setUrl(e.url);
         follow(e.url);
@@ -428,6 +437,15 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
         return;
       case "listen":
         setHeard(e.state === "off" ? null : { state: e.state, detail: e.detail, site: e.site });
+        return;
+      case "capture":
+        setCapture(e.camera || e.microphone ? { camera: e.camera, microphone: e.microphone } : null);
+        return;
+      case "perm-hint":
+        setPermHint(permHintText(e.site, e.kinds) || null);
+        return;
+      case "site-perms":
+        setSitePerms({ site: e.site, perms: e.perms, reload: e.reload });
         return;
       default:
         // `close`: the host closes this tab.
@@ -1080,6 +1098,25 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
             ? navButton("Stop", <X {...ICON} />, !api, () => nav("stop"))
             : navButton("Reload", <RotateCw {...ICON} />, !api || !url, () => nav("reload"))}
         </div>
+        {/* Chrome's tune icon: the site's permissions, and what the page
+            uses now (D1788). On a web page only, never a start page. */}
+        {canOpenOutside && !startPage && (
+          <SitePermissionsControl
+            site={hostOf(shownAddress) ?? ""}
+            capture={capture}
+            info={sitePerms}
+            hint={permHint}
+            disabled={!api}
+            onAsk={() => send({ op: "perm", do: "get" })}
+            onSet={(kind, state) => send({ op: "perm", do: "set", kind, state })}
+            onReset={() => send({ op: "perm", do: "reset" })}
+            onReload={() => {
+              setSitePerms((p) => (p ? { ...p, reload: false } : p));
+              nav("reload");
+            }}
+            onHintDone={endPermHint}
+          />
+        )}
         <input
           ref={inputRef}
           className="browser-address"

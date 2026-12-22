@@ -972,7 +972,7 @@ def test_a_permission_request_waits_for_the_answer_no_try_again(env):
     assert len(env.alerts.shown) == 2
 
 
-def test_a_yes_is_remembered_across_windows_a_no_is_not(env):
+def test_a_yes_and_a_no_are_remembered_across_windows(env):
     _hello(env)
     _gate(env)
     got = _ask(env, ["camera"], "https://meet.example.com/")
@@ -983,14 +983,17 @@ def test_a_yes_is_remembered_across_windows_a_no_is_not(env):
     env.flush()
     _answer_sheets(env, 1001)
     assert nope == [False]
-    # A new window (its own BrowserViews) knows the yes, not the no.
+    # A new window (its own BrowserViews) knows both (D1788: the bar's site
+    # permissions control takes a no back), and asks nothing.
     other = env.bv.BrowserViews(env.views.manager, env.window)
     got = []
     other.request_permissions(["camera"], "https://meet.example.com/x", None, got.append)
-    assert got == [True]
     other.request_permissions(["microphone"], "https://talk.example.com/", None, got.append)
     env.flush()
-    assert got == [True] and len(env.alerts.sheets) == 1
+    assert got == [True, False] and env.alerts.sheets == []
+    from fused_render.shell import browser_site_permissions as sp
+
+    assert sp.state(None, "https://talk.example.com:443", "microphone") == "block"
 
 
 def test_macos_refusing_the_camera_is_explained_once_with_the_way_to_settings(env):
@@ -1543,3 +1546,130 @@ def test_an_older_engine_asking_screen_is_never_remembered(env):
     again = _ask(env, ["screen"], "https://meet.example.com/")
     env.flush()
     assert again == [] and len(env.alerts.sheets) == 1   # asked again
+
+
+# ---- in use, and the bar's site permissions (D1788 / SPEC BT-31) --------------------
+
+def _meet(env):
+    _hello(env)
+    _gate(env)
+    env.sync({"id": "w1", "url": "https://meet.example.com/abc"})
+    env.made[0].url = "https://meet.example.com/abc"
+    return env.made[0]
+
+
+def test_the_in_use_marks_follow_the_engines_capture_state(env):
+    _meet(env)
+    v = env.views
+    v.media_access("w1", False, True)                 # the microphone alone
+    v.media_access("w1", False, True)                 # no change: nothing told
+    v.media_access("w1", True, True)                  # the camera too
+    v.media_access("nope", True, True)                # no such view: nothing
+    v.media_access("w1", False, False)
+    assert env.events("capture") == [
+        {"type": "capture", "id": "w1", "camera": False, "microphone": True},
+        {"type": "capture", "id": "w1", "camera": True, "microphone": True},
+        {"type": "capture", "id": "w1", "camera": False, "microphone": False}]
+
+
+def test_a_screen_share_alone_is_no_camera(env):
+    _meet(env)
+    v = env.views
+    _screen(env)
+    env.post(op="sync", dpr=2, front="w1", views=[{"id": "w1", "url": "https://meet.example.com/abc",
+                                                    "rect": [200, 36, 800, 600], "holes": [],
+                                                    "block": False, "dim": None}])
+    got = _pick(env, origin="https://meet.example.com/abc")
+    env.flush()
+    _answer_sheets(env, 1000)
+    assert got and got[0][0] == "window:7:0"
+    v.media_access("w1", True, True)                  # video = the share, before the page says so
+    v.screen_sharing("w1", True)
+    assert env.events("capture") == [{"type": "capture", "id": "w1", "camera": False, "microphone": True}]
+    # The camera granted while sharing: video now counts as the camera too.
+    cam = _ask(env, ["camera"], "https://meet.example.com/abc", "w1")
+    env.flush()
+    _answer_sheets(env, 1000)
+    assert cam == [True]
+    v.media_access("w1", True, True)
+    assert env.events("capture")[-1] == {"type": "capture", "id": "w1", "camera": True, "microphone": True}
+    v.media_access("w1", False, True)                 # every video ended: no camera, no share
+    v.screen_sharing("w1", False)
+    assert env.events("capture")[-1] == {"type": "capture", "id": "w1", "camera": False, "microphone": True}
+
+
+def test_a_remembered_allow_is_pointed_out_once_per_site_per_run(env):
+    _meet(env)
+    env.monkeypatch.setattr(env.bv, "_HINTED", set())
+    first = _ask(env, ["camera", "microphone"], "https://meet.example.com/abc", "w1")
+    env.flush()
+    assert env.alerts.shown == ["meet.example.com wants to use your camera and microphone"]   # first ask: the sheet
+    _answer_sheets(env, 1000)
+    assert first == [True] and env.events("perm-hint") == []
+    # Another window, the same run: answered unasked, and the bar says so once.
+    other = env.bv.BrowserViews(env.views.manager, env.window)
+    other._views = env.views._views
+    got = []
+    other.request_permissions(["camera", "microphone"], "https://meet.example.com/abc", "w1", got.append)
+    other.request_permissions(["camera"], "https://meet.example.com/abc", "w1", got.append)
+    assert got == [True, True] and env.alerts.sheets == []
+    assert env.events("perm-hint") == [{"type": "perm-hint", "id": "w1", "site": "meet.example.com",
+                                        "kinds": ["camera", "microphone"]}]
+
+
+def test_the_bars_control_reads_changes_and_resets_a_sites_answers(env):
+    _meet(env)
+    from fused_render.shell import browser_site_permissions as sp
+
+    o = "https://meet.example.com:443"
+    env.post(op="perm", id="w1", do="get")
+    assert env.events("site-perms")[-1] == {
+        "type": "site-perms", "id": "w1", "site": "meet.example.com",
+        "perms": {"camera": "ask", "microphone": "ask", "geolocation": "ask", "clipboard": "ask"},
+        "in_use": {"camera": False, "microphone": False}, "reload": False}
+    got = _ask(env, ["microphone"], "https://meet.example.com/abc", "w1")
+    env.flush()
+    _answer_sheets(env, 1000)
+    assert got == [True]
+    env.views.media_access("w1", False, True)
+    # Allowed → Blocked while the page uses it: kept, the next request
+    # refused at once (this window's own yes forgotten), and "Reload to apply".
+    env.post(op="perm", id="w1", do="set", kind="microphone", state="block")
+    last = env.events("site-perms")[-1]
+    assert last["perms"]["microphone"] == "block" and last["reload"] is True and last["in_use"]["microphone"]
+    assert sp.state(None, o, "microphone") == "block"
+    assert _ask(env, ["microphone"], "https://meet.example.com/abc", "w1") == [False]
+    # Ask: the next request shows the sheet again.
+    env.post(op="perm", id="w1", do="set", kind="microphone", state="ask")
+    again = _ask(env, ["microphone"], "https://meet.example.com/abc", "w1")
+    env.flush()
+    assert again == [] and env.alerts.shown[-1] == "meet.example.com wants to use your microphone"
+    _answer_sheets(env, 1000)
+    env.post(op="perm", id="w1", do="set", kind="camera", state="allow")
+    env.post(op="perm", id="w1", do="reset")
+    assert sp.site(None, o) == {} and env.events("site-perms")[-1]["perms"]["camera"] == "ask"
+    # Malformed: dropped whole.
+    n = len(env.events("site-perms"))
+    env.post(op="perm", id="w1", do="set", kind="screen", state="allow")
+    env.post(op="perm", id="w1", do="set", kind="camera", state="always")
+    env.post(op="perm", id="w9", do="get")
+    assert len(env.events("site-perms")) == n
+
+
+def test_a_remembered_block_survives_a_restart_and_never_asks(env):
+    _meet(env)
+    from fused_render.shell import browser_site_permissions as sp
+
+    sp.block(None, "https://meet.example.com:443", ["camera"])
+    fresh = env.bv.BrowserViews(env.views.manager, env.window)   # a new run's window
+    got = []
+    fresh.request_permissions(["camera", "microphone"], "https://meet.example.com/", None, got.append)
+    env.flush()
+    assert got == [False] and env.alerts.sheets == []
+
+
+def test_closing_a_view_drops_its_capture_state(env):
+    _meet(env)
+    env.views.media_access("w1", True, True)
+    env.sync()
+    assert "w1" not in env.views._capture
