@@ -250,8 +250,10 @@ jobs:
       - uses: astral-sh/setup-uv@v9.0.0
 
       # The Chromium engine is built into the bundle (build_dmg.sh 4e-bis,
-      # D1415) from the ~200 MB CEF distribution the manifest pins; keep the
-      # tarball between runs (build.sh re-verifies its sha1 every time).
+      # D1415) from the ~130-200 MB CEF distribution the manifest pins (the
+      # CDN's, or a named `cef_download` URL, D1761); keep the tarball between
+      # runs. The key hashes manifest.json, so a new pin is a new entry, and
+      # build.sh re-verifies the pinned checksum every time.
       - name: Cache the CEF binary distribution
         uses: actions/cache@v4
         with:

@@ -6366,3 +6366,7 @@ Amends D1745.
 ## D1751: The user-agent names a current Chrome major, not the engine's (2026-12-22)
 - **Decision.** The engine takes a whole product starting "Chrome/" (`+chromeMajorVersion` says it can); the app passes Chrome's release-train major for today, two behind, never below the engine's, then `FusedRender/<version>`. Client hints are unchanged.
 - **Why.** Owner, 2026-12-22: Slack "couldn't open in the browser tab". Slack's sign-in answered "your browser is not supported" for Chrome 142 and below and opened from 143 with or without our token; the engine is 139.
+
+## D1761: Engine on a third-party CEF 150 with the proprietary codecs, pinned by SHA-256 (2026-12-22)
+- **Decision.** The engine builds against CEF 150.0.25 (Chromium 150.0.7871.290) from github.com/KodeinKoders/BoCEFwPC: built from source with `proprietary_codecs=true ffmpeg_branding="Chrome"`, so H.264, AAC and HEVC play. This binary is a third-party build: the manifest names its URL and SHA-256 (`cef_download`), and build.sh refuses any file that differs; arches without it keep the official CDN and its SHA-1. It is an interim step until we build CEF ourselves. Shipping H.264/AAC/HEVC decoders carries patent-licence duties; the owner decides on them. Below its macOS (12.0, the manifest's `min_macos`) every window is WebKit. Helpers run sandboxed when the app bundle contains the engine.
+- **Why.** Owner, 2026-12-22: mp4 and Instagram reels did not play (official CEF has no H.264/AAC). He approved using this release only; our own build (~18 h on CI) comes later.
