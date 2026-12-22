@@ -580,27 +580,7 @@ def site_perms_event(vid: str, host: str, perms: dict, in_use: dict, reload: boo
             "perms": {k: perms.get(k) if perms.get(k) in ("allow", "block") else "ask" for k in SITE_PERMISSION_KINDS},
             "in_use": {k: bool(in_use.get(k)) for k in ("camera", "microphone")},
             "reload": bool(reload)}
-#: A call card's states (D1791, `browser_call_answers`).
-CALL_CARD_STATES = ("asking", "answering", "waiting", "answered", "none", "skipped", "failed")
-MAX_CALL_CARDS = 4
 _CHAT_ID_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,128}$")
-
-
-def call_cards_event(vid: str, cards) -> dict:
-    """View ``vid``'s question cards (D1791): each `{id, who, question,
-    state, answer, note, chat, at}`, checked and capped here; an empty list
-    takes them all away."""
-    out = []
-    for c in (cards if isinstance(cards, list) else [])[-MAX_CALL_CARDS:]:
-        if not isinstance(c, dict) or not isinstance(c.get("id"), str) or c.get("state") not in CALL_CARD_STATES:
-            continue
-        chat = c.get("chat") if isinstance(c.get("chat"), str) and _CHAT_ID_RE.match(c.get("chat") or "") else ""
-        at = c.get("at")
-        out.append({"id": _text(c["id"], 40), "who": _text(c.get("who"), 60) or "Someone",
-                    "question": _text(c.get("question"), 240), "state": c["state"],
-                    "answer": _text(c.get("answer"), 1200), "note": _text(c.get("note"), 120),
-                    "chat": chat, "at": float(at) if isinstance(at, (int, float)) and not isinstance(at, bool) else 0.0})
-    return {"type": "call-cards", "id": vid, "cards": out}
 
 
 def call_chat_event(vid: str, chat: str) -> dict:

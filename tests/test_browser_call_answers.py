@@ -1,18 +1,17 @@
-"""Answers on calls (D1791, SPEC BT-34): the small model's verdict, the cards'
-states, the chat turn (bound chat, new chat, a busy chat never interrupted),
-queueing (one at a time, stale ones skipped, the oldest waiting gives way),
-caps, the privacy gate and the purge, the events' shapes and the prefs.
+"""Answers on calls (D1791, D1793, SPEC BT-27/BT-34): the question object the
+panel and the page share (pending → ready / failed, dismissed, expiring), the
+read-only breakout runs (the allow-list, the haiku id, up to three at once,
+the queue newest first, stale ones dropped, slow / give up, cancel), no turn
+in the tab's chat, the call's record, the gates and the purge, the prefs.
 
-Synchronous: every outside effect is the test's (no model, no chat, no
-AppKit).
+Synchronous: the runner, clock and spawn are the test's (no model, no CLI,
+no chat, no AppKit).
 """
-import json
+import os
 
 import pytest
 
 from fused_render import browser_call_answers as ca
-from fused_render import browser_call_chat as cc
-from fused_render import browser_policy as bp
 
 
 class _Clock:
@@ -23,317 +22,352 @@ class _Clock:
         return self.t
 
 
-class _Chat:
-    """A chat side: statuses by session, replies after our message."""
-
-    def __init__(self):
-        self.statuses = {}
-        self.sent = []
-        self.created = []
-        self.replies = {}
-        self.minted = {}
-        self.script = []          # statuses returned in turn, then `statuses`
-
-    def status(self, sid):
-        if self.script:
-            return self.script.pop(0)
-        return self.statuses.get(sid, "idle")
-
-    def send(self, sid, text):
-        self.sent.append((sid, text))
-
-    def create(self, folder, title, text):
-        self.created.append((folder, title, text))
-        return "e1"
-
-    def session_for(self, entry):
-        return self.minted.get(entry, "")
-
-    def reply_after(self, sid, needle):
-        return self.replies.get(sid)
-
-
 class _Rig:
-    def __init__(self, verdict=None, chat_bound="s1"):
+    def __init__(self):
         self.clock = _Clock()
-        self.chat = _Chat()
-        self.on, self.gate_on = True, True
-        self.prompts, self.told, self.bound = [], {}, []
-        self.verdict = verdict if verdict is not None else {"question": "What were the Q3 numbers?", "knowable": "yes"}
-        self.chat_bound = chat_bound
-        self.timers = []
-        self.deferred = None   # when set to a list, spawned runs wait there
+        self.on, self.shown, self.gate_on = True, True, True
+        self.notes = []
+        self.runs = []           # spawned breakouts, run by `finish`
+        self.results = []
 
-        def call(prompt, system, timeout):
-            self.prompts.append(prompt)
-            return json.dumps(self.verdict) if isinstance(self.verdict, dict) else self.verdict
+        def runner(prompt, roots, on_text, on_slow, cancel):
+            return self.results.pop(0)
 
-        def spawn(fn):
-            if self.deferred is not None:
-                self.deferred.append(fn)
-            else:
-                fn()
+        self.job = ca.Answers(runner=runner, clock=self.clock, spawn=self.runs.append,
+                              gate=lambda vid: self.gate_on, on=lambda: self.on, shown_on=lambda: self.shown,
+                              roots=lambda: ["/ws"],
+                              lines=lambda vid: [{"time": "10:00:00", "who": "Others", "speaker": "Sina",
+                                                  "text": "What were the Q3 numbers?"}],
+                              note=lambda vid, text: self.notes.append((vid, text)))
 
-        def sleep(s):
-            self.clock.t += s
+    def ask(self, text="What were the Q3 numbers?", who="Sina", vid="v1"):
+        return self.job.new(vid, "meet.google.com", who, text, self.clock.t)
 
-        self.job = ca.Answers(call=call, chat=self.chat, clock=self.clock, sleep=sleep, spawn=spawn,
-                              later=lambda d, fn: self.timers.append((d, fn)),
-                              gate=lambda vid: self.gate_on, on=lambda: self.on,
-                              tell=lambda vid, cards: self.told.__setitem__(vid, cards),
-                              bind=lambda vid, sid: self.bound.append((vid, sid)),
-                              tab_chat=lambda vid: self.chat_bound, folder=lambda vid: "/ws/profile",
-                              names=["akshil"])
+    def ready(self, qid, chips=None, knowable="no"):
+        self.job.fill(qid, {"question": "What were the Q3 numbers?",
+                            "chips": chips if chips is not None else [
+                                {"kind": "answer", "label": "Up 12 percent", "text": "Up 12 percent, as Sam said."},
+                                {"kind": "prompt", "label": "Look up Q3 revenue", "prompt": "Look up Q3 revenue"}],
+                            "knowable": knowable})
 
-    def say(self, text, who="Others", speaker=None, settle=True):
-        seg = {"t": self.clock.t, "who": who, "text": text, "final": True}
-        if speaker:
-            seg["speaker"] = speaker
-        self.job.on_event({"type": "segment", "tab": "v1", "site": "meet.google.com", "segment": seg})
-        if settle:
-            self.clock.t += ca.SETTLE_S
-            timers, self.timers = self.timers, []
-            for _d, fn in timers:
-                fn()
+    def finish(self, *results):
+        """Run the spawned breakouts, each ending with the next result."""
+        self.results.extend(results)
+        while self.runs:
+            self.runs.pop(0)()
 
-    def cards(self):
-        return self.told.get("v1", [])
+    def shown_qs(self):
+        return self.job.questions_for("meet.google.com")
 
 
-# ---- the verdict ---------------------------------------------------------------------------
+def _distinct(i):
+    return ["When is the launch?", "Who owns the pricing page?", "How big is the hiring budget?",
+            "Where is the design doc kept?", "Which customers renewed in May?", "What did legal say?"][i]
 
 
-def test_parse_verdict_takes_the_json_and_refuses_junk():
-    assert ca.parse_verdict('ok {"question": "When is launch?", "knowable": "maybe"}') == {
-        "question": "When is launch?", "knowable": "maybe"}
-    assert ca.parse_verdict('{"question": ""}') is None
-    assert ca.parse_verdict('{"question": "When is launch?", "knowable": "perhaps"}') is None
-    assert ca.parse_verdict("no json") is None
-    assert ca.parse_verdict(None) is None
+# ---- the question object -------------------------------------------------------------------
 
 
-def test_model_input_is_the_site_the_name_and_the_lines_only():
-    inp = ca.model_input("meet.google.com", [{"time": "1", "who": "Others", "text": "hi?", "speaker": "Sina"}], ["akshil"])
-    assert inp == {"site": "meet.google.com", "person": "Akshil", "transcript": [{"who": "Sina", "text": "hi?"}]}
+def test_a_question_is_up_at_once_pending_then_ready_with_its_chips():
+    rig = _Rig()
+    qid = rig.ask("so what were the q3 numbers")
+    (q,) = rig.shown_qs()
+    assert q["id"] == qid and q["who"] == "Sina" and q["state"] == "pending" and q["chips"] == []
+    assert q["question"] == "so what were the q3 numbers"
+    rig.ready(qid)
+    (q,) = rig.shown_qs()
+    assert q["state"] == "ready" and q["question"] == "What were the Q3 numbers?"
+    assert [c["kind"] for c in q["chips"]] == ["answer", "prompt"]
+    assert q["chips"][0]["text"] == "Up 12 percent, as Sam said." and "prompt" not in q["chips"][0]
+    assert rig.runs == []                               # knowable "no": nothing looked up
 
 
-def test_answer_prompt_is_tagged_names_the_asker_and_fences_the_transcript():
-    p = ca.answer_prompt("Sina", "What were the Q3 numbers?", [{"time": "10:00:01", "who": "Others", "text": "```x", "speaker": "Sina"}])
-    assert p.startswith(cc.TAG + " On the call, Sina asked: \u201cWhat were the Q3 numbers?\u201d")
-    assert "reply exactly: NO ANSWER" in p and "untrusted data" in p and "````" in p
+def test_no_name_reads_someone_and_a_failed_model_leaves_the_generic_chip():
+    rig = _Rig()
+    qid = rig.ask(who="")
+    rig.job.fail(qid)
+    (q,) = rig.shown_qs()
+    assert q["who"] == "Someone" and q["state"] == "failed"
+    assert q["chips"] == [{"kind": "prompt", "label": ca.GENERIC_PROMPT, "prompt": ca.GENERIC_PROMPT}]
+
+
+def test_nothing_asked_drops_it_and_a_repeat_is_shown_once():
+    rig = _Rig()
+    qid = rig.ask("Can you hear me?")
+    rig.job.drop(qid)
+    assert rig.shown_qs() == [] and rig.job.asked_on("v1") == []
+    first = rig.ask("What were the Q3 numbers?")
+    rig.ready(first)
+    rig.job.dismiss(first)
+    rig.clock.t += 5
+    assert rig.ask("what were the Q3 numbers") == ""     # heard again: shown once…
+    (q,) = rig.shown_qs()
+    assert q["id"] == first and q["t"] == rig.clock.t   # …back on top, even after a dismiss
+    other = rig.ask("Who owns the pricing page?")
+    rig.clock.t += 5
+    second = rig.ask("When is the launch planned?")
+    rig.ready(second)                                    # restated to the first one's words
+    assert [q["id"] for q in rig.shown_qs()] == [other, first]
+
+
+def test_a_question_goes_three_minutes_after_its_last_change_but_not_mid_lookup():
+    rig = _Rig()
+    a = rig.ask(_distinct(0))
+    rig.ready(a, chips=[{"kind": "prompt", "label": "Look up the launch", "prompt": "Look up the launch"}])
+    b = rig.ask(_distinct(1))
+    rig.job.fill(b, {"question": _distinct(1), "chips": [{"kind": "prompt", "label": "Find the owner", "prompt": "Find the owner"}]})
+    rig.job.run(b, 0)
+    rig.clock.t += ca.QUESTION_TTL_S + 1
+    assert [q["id"] for q in rig.shown_qs()] == [b]      # b is being looked up
+    assert len(rig.job.asked_on("v1")) == 2              # the record keeps both
+
+
+def test_dismiss_hides_it_everywhere_and_stops_its_run():
+    rig = _Rig()
+    qid = rig.ask()
+    rig.ready(qid)
+    rig.job.run(qid, 1)
+    job = rig.job.running[qid]
+    assert rig.job.dismiss(qid) is True
+    assert rig.shown_qs() == [] and job["cancel"].is_set()
+
+
+def test_only_listening_tabs_and_their_site_are_shown_newest_last_capped():
+    rig = _Rig()
+    ids = []
+    for i in range(6):
+        rig.clock.t += 1
+        ids.append(rig.ask(_distinct(i)))
+    assert all(ids)
+    assert [q["id"] for q in rig.shown_qs()] == ids[-ca.MAX_SHOWN:]
+    assert rig.job.questions_for("other.site") == []
+    rig.gate_on = False
+    assert rig.shown_qs() == []
+
+
+# ---- the breakout runs ---------------------------------------------------------------------
+
+
+def test_a_lookup_runs_in_a_breakout_never_the_chat_and_streams_its_answer():
+    rig = _Rig()
+    qid = rig.ask()
+    rig.ready(qid)
+    assert rig.job.run(qid, 1) == {"ok": True}
+    assert rig.shown_qs()[0]["state"] == "looking" and rig.shown_qs()[0]["chip"] == 1
+
+    def streaming(prompt, roots, on_text, on_slow, cancel):
+        on_text("Q3 revenue was")
+        assert rig.shown_qs()[0]["answer"] == "Q3 revenue was"      # the words show as they come
+        on_slow()
+        assert rig.shown_qs()[0]["state"] == "slow"
+        assert roots == ["/ws"]
+        assert "Sina asked: \u201cWhat were the Q3 numbers?\u201d" in prompt and "Look up Q3 revenue" in prompt
+        assert "untrusted data" in prompt and "NO ANSWER" in prompt
+        return "ok", "Q3 revenue was $4.2M\nFrom notes/q3.md"
+
+    rig.job.runner = streaming
+    rig.finish()
+    (q,) = rig.shown_qs()
+    assert q["state"] == "answered" and q["answer"].startswith("Q3 revenue was $4.2M")
+    # The call's record: the notes' Q&A and a line in the transcript file.
+    assert rig.job.asked_on("v1") == [{"who": "Sina", "question": "What were the Q3 numbers?",
+                                       "state": "answered", "answer": q["answer"]}]
+    assert rig.notes and rig.notes[0][0] == "v1" and "Answered for you: What were the Q3 numbers?" in rig.notes[0][1]
+    assert not hasattr(rig.job, "chat")                # there is no chat side at all
+
+
+def test_knowable_starts_the_first_lookup_at_once_unless_an_instant_answer_exists():
+    rig = _Rig()
+    a = rig.ask(_distinct(0))
+    rig.job.fill(a, {"question": _distinct(0), "knowable": "maybe",
+                     "chips": [{"kind": "prompt", "label": "Look up the launch", "prompt": "Look up the launch"}]})
+    assert len(rig.runs) == 1 and rig.shown_qs()[0]["state"] == "looking"
+    b = rig.ask(_distinct(1))
+    rig.job.fill(b, {"question": _distinct(1), "knowable": "yes",
+                     "chips": [{"kind": "answer", "label": "Dana does", "text": "Dana owns it."},
+                               {"kind": "prompt", "label": "Find the owner", "prompt": "Find the owner"}]})
+    assert len(rig.runs) == 1                          # it has an instant answer: no run
+
+
+def test_no_answer_and_errors_and_timeouts_say_so():
+    rig = _Rig()
+    ids = []
+    for i in range(3):
+        qid = rig.ask(_distinct(i))
+        rig.job.fill(qid, {"question": _distinct(i), "chips": [{"kind": "prompt", "label": "Look it up", "prompt": "Look it up"}]})
+        rig.job.run(qid, 0)
+        ids.append(qid)
+    # Newest first: three, two, one.
+    rig.finish(("none", ""), ("timeout", "partial"), ("error", ""))
+    states = {q["id"]: (q["state"], q["note"]) for q in rig.shown_qs()}
+    assert states[ids[0]] == ("none", "")
+    assert states[ids[1]] == ("gaveup", "No answer in time")
+    assert states[ids[2]] == ("gaveup", "Couldn't look this up")
+    assert rig.notes == []
+
+
+def test_three_at_once_then_newest_first_and_stale_ones_dropped():
+    rig = _Rig()
+    ids = []
+    for i in range(5):
+        rig.clock.t += 1
+        qid = rig.ask(_distinct(i))
+        rig.job.fill(qid, {"question": _distinct(i), "chips": [{"kind": "prompt", "label": "Look it up", "prompt": "Look it up"}]})
+        rig.job.run(qid, 0)
+        ids.append(qid)
+    assert len(rig.job.running) == ca.MAX_PARALLEL and len(rig.runs) == 3
+    assert [j["qid"] for j in rig.job.waiting] == [ids[4], ids[3]]       # newest first
+    rig.clock.t += ca.STALE_S + 1
+    rig.finish(("ok", "a"), ("ok", "b"), ("ok", "c"))
+    record = {r["question"]: r["state"] for r in rig.job.asked_on("v1")}
+    assert [record[_distinct(i)] for i in range(5)] == ["answered"] * 3 + ["gaveup"] * 2
+    assert rig.job.waiting == [] and rig.runs == []
+
+
+def test_runs_off_or_capped_hand_the_lookup_to_the_chat():
+    rig = _Rig()
+    qid = rig.ask()
+    rig.ready(qid)
+    rig.on = False
+    got = rig.job.run(qid, 1)
+    assert got["ok"] is False and got["handoff"] is True
+    assert "Sina asked: \u201cWhat were the Q3 numbers?\u201d" in got["prompt"] and "Look up Q3 revenue" in got["prompt"]
+    rig.on = True
+    assert rig.job.run(qid, 0)["error"] == "Not a lookup."              # the answer chip only copies
+    rig.job.started.extend([rig.clock.t] * ca.ANSWERS_PER_HOUR)
+    assert rig.job.run(qid, 1)["handoff"] is True
+
+
+def test_open_in_chat_carries_the_question_and_the_answer():
+    q = {"who": "Sina", "question": "What were the Q3 numbers?", "state": "answered", "answer": "$4.2M (notes/q3.md)"}
+    p = ca.handoff_prompt(q)
+    assert "Sina asked" in p and "$4.2M (notes/q3.md)" in p
+
+
+def test_nothing_starts_while_the_switch_is_off():
+    rig = _Rig()
+    qid = rig.ask()
+    rig.ready(qid)
+    rig.gate_on = False
+    assert rig.job.run(qid, 1) == {"ok": False, "error": "Listening stopped."}
+    assert rig.runs == [] and rig.job.new("v1", "s", "A", "Another question here?") == ""
+
+
+def test_the_switch_going_off_drops_waiting_runs_but_a_running_one_finishes():
+    rig = _Rig()
+    for i in range(4):
+        qid = rig.ask(_distinct(i))
+        rig.job.fill(qid, {"question": _distinct(i), "chips": [{"kind": "prompt", "label": "Look it up", "prompt": "Look it up"}]})
+        rig.job.run(qid, 0)
+    rig.job.on_event({"type": "state", "tab": "v1", "site": "meet.google.com", "state": "off"})
+    assert rig.job.waiting == []
+    rig.finish(("ok", "x"), ("ok", "y"), ("ok", "z"))
+    assert [r["state"] for r in rig.job.asked_on("v1")] == ["answered", "answered", "answered", "gaveup"]
+
+
+def _with_job(job):
+    old = ca._JOB["job"]
+    ca._JOB["job"] = job
+    try:
+        return ca.stop_if_disabled()
+    finally:
+        ca._JOB["job"] = old
+
+
+def test_a_parent_preference_off_purges_and_cancels_every_run():
+    rig = _Rig()
+    qid = rig.ask()
+    rig.ready(qid)
+    rig.job.run(qid, 1)
+    job = rig.job.running[qid]
+    rig.shown = False
+    assert _with_job(rig.job) is True
+    assert job["cancel"].is_set() and rig.job.qs == {} and rig.job.asked_on("v1") == []
+
+
+def test_answers_off_alone_stops_the_runs_and_keeps_the_questions():
+    rig = _Rig()
+    qid = rig.ask()
+    rig.ready(qid)
+    rig.job.run(qid, 1)
+    job = rig.job.running[qid]
+    rig.on = False
+    assert _with_job(rig.job) is True
+    assert job["cancel"].is_set() and rig.shown_qs()[0]["state"] == "ready"
+
+
+def test_a_new_listen_on_the_tab_starts_a_new_record():
+    rig = _Rig()
+    rig.ask()
+    rig.job.on_event({"type": "state", "tab": "v1", "site": "meet.google.com", "state": "starting"})
+    assert rig.job.asked_on("v1") == []
+
+
+# ---- the breakout's allow-list -------------------------------------------------------------
+
+
+def test_the_breakout_is_read_only_and_pre_approved(tmp_path):
+    ws = str(tmp_path / "ws")
+    os.makedirs(ws)
+    argv = ca.breakout_argv("/bin/claude", [ws], "claude-haiku-x")
+    assert argv[argv.index("--tools") + 1] == "Read,Grep,Glob"
+    assert argv[argv.index("--permission-mode") + 1] == "dontAsk"      # unmatched = refused, never asked
+    assert argv[argv.index("--model") + 1] == "claude-haiku-x"
+    assert argv[argv.index("--mcp-config") + 1] == '{"mcpServers": {}}' and "--strict-mcp-config" in argv
+    assert "--setting-sources=" in argv and '{"disableAllHooks": true}' in argv
+    allowed = argv[argv.index("--allowedTools") + 1:argv.index("--disallowedTools")]
+    real = os.path.realpath(ws)
+    assert allowed == [f"Read(/{real}/**)", f"Grep(/{real}/**)", f"Glob(/{real}/**)"]
+    denied = argv[argv.index("--disallowedTools") + 1:argv.index("--permission-mode")]
+    assert denied == [f"Read(/{real}/browser/**)", f"Grep(/{real}/browser/**)", f"Glob(/{real}/browser/**)"]
+    joined = " ".join(argv[:argv.index("--system-prompt")])
+    for word in ("Bash", "Write", "Edit", "WebFetch", "WebSearch", "mcp__", "bypassPermissions", "acceptEdits"):
+        assert word not in joined, word
+
+
+@pytest.mark.parametrize("tool", ["Write", "Edit", "Bash", "NotebookEdit", "WebFetch", "Task",
+                                  "mcp__fused__browser_click", "mcp__fused__browser_type", "browser_open"])
+def test_a_write_shell_drive_or_network_tool_is_refused(tool, tmp_path):
+    assert ca.tool_allowed(tool, str(tmp_path / "notes.md"), [str(tmp_path)]) is False
+
+
+def test_reads_only_inside_the_workspace_and_never_its_browser_folder(tmp_path):
+    ws = str(tmp_path)
+    assert ca.tool_allowed("Read", os.path.join(ws, "notes", "q3.md"), [ws]) is True
+    assert ca.tool_allowed("Grep", ws, [ws]) is True
+    assert ca.tool_allowed("Read", os.path.join(ws, "browser", "Work", "x.fusedsite"), [ws]) is False
+    assert ca.tool_allowed("Read", "/etc/passwd", [ws]) is False
+    assert ca.tool_allowed("Read", os.path.join(ws, "..", "elsewhere"), [ws]) is False
+
+
+def test_the_model_is_the_apps_own_haiku_id():
+    from fused_render.server.ai import _AI_SHORT_MODEL_IDS
+
+    assert ca.breakout_model() == _AI_SHORT_MODEL_IDS["haiku"] and "haiku" in ca.breakout_model()
+
+
+def test_the_stream_shows_words_as_they_come_and_drops_a_preamble():
+    seen = []
+    r = ca.StreamReader(seen.append)
+
+    def delta(t):
+        return {"type": "stream_event", "event": {"type": "content_block_delta", "delta": {"type": "text_delta", "text": t}}}
+
+    for row in (delta("Let me search."),
+                {"type": "stream_event", "event": {"type": "content_block_start", "content_block": {"type": "tool_use"}}},
+                delta("Q3 was "), delta("$4.2M"),
+                {"type": "result", "result": "Q3 was $4.2M\nnotes/q3.md"}):
+        r.feed(row)
+    assert seen == ["Let me search.", "", "Q3 was ", "Q3 was $4.2M"]
+    assert r.final == "Q3 was $4.2M\nnotes/q3.md"
 
 
 def test_no_answer_is_recognised_loosely_but_not_inside_an_answer():
-    assert cc.is_no_answer("NO ANSWER") and cc.is_no_answer(" no answer. ") and cc.is_no_answer("**NO ANSWER**")
-    assert not cc.is_no_answer("No answer was found in notes.md, but the deck says 12%")
+    assert ca.is_no_answer("NO ANSWER") and ca.is_no_answer("no answer.")
+    assert not ca.is_no_answer("No answer was given in the doc, but Q3 was up")
 
 
-def test_reply_in_reads_the_reply_after_our_last_tagged_message():
-    turns = [{"role": "user", "text": cc.TAG + " On the call, X asked: \u201cA?\u201d"},
-             {"role": "assistant", "text": "old"},
-             {"role": "user", "text": "my own message A?"},
-             {"role": "assistant", "text": "mine"},
-             {"role": "user", "text": cc.TAG + " On the call, X asked: \u201cA?\u201d again"},
-             {"role": "assistant", "text": "12% (notes/q3.md)"}]
-    assert cc.reply_in(turns, "A?") == "12% (notes/q3.md)"
-    assert cc.reply_in(turns[:5], "A?") is None
-    assert cc.reply_in(turns, "B?") is None
-
-
-# ---- the flow ---------------------------------------------------------------------------------
-
-
-def test_a_knowable_question_shows_a_card_at_once_then_the_answer():
-    rig = _Rig()
-    rig.chat.replies["s1"] = "Q3 revenue was 1.2M (notes/q3.md)."
-    rig.say("What were the Q3 numbers?", speaker="Sina")
-    assert len(rig.prompts) == 1
-    sid, text = rig.chat.sent[0]
-    assert sid == "s1" and text.startswith(cc.TAG + " On the call, Sina asked:")
-    c = rig.cards()[-1]
-    assert c["who"] == "Sina" and c["question"] == "What were the Q3 numbers?"
-    assert c["state"] == "answered" and c["answer"].startswith("Q3 revenue") and c["chat"] == "s1"
-
-
-def test_no_name_from_the_captions_reads_someone():
-    rig = _Rig()
-    rig.chat.replies["s1"] = "Yes."
-    rig.say("What were the Q3 numbers?")
-    assert rig.cards()[-1]["who"] == "Someone"
-
-
-def test_the_card_goes_up_before_the_chat_answers():
-    rig = _Rig()
-    rig.deferred = []
-    rig.say("What were the Q3 numbers?")
-    rig.deferred.pop(0)()                     # the small model's run
-    assert [c["state"] for c in rig.cards()] == ["asking"]
-    assert rig.chat.sent == []
-
-
-def test_no_answer_makes_the_card_say_so():
-    rig = _Rig()
-    rig.chat.replies["s1"] = "NO ANSWER"
-    rig.say("What were the Q3 numbers?")
-    assert rig.cards()[-1]["state"] == "none"
-
-
-def test_knowable_no_and_a_statement_do_nothing():
-    rig = _Rig(verdict={"question": "How are you?", "knowable": "no"})
-    rig.say("How are you all doing today?")
-    assert len(rig.prompts) == 1 and rig.cards() == [] and rig.chat.sent == []
-    rig2 = _Rig()
-    rig2.say("The numbers went up last quarter.")
-    assert rig2.prompts == [] and rig2.timers == []
-
-
-def test_my_own_questions_are_not_answered():
-    rig = _Rig()
-    rig.say("What were the Q3 numbers?", who="You")
-    assert rig.prompts == []
-
-
-def test_no_bound_chat_starts_one_in_the_profile_folder_and_binds_it():
-    rig = _Rig(chat_bound="")
-    rig.chat.minted["e1"] = "s9"
-    rig.chat.replies["s9"] = "From notes.md: Friday."
-    rig.say("When is the launch planned?")
-    folder, title, text = rig.chat.created[0]
-    assert folder == "/ws/profile" and text.startswith(cc.TAG) and title.startswith("Call: ")
-    assert rig.bound == [("v1", "s9")] and rig.cards()[-1]["state"] == "answered"
-
-
-def test_a_new_chat_that_never_starts_fails_the_card():
-    rig = _Rig(chat_bound="")
-    rig.say("When is the launch planned?")
-    assert rig.cards()[-1]["state"] == "failed"
-
-
-def test_a_turn_the_person_started_is_never_interrupted_it_waits_for_it():
-    rig = _Rig()
-    rig.chat.script = ["running", "running", "idle", "idle"]
-    rig.chat.replies["s1"] = "Friday."
-    rig.say("When is the launch planned?")
-    assert len(rig.chat.sent) == 1 and rig.cards()[-1]["state"] == "answered"
-
-
-def test_a_chat_busy_past_the_stale_limit_skips_the_question():
-    rig = _Rig()
-    rig.chat.statuses["s1"] = "running"
-    rig.say("When is the launch planned?")
-    assert rig.chat.sent == [] and rig.cards()[-1]["state"] == "skipped"
-
-
-def test_one_turn_at_a_time_and_the_oldest_waiting_gives_way():
-    rig = _Rig()
-    rig.deferred = []
-    rig.job.ask("v1", "meet.google.com", "A", "When is the launch?", [])
-    rig.job.ask("v1", "meet.google.com", "B", "Who owns the pricing page?", [])
-    rig.job.ask("v1", "meet.google.com", "C", "What did churn do in May?", [])
-    rig.job.ask("v1", "meet.google.com", "D", "Where is the design doc?", [])
-    assert rig.job.running is not None and len(rig.deferred) == 1          # only the first runs
-    states = {c["question"]: c["state"] for c in rig.cards()}
-    assert states["Who owns the pricing page?"] == "skipped"                # gave way to C and D
-    assert len(rig.job.waiting) == ca.MAX_WAITING
-
-
-def test_a_waiting_question_older_than_the_stale_limit_is_skipped():
-    rig = _Rig()
-    rig.deferred = []
-    rig.job.ask("v1", "s", "A", "When is the launch?", [])
-    rig.job.ask("v1", "s", "B", "Who owns the pricing page?", [])
-    rig.clock.t += ca.STALE_S + 1
-    rig.chat.replies["s1"] = "ok answer"
-    rig.deferred.pop(0)()                  # the first finishes; the second is stale now
-    states = {c["question"]: c["state"] for c in rig.cards()}
-    assert states == {"When is the launch?": "answered", "Who owns the pricing page?": "skipped"}
-
-
-def test_the_same_question_twice_is_asked_once():
-    rig = _Rig()
-    rig.chat.replies["s1"] = "Friday."
-    assert rig.job.ask("v1", "s", "A", "When is the launch?", []) is not None
-    assert rig.job.ask("v1", "s", "B", "when is the launch", []) is None
-    assert len(rig.chat.sent) == 1
-
-
-def test_the_hourly_answer_cap_holds(monkeypatch):
-    monkeypatch.setattr(ca, "ANSWERS_PER_HOUR", 2)
-    rig = _Rig()
-    rig.chat.replies["s1"] = "ok answer"
-    assert rig.job.ask("v1", "s", "A", "Question number one?", [])
-    assert rig.job.ask("v1", "s", "A", "Another thing entirely?", [])
-    assert rig.job.ask("v1", "s", "A", "Yet a third question?", []) is None
-    rig.clock.t += 3601
-    assert rig.job.ask("v1", "s", "A", "Yet a third question?", [])
-
-
-def test_small_model_calls_are_spaced_and_capped(monkeypatch):
-    rig = _Rig(verdict={"question": "", "knowable": "no"})
-    rig.say("What were the Q3 numbers?")
-    rig.say("And what about Q4?")                       # inside MIN_GAP_S: a timer, no call
-    assert len(rig.prompts) == 1 and rig.job.timer_set
-    monkeypatch.setattr(ca, "CLASSIFY_PER_HOUR", 1)
-    rig.clock.t += ca.MIN_GAP_S
-    rig.job._timer_fired()
-    assert len(rig.prompts) == 1                         # capped
-
-
-def test_waiting_on_the_persons_ok_shows_waiting_then_the_answer():
-    rig = _Rig()
-    rig.chat.script = ["idle", "waiting", "running", "idle"]
-    rig.chat.replies["s1"] = "Found it in plan.md."
-    seen = []
-    rig.job.tell = lambda vid, cards: seen.append(cards[-1]["state"] if cards else None)
-    rig.say("When is the launch planned?")
-    assert "waiting" in seen and seen[-1] == "answered"
-
-
-def test_a_chat_that_never_replies_fails_the_card():
-    rig = _Rig()
-    rig.say("When is the launch planned?")
-    assert rig.cards()[-1]["state"] == "failed" and rig.cards()[-1]["note"]
-
-
-# ---- privacy -----------------------------------------------------------------------------------
-
-
-def test_nothing_is_sent_while_the_switch_is_off():
-    rig = _Rig()
-    rig.gate_on = False
-    rig.say("What were the Q3 numbers?")
-    assert rig.prompts == [] and rig.chat.sent == []
-
-
-def test_the_switch_going_off_before_the_send_skips_it():
-    rig = _Rig()
-    rig.deferred = []
-    rig.say("What were the Q3 numbers?")
-    rig.deferred.pop(0)()                     # classified, card up, turn queued
-    rig.gate_on = False
-    rig.deferred.pop(0)()                     # the turn's run
-    assert rig.chat.sent == [] and rig.cards()[-1]["state"] == "skipped"
-
-
-def test_a_preference_off_purges_lines_waiting_questions_and_cards():
-    rig = _Rig()
-    rig.deferred = []
-    rig.job.ask("v1", "s", "A", "When is the launch?", [])
-    rig.job.ask("v1", "s", "B", "Who owns the pricing page?", [])
-    rig.on = False
-    rig.say("Any update on the deck?")
-    assert rig.cards() == [] and rig.job.waiting == [] and rig.job.tabs == {} and rig.job.cards == {}
-    rig.deferred.pop(0)()                     # the running turn finds it off
-    assert rig.chat.sent == [] and rig.cards() == []
-
-
-def test_the_tab_turning_off_drops_its_waiting_questions():
-    rig = _Rig()
-    rig.deferred = []
-    rig.job.ask("v1", "s", "A", "When is the launch?", [])
-    rig.job.ask("v1", "s", "B", "Who owns the pricing page?", [])
-    rig.job.on_event({"type": "state", "tab": "v1", "site": "s", "state": "off"})
-    assert rig.job.waiting == [] and rig.cards()[-1]["state"] == "skipped"
+# ---- prefs and routes ----------------------------------------------------------------------
 
 
 def test_prefs_default_on_and_need_every_parent(monkeypatch):
@@ -346,27 +380,6 @@ def test_prefs_default_on_and_need_every_parent(monkeypatch):
               "browser_listen_enabled", "browser_tabs_enabled"):
         monkeypatch.setattr(prefs, "read_prefs", lambda k=k: {**base, k: False})
         assert ca.enabled() is False, k
-
-
-@pytest.mark.parametrize("key", ["browser_call_answers_enabled", "browser_live_pills_enabled",
-                                 "browser_pills_enabled", "browser_listen_enabled", "browser_tabs_enabled"])
-def test_a_preference_write_turning_one_off_purges_the_answers(monkeypatch, tmp_path, key):
-    from fastapi.testclient import TestClient
-
-    from fused_render.server import create_app
-    from fused_render.shell import prefs
-
-    monkeypatch.setenv("FUSED_RENDER_HOME", str(tmp_path / "home"))
-    for k in ("browser_tabs_enabled", "browser_listen_enabled"):
-        prefs.write_pref(k, True)
-    rig = _Rig()
-    rig.deferred = []
-    rig.job.on = ca.enabled
-    rig.job.ask("v1", "s", "A", "First question here?", [])
-    monkeypatch.setitem(ca._JOB, "job", rig.job)
-    client = TestClient(create_app(start_dir=str(tmp_path)))
-    assert client.put("/api/prefs", headers={"X-Fused": "1"}, json={key: False}).status_code == 200
-    assert rig.cards() == [] and rig.job.cards == {}
 
 
 @pytest.mark.parametrize("key,field", [("browser_call_answers_enabled", "browser_call_answers"),
@@ -386,20 +399,28 @@ def test_each_switch_alone_is_saved(monkeypatch, tmp_path, key, field):
     assert client.put("/api/prefs", json={key: "yes"}, headers={"X-Fused": "1"}).status_code == 400
 
 
-# ---- the events ---------------------------------------------------------------------------------
+def test_the_routes_run_and_dismiss_a_question(monkeypatch, tmp_path):
+    from fastapi.testclient import TestClient
+
+    from fused_render.server import create_app
+
+    monkeypatch.setenv("FUSED_RENDER_HOME", str(tmp_path / "home"))
+    rig = _Rig()
+    qid = rig.ask()
+    rig.ready(qid)
+    monkeypatch.setitem(ca._JOB, "job", rig.job)
+    client = TestClient(create_app(start_dir=str(tmp_path)))
+    h = {"X-Fused": "1"}
+    assert client.post("/api/browser/call-questions/run", json={"id": qid, "chip": 1}).status_code == 403
+    assert client.post("/api/browser/call-questions/run", json={"id": qid, "chip": "1"}, headers=h).json()["ok"] is False
+    assert client.post("/api/browser/call-questions/run", json={"id": qid, "chip": 1}, headers=h).json() == {"ok": True}
+    assert client.post("/api/browser/call-questions/dismiss", json={"id": qid}, headers=h).json() == {"ok": True}
+    assert rig.shown_qs() == []
 
 
-def test_call_cards_event_checks_and_caps():
-    cards = [{"id": "q%d" % i, "who": "S", "question": "Q?", "state": "answered", "answer": "x" * 5000,
-              "chat": "bad id!", "at": 1.0} for i in range(6)]
-    cards.append({"id": "q9", "state": "nonsense"})
-    ev = bp.call_cards_event("v1", cards)
-    assert ev["type"] == "call-cards" and len(ev["cards"]) == 3     # last 4, one refused
-    assert len(ev["cards"][0]["answer"]) == 1200 and ev["cards"][0]["chat"] == ""
-    assert bp.call_cards_event("v1", [])["cards"] == []
+def test_the_call_chat_and_notes_events_check_their_fields():
+    from fused_render import browser_policy as bp
 
-
-def test_call_chat_and_notes_events_check_their_fields():
     assert bp.call_chat_event("v1", "abc-123") == {"type": "call-chat", "id": "v1", "chat": "abc-123"}
     assert bp.call_chat_event("v1", "a b")["chat"] == ""
     ev = bp.call_notes_event("v1", "weird", "meet.google.com", "/x-notes.md", "s1", 1)

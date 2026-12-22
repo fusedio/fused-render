@@ -6425,10 +6425,10 @@ Amends D1750.
 - **Decision.** The chat's browser paragraph and `browser_listen` say: never join a video call itself (no Join now, Ask to join, "Join here too", no second tab); joining means listening to the tab the person is in. The listen hook's AudioContext uses `sinkId: {type: "none"}`. Screen shares stay video only.
 - **Why.** Owner, 2026-12-23: on a screen share "the client echoes other people's voices to them". The share and the page's getUserMedia were found clean (video only, constraints passed through); the chat had used Meet's "Join here too", and two sessions on one Mac play the call twice, each microphone hearing the other's speaker. The hook's context opened the default output for nothing.
 
-## D1782: A call's questions become suggestion pills while its tab's Listen switch is on (2026-12-23)
+## D1782: A call's questions get suggestions while its tab's Listen switch is on (2026-12-23)
 Amends D1780, D1781.
-Amended by D1791.
-- **Decision.** While a tab listens, each final line from "Others" goes through a local detector (question mark, interrogative or request opening, the person's first name from the Mac account). A hit asks haiku (the pills refine's client) for 0-3 pills from the last 60 s of lines: an action, whose click runs a prompt with that minute attached, or a short answer, shown as the label with the full answer on hover. One call at a time, at least 8 s apart, 40 an hour; pills lead the row, newest first, and expire after 2 min or when the switch goes off. "Suggestions from calls", on by default, in force with pills and Listen on.
+Amended by D1791, D1793.
+- **Decision.** While a tab listens, each final line from "Others" goes through a local detector (question mark, interrogative or request opening, the person's first name from the Mac account). A hit asks haiku (the pills refine's client) about the last 60 s of lines. One call at a time, at least 8 s apart, 40 an hour; nothing kept once the switch goes off. "Suggestions from calls", on by default, in force with pills and Listen on. Since D1793 the answer is a question block of its own above the pills (restated question, an instant answer only when the transcript states it, up to two lookups), not pills in the row.
 - **Why.** Owner, 2026-12-22: during Meet the pills "update from the live stream (someone asks him a question → suggested action or even the answer)". Turning Listen on is consent for this; nothing is sent while it is off, audio never.
 
 ## D1783: A "screen changed" line in the call transcript, from tiny frames sampled in the page (2026-12-23)
@@ -6443,6 +6443,7 @@ Amends D1780.
 
 ## D1791: A question on a call that the person's files could answer is answered by the tab's chat, shown in a card over the page (2026-12-23)
 Amends D1782.
+Amended by D1793.
 - **Decision.** After BT-27's detector, haiku says whether it is a real question and whether the person's files could answer it. For yes or maybe a card goes up at once and a tagged turn ("From the call") runs in the tab's bound chat (a new one when none) asking for 3 short lines with the source or "NO ANSWER". One call turn at a time; a person's own turn is never interrupted; 90 s stale limit; 12 turns an hour. The backend drives it through /api/tasks, so it works with the panel closed.
 - **Why.** Owner, 2026-12-22, on a live call: questions "I have knowledge of" shown "in another overlay … and in chat". A chat turn reaches the workspace and past chats; a pill alone cannot.
 
@@ -6450,3 +6451,8 @@ Amends D1782.
 Amends D1781.
 - **Decision.** Listening ending after 2+ minutes of transcript, for any reason but a preference turning off, writes `<date>-<site>-notes.md` at once (outline, "Summary pending"), then runs one tagged turn in the tab's chat asking for summary, decisions, action items, open questions and Q&A. The app writes the reply into the file; failure leaves the outline and offers Summarise now in the live view.
 - **Why.** Owner, 2026-12-22: "when meeting is done we summarise and show it in points and make sure the meeting notes are saved in a file". The model must not be trusted to write the file.
+
+## D1793: A call's question is its own block, answered by read-only haiku breakouts, never a turn in the tab's chat (2026-12-23)
+Amends D1782, D1791.
+- **Decision.** A question heard on a call is one object (who, question, chips, state) shown at once in an accent block above the panel's pills and in the card over the page. One small-model call restates it and gives at most one instant answer stated in the transcript (click copies) and two lookup prompts. A lookup is a `claude -p` breakout on the app's haiku id: roster Read/Grep/Glob only, rules scoped to the workspace minus its browser folder, no MCP, settings or hooks, `dontAsk` (no card ever). Three at once, newest first, 90 s stale, "Still looking" at 20 s, stopped at 45 s, 12 an hour. Answers stream into the block, join the call's record and notes; "Open in chat" hands them to the chat. A new question or answer flashes the block and marks a hidden tab.
+- **Why.** Owner, 2026-12-23, on real calls: call pills "blend in with normal options… I don't even notice them"; the chat turn on Opus was "not quick" and "blocks others"; asked for "a breakout with haiku… read-only… multiple questions together", and a highlight "when there is something added".

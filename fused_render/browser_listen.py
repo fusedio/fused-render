@@ -1860,6 +1860,16 @@ def tab_listening(vid: str) -> bool:
     return any(s.state in (STARTING, LISTENING) and not s._closed for s in sessions)
 
 
+def note_line(vid: str, text: str) -> None:
+    """One app line ("Answered for you: …", D1793) into the transcript file
+    of view ``vid``'s call while it listens; nothing otherwise."""
+    with _LOCK:
+        sessions = [s for (_oid, v), s in _SESSIONS.items() if v == vid]
+    for s in sessions:
+        if not s._closed:
+            s._write({"t": time.time(), "event": True, "text": " ".join(str(text or "").split())[:600]})
+
+
 def session_of(owner, vid: str) -> Session | None:
     with _LOCK:
         return _SESSIONS.get((id(owner), vid))

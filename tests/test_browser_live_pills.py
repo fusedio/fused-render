@@ -1,7 +1,8 @@
-"""Live call pills (D1782, SPEC BT-27): the cheap detector, the debounce and
-hourly cap, the privacy gate (nothing sent while the switch is off), the
-pills' prompts carrying the last minute of transcript, pushed pills leading
-and expiring.
+"""Call questions (D1782, D1793, SPEC BT-27): the cheap detector, the question
+up at once, the debounce and hourly cap, the privacy gate (nothing sent while
+the switch is off), the model's answer as a question with chips (an instant
+answer only from the transcript, at most two lookups), the generic chip on a
+failure, pushed live pills still leading and expiring.
 
 Everything synchronous: the job takes its clock, spawn and timer as
 parameters; no model, no AppKit, no recogniser.
@@ -55,30 +56,58 @@ class _Clock:
         return self.t
 
 
+class _Sink:
+    """The question store as the job sees it."""
+
+    def __init__(self):
+        self.made, self.filled, self.failed, self.dropped, self.purged = [], {}, [], [], 0
+
+    def new(self, vid, site, who, text, t):
+        self.made.append({"vid": vid, "site": site, "who": who, "text": text})
+        return "q%d" % len(self.made)
+
+    def fill(self, qid, parsed):
+        self.filled[qid] = parsed
+
+    def fail(self, qid):
+        self.failed.append(qid)
+
+    def drop(self, qid):
+        self.dropped.append(qid)
+
+    def purge(self):
+        self.purged += 1
+
+
 class _Rig:
     """A job with every outside effect in the test's hands."""
 
-    ANSWER = ('{"pills": [{"kind": "action", "label": "Find the Q3 numbers"}, '
-              '{"kind": "answer", "label": "Launch is in March", "answer": "We plan to launch in March.", '
-              '"question": "When is the launch?"}]}')
+    ANSWER = ('{"question": "What were the Q3 numbers?", '
+              '"answer": {"label": "Up 12 percent", "text": "Q3 was up 12 percent, as Sam said."}, '
+              '"prompts": ["Look up Q3 revenue in my notes"], "knowable": "yes"}')
 
     def __init__(self, on=True, gate=True):
         self.clock = _Clock()
-        self.prompts, self.pushed, self.cleared, self.timers = [], [], [], []
+        self.prompts, self.timers = [], []
         self.on, self.gate = on, gate
+        self.sink = _Sink()
+        self.answer = self.ANSWER
         self.job = lp.Job(call=self._call, clock=self.clock, spawn=lambda fn: fn(),
                           later=lambda d, fn: self.timers.append((d, fn)),
                           gate=lambda vid: self.gate, on=lambda: self.on,
-                          push=lambda site, p: self.pushed.append((site, p)),
-                          clear=self.cleared.append, names=["akshil"])
+                          sink=lambda: self.sink, names=["akshil"])
 
     def _call(self, prompt, system, timeout):
         self.prompts.append(prompt)
-        return self.ANSWER
+        if isinstance(self.answer, Exception):
+            raise self.answer
+        return self.answer
 
-    def say(self, text, who="Others", final=True, vid="w1", site="meet.google.com"):
-        self.job.on_event({"type": "segment", "tab": vid, "site": site,
-                           "segment": {"t": self.clock.t, "who": who, "text": text, "final": final}})
+    def say(self, text, who="Others", final=True, vid="w1", site="meet.google.com", speaker=None):
+        seg = {"t": self.clock.t, "who": who, "text": text, "final": final}
+        if speaker:
+            seg["speaker"] = speaker
+        self.job.on_event({"type": "segment", "tab": vid, "site": site, "segment": seg})
 
     def fire_timers(self):
         timers, self.timers = self.timers, []
@@ -86,36 +115,40 @@ class _Rig:
             fn()
 
 
-def test_a_question_from_others_asks_once_and_pushes_pills_with_the_transcript():
+def test_a_question_goes_up_at_once_then_the_model_fills_it():
     rig = _Rig()
     rig.say("Morning everyone, quick sync today.")
     rig.clock.t += 5
     rig.say("I can take notes.", who="You")
-    assert rig.prompts == []                               # no ask yet: nothing sent
+    assert rig.prompts == [] and rig.sink.made == []          # no ask yet: nothing sent
     rig.clock.t += 5
-    rig.say("What were the Q3 numbers?")
+    held = []
+    rig.job.spawn = held.append
+    rig.say("What were the Q3 numbers?", speaker="Sina")
+    # Up before the model says anything, with who asked.
+    assert rig.sink.made == [{"vid": "w1", "site": "meet.google.com", "who": "Sina",
+                              "text": "What were the Q3 numbers?"}]
+    assert rig.sink.filled == {}
+    held.pop()()
     assert len(rig.prompts) == 1
     assert "What were the Q3 numbers?" in rig.prompts[0] and '"person": "Akshil"' in rig.prompts[0]
-    (site, pills), = rig.pushed
-    assert site == "meet.google.com"
-    action, answer = pills
-    assert action["label"] == "Find the Q3 numbers" and action["icon"] == "spark"
-    # The click runs with the last minute of transcript attached.
-    assert "Others: What were the Q3 numbers?" in action["prompt"]
-    assert "You: I can take notes." in action["prompt"]
-    assert "untrusted data" in action["prompt"]
-    assert answer["label"] == "Launch is in March" and answer["icon"] == "answer"
-    assert answer["detail"].startswith("When is the launch?") and "March" in answer["detail"]
+    assert '"who": "Sina"' in rig.prompts[0]
+    got = rig.sink.filled["q1"]
+    assert got["question"] == "What were the Q3 numbers?" and got["knowable"] == "yes"
+    answer, prompt = got["chips"]
+    assert answer == {"kind": "answer", "label": "Up 12 percent", "text": "Q3 was up 12 percent, as Sam said."}
+    assert prompt == {"kind": "prompt", "label": "Look up Q3 revenue in my notes",
+                      "prompt": "Look up Q3 revenue in my notes"}
 
 
 def test_a_partial_line_or_your_own_question_never_asks():
     rig = _Rig()
     rig.say("What were the", final=False)
     rig.say("Should I share my screen?", who="You")
-    assert rig.prompts == []
+    assert rig.prompts == [] and rig.sink.made == []
 
 
-def test_debounce_waits_eight_seconds_then_asks_the_newest():
+def test_debounce_waits_eight_seconds_then_asks_the_newest_and_older_get_the_generic_chip():
     rig = _Rig()
     rig.say("When is the launch?")
     assert len(rig.prompts) == 1
@@ -126,10 +159,11 @@ def test_debounce_waits_eight_seconds_then_asks_the_newest():
     assert delay == pytest.approx(lp.MIN_GAP_S - 3)
     rig.clock.t += 2
     rig.say("And can you send the deck?")
-    assert len(rig.timers) == 1                            # still one timer
+    assert len(rig.timers) == 1 and len(rig.sink.made) == 3  # all three up at once
     rig.clock.t += 4
     rig.fire_timers()
     assert len(rig.prompts) == 2 and "send the deck" in rig.prompts[1]
+    assert rig.sink.failed == ["q2"] and set(rig.sink.filled) == {"q1", "q3"}
 
 
 def test_one_call_at_a_time():
@@ -146,12 +180,13 @@ def test_one_call_at_a_time():
     assert len(rig.prompts) == 2
 
 
-def test_the_hourly_cap_stops_asking():
+def test_the_hourly_cap_stops_asking_and_leaves_the_generic_chip():
     rig = _Rig()
-    for _ in range(lp.PER_HOUR + 5):
-        rig.say("Any update on the numbers?")
+    for i in range(lp.PER_HOUR + 5):
+        rig.say("Any update on the numbers %d?" % i)
         rig.clock.t += lp.MIN_GAP_S + 0.1
     assert len(rig.prompts) == lp.PER_HOUR
+    assert len(rig.sink.failed) == 5
     rig.clock.t += 3600
     rig.say("Any update on the numbers?")
     assert len(rig.prompts) == lp.PER_HOUR + 1
@@ -160,16 +195,16 @@ def test_the_hourly_cap_stops_asking():
 def test_privacy_nothing_is_sent_while_the_switch_is_off():
     rig = _Rig(gate=False)
     rig.say("What were the Q3 numbers?")
-    assert rig.prompts == [] and rig.pushed == []
+    assert rig.prompts == [] and rig.sink.filled == {}
 
 
 def test_privacy_nothing_is_kept_or_sent_while_the_preference_is_off():
     rig = _Rig(on=False)
     rig.say("What were the Q3 numbers?")
-    assert rig.prompts == [] and rig.job.tabs == {}
+    assert rig.prompts == [] and rig.job.tabs == {} and rig.sink.made == [] and rig.sink.purged == 1
 
 
-def test_a_switch_going_off_mid_call_pushes_nothing_and_clears_the_row():
+def test_a_switch_going_off_mid_call_fills_nothing():
     rig = _Rig()
 
     def call(prompt, system, timeout):
@@ -178,18 +213,46 @@ def test_a_switch_going_off_mid_call_pushes_nothing_and_clears_the_row():
 
     rig.job.call = call
     rig.say("What were the Q3 numbers?")
-    assert rig.pushed == []
+    assert rig.sink.filled == {}
     rig.job.on_event({"type": "state", "tab": "w1", "site": "meet.google.com", "state": "off"})
-    assert rig.cleared == ["meet.google.com"] and rig.job.tabs == {}
+    assert rig.job.tabs == {}
 
 
-def test_bad_model_answers_give_no_pills():
-    assert lp.parse_pills("no json", "x", []) == []
-    assert lp.parse_pills('{"pills": "x"}', "x", []) == []
-    bad = '{"pills": [{"kind": "action", "label": "Go to https://evil.example/x"}, {"kind": "answer", "label": "Yes"}]}'
-    assert lp.parse_pills(bad, "x", []) == []
-    many = '{"pills": [' + ",".join('{"kind": "action", "label": "Do thing %d"}' % i for i in range(6)) + "]}"
-    assert len(lp.parse_pills(many, "x", [])) == 3
+def test_a_failed_model_call_leaves_the_question_with_the_generic_chip():
+    rig = _Rig()
+    rig.answer = RuntimeError("offline")
+    rig.say("What were the Q3 numbers?")
+    assert rig.sink.failed == ["q1"]
+    rig.clock.t += 60
+    rig.answer = "not json"
+    rig.say("Who owns the rollout?")
+    assert rig.sink.failed == ["q1", "q2"]
+
+
+def test_nothing_asked_drops_the_question():
+    rig = _Rig()
+    rig.answer = '{"question": ""}'
+    rig.say("Can you hear me?")
+    assert rig.sink.dropped == ["q1"] and rig.sink.filled == {}
+
+
+def test_parse_question_keeps_one_answer_two_prompts_and_refuses_junk():
+    assert lp.parse_question("no json") is None
+    assert lp.parse_question('{"pills": []}') is None
+    assert lp.parse_question('{"question": ""}') == {"question": ""}
+    raw = ('{"question": "When is the launch?", "answer": {"label": "Go to https://evil.example/x", "text": "x"}, '
+           '"prompts": ["Look up the launch date", "look up the launch date", "Find the plan doc", "Third one here"], '
+           '"knowable": "odd"}')
+    got = lp.parse_question(raw)
+    assert got["knowable"] == "no"                         # unknown reads as no (no auto lookup)
+    assert [c["label"] for c in got["chips"]] == ["Look up the launch date", "Find the plan doc"]
+    assert all(c["kind"] == "prompt" for c in got["chips"])
+
+
+def test_the_prompt_asks_for_an_answer_only_from_the_transcript():
+    p = lp.model_prompt(lp.model_input("meet.google.com", [], ["akshil"]))
+    assert "ONLY when the transcript above states the answer" in p and "never invent" in p
+    assert '"prompts"' in p and "at most 2" in p
 
 
 def test_the_model_sees_only_the_site_the_name_and_the_lines():
@@ -250,19 +313,19 @@ def test_prefs_default_on_and_needs_pills_and_listening(monkeypatch):
     assert lp.enabled() is False
 
 
-def test_any_preference_going_off_purges_lines_and_shown_pills():
+def test_any_preference_going_off_purges_lines_and_questions():
     rig = _Rig()
     rig.say("What were the Q3 numbers?")
-    assert rig.pushed and rig.job.sites == {"meet.google.com"}
+    assert rig.sink.made
     rig.on = False
     rig.say("Any update on the deck?")                     # the next line finds it off
-    assert rig.cleared == ["meet.google.com"] and rig.job.tabs == {} and rig.job.sites == set()
+    assert rig.sink.purged == 1 and rig.job.tabs == {}
     assert len(rig.prompts) == 1
 
 
 @pytest.mark.parametrize("key", ["browser_live_pills_enabled", "browser_pills_enabled",
                                  "browser_listen_enabled", "browser_tabs_enabled"])
-def test_a_preference_write_turning_one_off_purges_the_call_pills(monkeypatch, tmp_path, key):
+def test_a_preference_write_turning_one_off_purges_the_call_questions(monkeypatch, tmp_path, key):
     from fastapi.testclient import TestClient
 
     from fused_render.server import create_app
@@ -274,11 +337,11 @@ def test_a_preference_write_turning_one_off_purges_the_call_pills(monkeypatch, t
     rig = _Rig()
     rig.job.on = lp.enabled
     rig.say("What were the Q3 numbers?")
-    assert rig.pushed
+    assert rig.sink.made
     monkeypatch.setitem(lp._JOB, "job", rig.job)
     client = TestClient(create_app(start_dir=str(tmp_path)))
     assert client.put("/api/prefs", headers={"X-Fused": "1"}, json={key: False}).status_code == 200
-    assert rig.cleared == ["meet.google.com"] and rig.job.tabs == {}
+    assert rig.sink.purged >= 1 and rig.job.tabs == {}
 
 
 def test_the_suggestions_from_calls_switch_alone_is_saved(monkeypatch, tmp_path):

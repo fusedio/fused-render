@@ -31,8 +31,9 @@ the prompt it sends is built here from it (`model_pill`): what the pill says
 is what runs.
 
 A LIVE SOURCE can `push()` pills for a site for a while; they lead the row.
-Nothing here listens to anything: a call's transcript is turned into pills
-by `browser_live_pills` (D1782), which pushes them here.
+Nothing here listens to anything. A call's questions are NOT pills: they ride
+the same answer as `questions` (`browser_call_answers`, D1793), drawn as
+their own block above the row.
 """
 from __future__ import annotations
 
@@ -874,8 +875,25 @@ def answer(url: str = "", profile_id: str | None = None, start: bool = False,
     with _Q_LOCK:
         refining = any(k[0] == folder and k[1] == site for k in _PENDING)
     # `refining`: the row asks again soon, so a first visit's pills come
-    # as soon as the model has answered.
-    return {"mode": "site", "pills": pills, "kind": kind, "refining": refining}
+    # as soon as the model has answered. `questions`: the call's question
+    # blocks, never mixed into the pills (D1793); `listening`: the row asks
+    # every second while a tab on this site listens.
+    questions, listening = _call_questions(site)
+    return {"mode": "site", "pills": pills, "kind": kind, "refining": refining,
+            "questions": questions, "listening": listening}
+
+
+def _call_questions(site: str) -> tuple[list, bool]:
+    from fused_render import browser_call_answers as ca
+
+    job = ca.current()
+    if job is None or not site:
+        return [], False
+    try:
+        return job.questions_for(site), ca.listening_on(site)
+    except Exception:  # noqa: BLE001 — no questions is a fine answer
+        logger.debug("pills: call questions unreadable", exc_info=True)
+        return [], False
 
 
 def _title_for(folder: str, url: str) -> str:

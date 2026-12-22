@@ -15596,7 +15596,7 @@ nothing of this section is drawn.
   "In my browser tab on <site>: <label>." While the pointer or the keyboard
   is on the row an answer only appends; it reorders or drops nothing until
   it is let go. A live source can push pills that lead the row for a while
-  (later: a call; nothing listens yet) (D1780).
+  (a call's questions are their own block, BT-27, not pills) (D1780).
 
 - **BT-26 Claude listens to a call.** With "Listen to calls in browser
   tabs" on (Preferences → Experimental, under Browser tabs; off by default),
@@ -15701,21 +15701,36 @@ nothing of this section is drawn.
   Suggestion pills and Listen to calls on), while a tab's Listen switch is
   on (BT-26) a final line from "Others" that reads as a question or a
   request (a question mark, an interrogative or request opening, or the
-  person's first name as this Mac's account knows it) asks the small model
-  (haiku, the app's own small-call client, as BT-25's refine) for up to
-  three pills from the last minute of lines. They lead that site's row
-  (BT-25), newest first, never reordering a held row, and go after two
-  minutes or at once when the switch goes off. An action pill ("Find the Q3
-  numbers") runs a prompt with the last minute of transcript attached as
-  untrusted context; an answer pill's label is the short answer itself, its
-  hover shows the question and the full answer, and its click asks the chat
-  to check it and give a short answer to say. At most one model call at a
-  time, at least 8 s apart and 40 an hour. Privacy: transcript text goes to
-  the small model only while that tab's switch is on (the person turned
-  listening on for exactly this) and the preference is on, checked again
-  right before each call; nothing is sent while it is off; audio never is.
-  The model sees only the site key, the person's first name when known and
-  the last minute's lines (who and text) (D1782).
+  person's first name as this Mac's account knows it) puts a QUESTION BLOCK
+  up at once, above the panel's pills and never among them: a mic glyph in
+  the accent, "Sina asked:" (the call's speaker, else "Someone") and the
+  question in full (two lines at most, the rest in its caption), with a
+  left accent rule and a faint accent wash, in dark and light alike. Under
+  it two skeleton chips hold the row while the small model (haiku, the
+  app's own small-call client, as BT-25's refine) reads the last minute of
+  lines: it restates the question and gives the chips, in their own accent
+  outline: at most one instant ANSWER, only when the transcript itself
+  states it (its label the answer in a few words; a click copies it and
+  says "Copied", a small "Say more" asks the chat), and at most two lookup
+  PROMPTS ("Look up Q3 revenue in my notes", BT-34). Nothing asked: the
+  block goes. The model failing, capped or overtaken by a newer question:
+  the block keeps the question with one chip, "Find this in my files". A
+  new question, an instant answer or a looked-up answer landing plays a
+  short accent highlight (none under reduced motion). The newest question
+  is open; older ones fold into "1 earlier question" (an accent dot while
+  one holds something not seen); × dismisses one everywhere; one goes 3
+  minutes after its last change (never mid-lookup) or when the switch goes
+  off. What a block hands the chat ("Say more", Open in chat) waits while
+  a turn runs; its lookups and copies do not. The question rides the pills
+  answer (`questions`, asked every second while a tab on the site
+  listens), so the panel and the card over the page (BT-34) show the same
+  thing. At most one model call at a time, at least 8 s apart and 40 an
+  hour. Privacy: transcript text goes to the small model only while that
+  tab's switch is on (the person turned listening on for exactly this) and
+  the preference is on, checked again right before each call; nothing is
+  sent while it is off; audio never is. The model sees only the site key,
+  the person's first name when known and the last minute's lines (who and
+  text) (D1782, D1793).
 
 - **BT-28 The shared screen changing.** While a tab's Listen switch is on,
   a small script in an isolated world of the page (apart from BT-26's
@@ -15731,13 +15746,14 @@ nothing of this section is drawn.
   listening is off (D1783).
 
 - **BT-29 Suggestion pills on the page.** While the right panel is closed,
-  a browser tab shows the pills its panel row would (BT-25: the site's; a
-  call's, BT-27; on a new tab's start page, the person's patterns) as a
+  a browser tab shows the pills its panel row would (BT-25: the site's; on
+  a new tab's start page, the person's patterns; a call's questions are
+  BT-34's cards) as a
   small stack at the right edge of the page, vertically centred, the row's
   own pill look. After 4 s without the pointer it folds to one small handle
   (a spark and the count), which unfolds on hover; below a 520 px slot it
-  stays a handle until hovered; a call's new pill leading unfolds it once
-  more. A press opens the panel on the chat bound to the tab (the tab
+  stays a handle until hovered; a live source's new pill leading unfolds it
+  once more. A press opens the panel on the chat bound to the tab (the tab
   address's `chat=`) and sends the pill as that chat's next message once its
   history is in, or, with none bound, starts a web chat on the tab with it
   (BT-16). A small × hides the stack on that site (or on start pages) for the
@@ -15750,32 +15766,42 @@ nothing of this section is drawn.
 
 - **BT-34 Answers on calls.** With Preferences → "Answer questions on
   calls" on (under Browser tabs; on by default, in force only with
-  Suggestion pills, Listen to calls and Suggestions from calls on), while a
-  tab's Listen switch is on, a line from the others that BT-27's detector
-  takes for a question waits 2 s, then the small model (one call at a time,
-  10 s apart, 30 an hour) says whether it is a real question, restates it in
-  one line, and whether the person's own files, notes, earlier chats or
-  open tabs could answer it (yes / maybe / no). "No" does nothing more. For
-  yes or maybe a card shows at once at the top-right of the tab's page:
-  "<Name> asked" (the call's captions' name, else "Someone") and the
-  question; a turn starts in the chat bound to the tab (with none, a new
-  chat in the tab's profile folder, then bound to the tab), its message
-  tagged "From the call", asking for at most 3 short lines from the
-  workspace, notes and earlier chats with where it came from, or "NO
-  ANSWER", with the last minute of transcript as untrusted context; the
-  chat's normal tools and approvals apply. The reply fills the card (Copy,
-  Open in chat, ×); "NO ANSWER" says "Nothing in your files on this" and
-  fades; waiting on an approval says so. One call turn at a time, at most
-  two waiting (the oldest gives way), one not started within 90 s skipped;
-  a turn the person started is never interrupted (the question waits, then
-  is skipped); the same question within 5 min is asked once; 12 turns an
-  hour. At most two cards open (one on a short slot); an answer folds into
-  a small handle after 40 s unless hovered. Never over the page's full
-  screen; nothing takes the keyboard; the panel open or closed alike (the
-  chat shows the turn itself). Privacy: transcript text reaches the small
-  model and the chat only while that tab's switch and every one of those
-  preferences are on, checked again before each send; any of them going off
-  drops kept lines, waiting questions and cards at once (D1791).
+  Suggestion pills, Listen to calls and Suggestions from calls on), a
+  question block's lookup PROMPT (BT-27) runs at once when clicked, and the
+  first one by itself when the small model says the person's files could
+  answer it and the transcript gave no instant answer. A lookup is a
+  BREAKOUT: its own short background run of the app's Claude CLI, never a
+  turn in the tab's chat (the chat stays the person's): the app's haiku id,
+  no thinking, a few turns, asked for at most 3 short lines the person can
+  say plus where it came from, or "NO ANSWER", with the last minute of
+  transcript as untrusted data. READ-ONLY AND PRE-APPROVED, so no approval
+  card ever shows: its only tools are Read, Grep and Glob, each allowed only
+  inside the workspace and denied in its `browser/` folder; no MCP server,
+  no settings, no hooks; anything else (writing, a shell command, driving
+  the browser, sending, the network) is not on its roster and an unmatched
+  call is refused, never asked. Up to 3 run at once; more wait, newest
+  first, and one waiting over 90 s is dropped; 12 an hour (past that, a
+  prompt goes to the chat instead). Its words stream into the block (the
+  chip spins, "Looking in your files…"); after 20 s "Still looking…" with
+  Open in chat; stopped at 45 s ("No answer in time"). The answer shows
+  under the chips with Copy and Open in chat, the chip a check; "NO ANSWER"
+  says "Nothing in your files on this". Open in chat sends the question and
+  the answer to the tab's chat as a message to go on from (with the panel
+  closed it opens on that chat). An answer joins the call's record: the
+  meeting notes' questions (BT-35) and a line in the call's transcript
+  file. With the panel closed the same blocks stand as cards at the
+  top-right of the tab's page, the cards' own look: at most two open (one
+  on a short slot), an answer folds after 40 s unless hovered, "Nothing in
+  your files" fades; the handle wears an accent dot while a folded one
+  holds something not seen. With the panel open only its block shows.
+  A question arriving or answered in a tab that is not on screen puts an
+  accent dot on that tab in the strip until it is shown. Never over the
+  page's full screen; nothing takes the keyboard. Privacy: transcript text
+  reaches only the small model and these runs, only while that tab's switch
+  and every one of those preferences are on, checked again before each
+  start; a parent preference going off drops every question and stops every
+  run at once; this one alone off stops the runs (a prompt then goes to the
+  chat) (D1791, D1793).
 
 - **BT-35 Meeting notes.** With Preferences → "Meeting notes after calls"
   on (under Browser tabs; on by default, in force with Listen to calls on),
