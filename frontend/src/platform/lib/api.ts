@@ -7927,7 +7927,9 @@ export interface SigninSource {
 }
 
 export function getSigninSources(): Promise<{ sources: SigninSource[] }> {
-  return getJson<{ sources: SigninSource[] }>("/api/browser/signin-sources");
+  // X-Fused: this list carries Chrome profile names and account emails, so the
+  // route is guarded like the mutations — a foreign page can't read it blind.
+  return getJson<{ sources: SigninSource[] }>("/api/browser/signin-sources", { headers: { "X-Fused": "1" } });
 }
 
 /** Copy a source's sign-ins into profile `id`: how many cookies landed and

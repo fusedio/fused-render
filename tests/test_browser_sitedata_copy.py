@@ -205,3 +205,43 @@ def test_copy_unknown_profile_and_source(ready):
     with pytest.raises(sd.Refused) as e2:
         sd.copy("p1", "chrome", "../etc", ["history"])
     assert e2.value.status == 404
+
+
+def test_read_history_skips_non_web_schemes(tmp_path):
+    prof = tmp_path / "Profile 1"
+    _history_db(str(prof / "History"),
+                urls=[{"id": 1, "url": "https://ok.com/", "lvt": 1}, {"id": 2, "url": "javascript:alert(1)", "lvt": 2},
+                      {"id": 3, "url": "file:///etc/passwd", "lvt": 3}, {"id": 4, "url": "http://ok2.com/", "lvt": 4}],
+                visits=[{"url": 1, "vt": 1}, {"url": 2, "vt": 2}, {"url": 3, "vt": 3}, {"url": 4, "vt": 4}])
+    urls = {r["url"] for r in sd.read_history(str(prof))}
+    assert urls == {"https://ok.com/", "http://ok2.com/"}
+
+
+def test_sitedata_stale_temp_dirs_swept(tmp_path, monkeypatch):
+    monkeypatch.setattr(sd.tempfile, "tempdir", str(tmp_path))
+    old = tmp_path / "fr-sitedata-old"
+    old.mkdir()
+    (old / "db").write_bytes(b"history-plaintext")
+    import os as _os
+    _os.utime(old, (1, 1))
+    fresh = tmp_path / "fr-sitedata-new"
+    fresh.mkdir()
+    keep = tmp_path / "other"
+    keep.mkdir()
+    _os.utime(keep, (1, 1))
+    assert sd.sweep_stale_temp(10_000) == 1
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["fr-sitedata-new", "other"]
+
+
+def test_read_copy_cleans_temp_on_failure(tmp_path, monkeypatch):
+    # A copy/connect failure must not leave plaintext behind.
+    prof = tmp_path / "Profile 1"
+    _history_db(str(prof / "History"), urls=[{"id": 1, "url": "https://a.com/", "lvt": 1}], visits=[{"url": 1, "vt": 1}])
+    td = tmp_path / "t"
+    td.mkdir()
+    monkeypatch.setattr(sd.tempfile, "tempdir", str(td))
+    monkeypatch.setattr(sd.sqlite3, "connect", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("boom")))
+    import pytest as _pytest
+    with _pytest.raises(RuntimeError):
+        sd.read_history(str(prof))
+    assert list(td.iterdir()) == []  # no fr-sitedata-* dir left
