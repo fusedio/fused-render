@@ -127,6 +127,10 @@ export interface AnnTarget {
   doc(): Document | null;
   /** T:6139 `annXO` — the marked frame's document is out of reach. */
   xo(): boolean;
+  /** The marked frame is a browser tab's picture (BT-13, D1708): there are
+   *  no elements on a picture, so every click is a spot, like `xo` but with
+   *  the document in reach. */
+  pointOnly(): boolean;
   /** T:6122 `annCapable` — is there anything to annotate RIGHT NOW. */
   capable(): boolean;
   layout(): AnnLayout;
@@ -534,6 +538,7 @@ export function createAnnTarget(opts: AnnTargetOptions): AnnTarget {
     frame: () => frame,
     doc: targetDoc,
     xo: () => isXO,
+    pointOnly: () => !!frame?.classList?.contains("browser-stand-in"),
     capable,
     layout(): AnnLayout {
       if (!capable()) return "none";

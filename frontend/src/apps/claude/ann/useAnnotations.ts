@@ -627,7 +627,7 @@ export function useAnnotations(opts: UseAnnotationsOptions): AnnotationsApi {
       paintBar(bar, {
         mode: machine.mode(),
         clock: clock.current,
-        picker: target.xo() ? null : toolNode.current,
+        picker: target.xo() || target.pointOnly() ? null : toolNode.current,
         onPickerClick: onPickerClick.current,
         ownDoc,
         ...destPaint(),
@@ -827,6 +827,7 @@ export function useAnnotations(opts: UseAnnotationsOptions): AnnotationsApi {
             return m === "settling" || m === "transcribing";
           },
           tool: () => toolRef.current,
+          pointOnly: () => targetRef.current?.pointOnly() ?? false,
           composerOpen: () => isOpen(popRef.current),
           hl: () => layerRef.current.hl,
           onEscape: (e) => onEscapeRef.current(e),
@@ -1528,7 +1529,7 @@ export function useAnnotations(opts: UseAnnotationsOptions): AnnotationsApi {
       if (bar) paintBar(bar, {
         mode: machine.mode(),
         clock: text,
-        picker: target.xo() ? null : toolNode.current,
+        picker: target.xo() || target.pointOnly() ? null : toolNode.current,
         onPickerClick: onPickerClick.current,
         ownDoc: ownDoc ?? bar.ownerDocument,
         ...destPaint(),

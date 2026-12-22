@@ -56,6 +56,7 @@ interface Rig {
   /** Stopping…/Transcribing… — armed, but the clicks are over. */
   settling: boolean;
   tool: AnnTool;
+  pointOnly?: boolean;
   open: boolean;
   opened: Array<{ x: number; y: number; anchor: AnnAnchor }>;
   marked: AnnAnchor[];
@@ -75,6 +76,7 @@ function deps(state: Rig) {
       recording: () => state.recording,
       settling: () => state.settling,
       tool: () => state.tool,
+      pointOnly: () => !!state.pointOnly,
       composerOpen: () => state.open,
       hl: () => hl,
       onDoneChord: () => {},
@@ -429,6 +431,16 @@ describe("what a click pins (T:8616-8698)", () => {
     const bare = rig();
     clickOn(bare, child("P", "p", "   "));
     expect("text" in bare.state.opened[0].anchor).toBe(false);
+  });
+
+  test("a picture target (BT-13): the Element tool and Alt both still make a spot", () => {
+    for (const altKey of [false, true]) {
+      const r = rig({ tool: "element", pointOnly: true });
+      r.fire("mousemove", { target: child(), altKey });
+      expect(r.root.style.cursor).toBe("crosshair");
+      clickOn(r, child("IMG", "pic"), { altKey });
+      expect(r.state.opened[0].anchor.kind).toBe("point");
+    }
   });
 
   test("nothing under the click is a POINT note in page coordinates", () => {

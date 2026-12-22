@@ -47,6 +47,9 @@ export interface WireTargetDeps {
    */
   settling?(): boolean;
   tool(): AnnTool;
+  /** Every click is a spot whatever the tool and Alt say: the target is a
+   *  picture (a browser tab's stand-in, BT-13). */
+  pointOnly?(): boolean;
   composerOpen(): boolean;
   /** The ring, in whichever layer is current. Re-read per event: hosted it lives
    *  in the target's document and that document may have been replaced. */
@@ -205,7 +208,7 @@ export function wireTarget(doc: Document, deps: WireTargetDeps): () => void {
   const onKeyUp = (e: Event) => {
     const ke = e as KeyboardEvent;
     if (ke.key !== "Alt") return;
-    const aimPoint = live() && deps.tool() === "point";
+    const aimPoint = live() && (deps.pointOnly?.() || deps.tool() === "point");
     aimCursor(aimPoint);
     // The ring Alt brought back (the element override on the Point tool) must go
     // with the key: leaving it until the next mousemove has the crosshair and the
@@ -223,7 +226,7 @@ export function wireTarget(doc: Document, deps: WireTargetDeps): () => void {
       aimCursor(false);
       return;
     }
-    const aimPoint = (deps.tool() === "point") !== me.altKey;
+    const aimPoint = !!deps.pointOnly?.() || (deps.tool() === "point") !== me.altKey;
     aimCursor(aimPoint);
     if (aimPoint) {
       hideHl(deps.hl());
@@ -310,7 +313,7 @@ export function wireTarget(doc: Document, deps: WireTargetDeps): () => void {
     // Is THIS click a point? The tool in hand says so, or Alt says so for just
     // this click — the momentary override of EITHER tool, so Point-tool + Alt
     // means the element and the exception works in both directions.
-    const wantPoint = (deps.tool() === "point") !== me.altKey;
+    const wantPoint = !!deps.pointOnly?.() || (deps.tool() === "point") !== me.altKey;
     // A FORCED point that landed over a real element names it. ONE field for both
     // spellings rather than a second `nearId`, because both are the CSS-selector
     // scheme `pathOf` already writes (D146 forbids a second implementation, not a

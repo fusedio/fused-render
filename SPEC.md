@@ -15158,7 +15158,9 @@ nothing of this section is drawn.
   which is the live web page. While a comment round's bar shows (and until
   its send has taken its picture), the view's picture (DevTools, `shot`) is
   painted in the stand-in and the view hidden, so the round's clicks are notes
-  — every one a point note — and the bar is drawn over the picture; the round
+  — every one a point note, whatever the Element | Point picker or Alt say, so the
+  bar shows no picker over the picture (the same as over a cross-origin page) —
+  and the bar is drawn over the picture; the round
   over, the view is back, with the keyboard only if the tab still had it. A
   fresh picture each round. A walkthrough recording is a round too (its
   clicks are marks, its bar carries Done / Discard). No picture (an engine
