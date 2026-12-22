@@ -880,7 +880,7 @@ def test_all_covers_everything_cli_installs():
 
 def test_the_app_declares_its_microphone_and_speech_usage_strings():
     """macOS kills a process that touches the microphone or speech
-    recognition with no usage string in the bundle (Listen, D1764)."""
+    recognition with no usage string in the bundle (Listen, D1781)."""
     plist = _packaging_module().OPTIONS["plist"]
     for key in ("NSMicrophoneUsageDescription", "NSSpeechRecognitionUsageDescription"):
         text = plist.get(key)

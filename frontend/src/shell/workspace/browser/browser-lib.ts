@@ -535,10 +535,10 @@ export function annRoundOn(doc: QueryRoot & { documentElement: { style: { margin
 
 /** What a tab the chat's browser tools drive says of it: its strip
  *  outline's caption (D1745). */
-export const DRIVEN_PHRASE = "Claude is using this tab";
+export const DRIVEN_PHRASE = "A chat is using this tab";
 
 /** What a tab Claude listens to says of it: its strip outline's caption
- *  (D1764 / SPEC BT-26), the twin of `DRIVEN_PHRASE`. */
+ *  (D1781 / SPEC BT-26), the twin of `DRIVEN_PHRASE`. */
 export const LISTENING_PHRASE = "Claude is listening to this tab";
 
 /** Listen is offered only while the `browser_listen_enabled` preference AND
@@ -548,12 +548,16 @@ export function listenOffered(p: { browser_tabs?: { enabled: boolean }; browser_
   return p?.browser_tabs?.enabled === true && p?.browser_listen?.enabled === true;
 }
 
-/** One view's Listen switch while it is not off (D1764). */
+/** One view's Listen switch while it is not off (D1781). */
 export interface ListenMark {
   state: "starting" | "listening" | "error";
   detail: string | null;
   site: string | null;
 }
+
+/** What a tab whose page shares the screen says of it: its strip outline's
+ *  caption (D1785). */
+export const SHARING_PHRASE = "Sharing your screen";
 
 /** One view the chat's browser tools drove: a call is running (or its short
  *  tail, `on`) and by which chat (D1745). */

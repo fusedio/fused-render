@@ -522,11 +522,12 @@ const ENTRIES = [
     available: ({ prefs }) => !!prefs.chromium_windows?.available,
   },
   // BROWSER TABS (SPEC §58, D1578): web links as tabs of the window, each
-  // drawn by a second Chromium view. It lives in the desktop app's Chromium
-  // windows only, so the row exists where that engine does and is drawn
-  // while its switch reads on (the preference on AND the engine loadable,
-  // as `ChromiumWindowsControl` checks it). Off by default; read once per
-  // window load, so the switch reloads the window.
+  // drawn by a second web view. It lives in the macOS app's Chromium windows
+  // and the Linux app's native windows, so the row exists where either does
+  // and is drawn while its switch reads on (macOS: the preference on AND the
+  // engine loadable, as `ChromiumWindowsControl` checks it; Linux: native
+  // windows in use). Off by default; read once per window load, so the
+  // switch reloads the window.
   {
     id: "browser-tabs",
     group: "features",
@@ -534,12 +535,13 @@ const ENTRIES = [
     label: "Browser tabs",
     description: "Web links open as tabs in the window instead of your default browser, and the + menu opens a web page. The window reloads when you switch it.",
     keywords: "browser web tab tabs url link links github localhost dev server chromium open site page",
-    macOnly: true,
-    available: ({ prefs }) => !!prefs.chromium_windows?.available,
+    available: ({ prefs }) => !!prefs.chromium_windows?.available || prefs.browser_tabs?.linux === true,
     child: true,
     parent: {
       id: "chromium-windows",
-      on: (prefs) => prefs.chromium_windows?.enabled === true && prefs.chromium_windows.engine?.state === "ready",
+      on: (prefs) =>
+        prefs.browser_tabs?.linux === true ||
+        (prefs.chromium_windows?.enabled === true && prefs.chromium_windows.engine?.state === "ready"),
     },
   },
   // LEARN FROM MY BROWSING (D1747, BT-20): the Browser expert learns how the
@@ -564,7 +566,7 @@ const ENTRIES = [
         prefs.chromium_windows.engine?.state === "ready",
     },
   },
-  // SUGGESTION PILLS (D1763, BT-25): one row of prompts above the panel
+  // SUGGESTION PILLS (D1780, BT-25): one row of prompts above the panel
   // chat's composer, from the person's own browsing and Claude's general
   // knowledge of a site. On by default; drawn and in force only while
   // Browser tabs is on.
@@ -586,7 +588,7 @@ const ENTRIES = [
         prefs.chromium_windows.engine?.state === "ready",
     },
   },
-  // LISTEN TO CALLS (D1764, BT-26): a browser tab's bar offers Listen;
+  // LISTEN TO CALLS (D1781, BT-26): a browser tab's bar offers Listen;
   // while a tab's switch is on Claude transcribes its call on this Mac. Off
   // by default; drawn and in force only while Browser tabs is on.
   {
@@ -607,7 +609,7 @@ const ENTRIES = [
         prefs.chromium_windows.engine?.state === "ready",
     },
   },
-  // CALL PILLS (D1765, BT-27): while a tab's Listen switch is on, a question
+  // CALL PILLS (D1782, BT-27): while a tab's Listen switch is on, a question
   // or request on the call proposes pills that lead the row. On by default;
   // in force only with Suggestion pills and Listen on too.
   {

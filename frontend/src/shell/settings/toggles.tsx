@@ -369,17 +369,17 @@ export function BrowserLearnControl({ prefs, onChange }: PrefControlProps) {
   return <PrefToggleRow id="browser-learn" checked={prefs.browser_learn?.enabled !== false} put={putBrowserLearnEnabled} onChange={onChange} />;
 }
 
-/** "Suggestion pills" (D1763): on unless switched off. */
+/** "Suggestion pills" (D1780): on unless switched off. */
 export function BrowserPillsControl({ prefs, onChange }: PrefControlProps) {
   return <PrefToggleRow id="browser-pills" checked={prefs.browser_pills?.enabled !== false} put={putBrowserPillsEnabled} onChange={onChange} />;
 }
 
-/** "Listen to calls in browser tabs" (D1764): off unless switched on. */
+/** "Listen to calls in browser tabs" (D1781): off unless switched on. */
 export function BrowserListenControl({ prefs, onChange }: PrefControlProps) {
   return <PrefToggleRow id="browser-listen" checked={prefs.browser_listen?.enabled === true} put={putBrowserListenEnabled} onChange={onChange} />;
 }
 
-/** "Suggestions from calls" (D1765): on unless switched off. */
+/** "Suggestions from calls" (D1782): on unless switched off. */
 export function BrowserLivePillsControl({ prefs, onChange }: PrefControlProps) {
   return <PrefToggleRow id="browser-live-pills" checked={prefs.browser_live_pills?.enabled !== false} put={putBrowserLivePillsEnabled} onChange={onChange} />;
 }

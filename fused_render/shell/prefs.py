@@ -520,8 +520,9 @@ def canvas_shot_slow_fallback_enabled() -> bool:
 def browser_tabs_enabled() -> bool:
     """Whether web links open as BROWSER TABS of the window (SPEC §58, D1578)
     instead of the default browser — default off (opt-in). It only does
-    anything in the macOS app's Chromium windows; everywhere else links open
-    as before. Only a stored ``true`` turns it on."""
+    anything in the macOS app's Chromium windows and the Linux app's native
+    windows; everywhere else links open as before. Only a stored ``true``
+    turns it on."""
     return read_prefs().get("browser_tabs_enabled") is True
 
 
@@ -533,7 +534,7 @@ def browser_learn_enabled() -> bool:
 
 
 def browser_pills_enabled() -> bool:
-    """Whether the panel chat shows suggestion pills (D1763, "Suggestion
+    """Whether the panel chat shows suggestion pills (D1780, "Suggestion
     pills"): default on; only a stored ``false`` turns it off. Effective only
     while Browser tabs is on."""
     return read_prefs().get("browser_pills_enabled") is not False
@@ -541,14 +542,14 @@ def browser_pills_enabled() -> bool:
 
 def browser_live_pills_enabled() -> bool:
     """Whether a call's transcript proposes suggestion pills while a tab's
-    Listen switch is on (D1765, SPEC BT-27). Default on; only a stored
+    Listen switch is on (D1782, SPEC BT-27). Default on; only a stored
     ``false`` turns it off. In force only while Browser tabs, suggestion
     pills and call listening are all on."""
     return read_prefs().get("browser_live_pills_enabled") is not False
 
 
 def browser_listen_enabled() -> bool:
-    """Whether a browser tab's bar offers Listen (D1764, SPEC BT-26): Claude
+    """Whether a browser tab's bar offers Listen (D1781, SPEC BT-26): Claude
     transcribes the tab's call on this Mac while its switch is on. Default
     off; only a stored ``true`` turns it on. Effective only while Browser
     tabs is on."""
@@ -1360,14 +1361,16 @@ def _prefs_response() -> dict:
         # (`canvas_shot_slow_fallback_enabled`; off by default).
         "canvas_shot": {"slow_fallback": canvas_shot_slow_fallback_enabled()},
         # Web links as browser tabs (`browser_tabs_enabled`; off by default).
-        "browser_tabs": {"enabled": browser_tabs_enabled()},
+        # `linux`: this Linux app shows native windows, which draw the tabs'
+        # pages as web views of their own (no Chromium engine to wait for).
+        "browser_tabs": {"enabled": browser_tabs_enabled(), "linux": _browser_tabs_on_linux()},
         # The Browser expert learns from the person's browsing (`browser_learn_enabled`; on by default).
         "browser_learn": {"enabled": browser_learn_enabled()},
-        # Suggestion pills above the panel chat's composer (`browser_pills_enabled`; on by default, D1763).
+        # Suggestion pills above the panel chat's composer (`browser_pills_enabled`; on by default, D1780).
         "browser_pills": {"enabled": browser_pills_enabled()},
-        # Listen to calls in browser tabs (`browser_listen_enabled`; off by default, D1764).
+        # Listen to calls in browser tabs (`browser_listen_enabled`; off by default, D1781).
         "browser_listen": {"enabled": browser_listen_enabled()},
-        # Pills from a call while listening (`browser_live_pills_enabled`; on by default, D1765).
+        # Pills from a call while listening (`browser_live_pills_enabled`; on by default, D1782).
         "browser_live_pills": {"enabled": browser_live_pills_enabled()},
         # Stable AI Tasks titles (`task_summary_titles_enabled`).
         "task_summary_titles": {"enabled": task_summary_titles_enabled()},
@@ -1466,6 +1469,17 @@ def _chromium_windows_state() -> dict:
     stale = count(target) if count is not None else 0
     return {"enabled": enabled, "available": available, "engine": engine,
             "stale_windows": stale}
+
+
+def _browser_tabs_on_linux() -> bool:
+    """Whether Browser tabs can run here as the Linux window host's web
+    views: a Linux app whose native windows are in use."""
+    import sys
+
+    if not sys.platform.startswith("linux"):
+        return False
+    state = _native_windows_state()
+    return bool(state["available"] and state["enabled"])
 
 
 def _native_windows_state() -> dict:
@@ -2215,7 +2229,7 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
     if any(body.get(k) is False for k in ("browser_live_pills_enabled", "browser_pills_enabled",
                                           "browser_listen_enabled", "browser_tabs_enabled")):
         # Suggestions from calls off (or what they need): the call's kept
-        # lines and its pills go now (D1765).
+        # lines and its pills go now (D1782).
         mod = sys.modules.get("fused_render.browser_live_pills")
         if mod is not None:
             try:
@@ -2224,12 +2238,22 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
                 pass
     if body.get("browser_listen_enabled") is False or body.get("browser_tabs_enabled") is False:
         # Listening off (SPEC BT-26: nothing records while it is off): every
-        # tab's switch goes off now, capture and recogniser with it (D1764).
+        # tab's switch goes off now, capture and recogniser with it (D1781).
         mod = sys.modules.get("fused_render.browser_listen")
         if mod is not None:
             try:
                 mod.stop_if_disabled()
+                mod.unprime_all()
             except Exception:  # noqa: BLE001 — its watchdog stops them within a second anyway
+                pass
+    if body.get("browser_listen_enabled") is True or body.get("browser_tabs_enabled") is True:
+        # Listening offered: open tabs get the call registry at their next
+        # load (D1786); dormant until a tab listens.
+        mod = sys.modules.get("fused_render.browser_listen")
+        if mod is not None:
+            try:
+                mod.prime_all()
+            except Exception:  # noqa: BLE001 — a tab gets it when it listens anyway
                 pass
     if body.get("browser_tabs_enabled") is True and body.get("canvases_enabled") is not True:
         # The Browser expert waits for Browser tabs (experts/seed.py, D1746): the same seed pass, off the request.

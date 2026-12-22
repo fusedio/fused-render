@@ -894,7 +894,7 @@
   box-shadow: inset 0 0 0 1.5px var(--accent);
 }
 
-/* Claude listens to this tab's call (D1764 / SPEC BT-26): the drive mark's
+/* Claude listens to this tab's call (D1781 / SPEC BT-26): the drive mark's
    twin, the same accent line inside the tab's box but DASHED, so the two read
    as one family and tell apart; on a driven tab too (the dashes over the
    solid line). */
@@ -903,37 +903,202 @@
   outline-offset: -1.5px;
 }
 
-/* The panel's "Claude is listening" row (D1764): one quiet line at its foot
-   while a tab's switch is on, with Stop. */
-.ws-panel-listen {
-  flex: 0 0 auto;
+/* CLAUDE IS LISTENING, LIVE (D1786): the panel's small view above the
+   composer while a tab listens. One quiet card in the column's width: a head
+   line (dot, words, fold, Stop), and open, two tiny levels and the last
+   lines. Folded it is the head line alone. */
+.listen-live {
+  align-self: stretch;
+  box-sizing: border-box;
+  margin: 0 0 8px;
+  padding: 6px 6px 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-alt);
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--fg-muted);
+  min-width: 0;
+}
+.listen-live.is-open {
+  padding-bottom: 8px;
+}
+.listen-live-head {
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 36px;
-  padding: 0 12px;
-  border-top: 1px solid var(--border);
-  font-size: 12px;
+  min-width: 0;
+  min-height: 24px;
+}
+.listen-live-dot {
+  flex: 0 0 auto;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.listen-live.is-listening .listen-live-dot {
+  animation: listen-live-breathe 2.4s ease-in-out infinite;
+}
+.listen-live.is-starting .listen-live-dot {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+}
+.listen-live.is-error .listen-live-dot,
+.listen-live.is-stopped .listen-live-dot {
+  background: var(--fg-muted);
+}
+@keyframes listen-live-breathe {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .listen-live.is-listening .listen-live-dot { animation: none; }
+}
+.listen-live-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--fg);
+  text-align: left;
+  cursor: pointer;
+}
+.listen-live-title.is-static {
+  cursor: default;
+}
+.listen-live-title > svg {
+  flex: 0 0 auto;
   color: var(--fg-muted);
 }
-.ws-panel-listen-text {
-  flex: 1 1 auto;
+.listen-live-words {
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-.ws-panel-listen-text b {
-  color: var(--fg);
+.listen-live-words b {
   font-weight: 600;
 }
-.ws-panel-listen-stop {
+.listen-live-time {
+  color: var(--fg-muted);
+  font-variant-numeric: tabular-nums;
+}
+.listen-live-sub {
+  color: var(--fg-muted);
+}
+.listen-live-sub.is-partial {
+  opacity: 0.7;
+}
+.listen-live-sub.is-warn {
+  color: var(--warning);
+}
+.listen-live-stop {
   flex: 0 0 auto;
   height: 24px;
   min-height: 0;
-  padding: 0 8px;
+  padding: 0 10px;
   font-size: 12px;
   line-height: 22px;
+}
+.listen-live-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px 4px 0 16px;
+  min-width: 0;
+}
+.listen-live-levels {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.listen-live-level {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.listen-live-who {
+  color: var(--fg-muted);
+}
+.listen-live-level.is-live .listen-live-who {
+  color: var(--fg);
+}
+.listen-live-track {
+  position: relative;
+  width: 36px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--border);
+  overflow: hidden;
+}
+.listen-live-fill {
+  position: absolute;
+  inset: 0;
+  border-radius: 2px;
+  background: var(--accent);
+  transform-origin: left center;
+  transition: transform 180ms ease-out;
+}
+.listen-live-note {
+  font-size: 11px;
+  color: var(--fg-muted);
+}
+.listen-live-lines {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.listen-live-lines li {
+  display: flex;
+  gap: 6px;
+  min-width: 0;
+  color: var(--fg);
+}
+.listen-live-lines li.is-partial {
+  color: var(--fg-muted);
+}
+.listen-live-line-who {
+  flex: 0 0 auto;
+  color: var(--fg-muted);
+  font-weight: 600;
+}
+.listen-live-line-text {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.listen-live-empty,
+.listen-live-hint {
+  margin: 0;
+  color: var(--fg-muted);
+}
+.listen-live-hint:not(.is-quiet) {
+  color: var(--fg);
+}
+
+/* A page of this tab shares the screen (D1785): the same outline, in the
+   recording red, for as long as the share is live. It wins over the drive
+   mark: what leaves the Mac is the louder fact. */
+.ws-tab.is-sharing {
+  box-shadow: inset 0 0 0 1.5px var(--rec-bg);
+}
+
+/* Listening AND sharing (D1781 + D1785): the dashed listen outline and the red
+   share line sit on the same band, so the red wins the line; listening keeps
+   its caption ("Claude is listening to this tab" in the tab's hint). */
+.ws-tab.is-sharing.is-listening {
+  outline: none;
 }
 
 .ws-tab-label {

@@ -1,13 +1,14 @@
-"""The screen-changed marker (D1766, SPEC BT-28): one marker per slide change
+"""The screen-changed marker (D1783, SPEC BT-28): one marker per slide change
 from synthetic 32x18 frames, none while still or moving, the marker as a
 "Screen" line in the transcript and the file, and the page script's sampler
-living only inside the listen capture.
+living in its own isolated world (`browser_screen`), apart from the
+main-world audio hook.
 """
 from fused_render import browser_listen as bl
 from fused_render import browser_live_pills as lp
 
 
-# ---- the shared screen changing (D1766) -------------------------------------------------
+# ---- the shared screen changing (D1783) -------------------------------------------------
 
 
 def _slide(v: int) -> bytes:
@@ -121,9 +122,42 @@ def test_a_slide_change_is_a_screen_line_in_the_transcript_and_file(monkeypatch,
     assert not bl.tab_listening("w1")
 
 
-def test_the_page_script_samples_only_inside_the_capture():
-    js = bl.CAPTURE_JS
+def test_the_screen_script_lives_in_its_own_isolated_world_module():
+    from fused_render import browser_screen
+
+    js = browser_screen.SCREEN_JS
     assert "setInterval(sample, 2000)" in js and "clearInterval(frameTimer)" in js
     assert "getImageData(0, 0, 32, 18)" in js
     assert "appendChild" not in js                         # the canvas never enters the page
     assert "skip.add(best)" in js                          # a cross-origin video is drawn once, never again
+
+
+class _DevOwner:
+    def __init__(self, take):
+        self.take, self.calls = take, []
+
+    def devtools(self, vid, method, params, timeout=5.0):
+        self.calls.append((method, params.get("contextId"), (params.get("expression") or "")[:30]))
+        if method == "Page.getFrameTree":
+            return {"frameTree": {"frame": {"id": "F1"}}}
+        if method == "Page.createIsolatedWorld":
+            return {"executionContextId": 7}
+        if "take()" in (params.get("expression") or ""):
+            return {"result": {"value": dict(self.take)}}
+        return {"result": {"value": True}}
+
+
+def test_the_sampler_makes_its_world_once_and_hands_frames():
+    import base64
+
+    from fused_render import browser_screen
+
+    owner = _DevOwner({"frame": base64.b64encode(_slide(9)).decode(), "tainted": False, "cost": 0.5, "samples": 3})
+    s = browser_screen.Sampler(owner, "w1")
+    a, b = s.step(), s.step()
+    assert a["frame"] == _slide(9) and b["samples"] == 3
+    assert [c[0] for c in owner.calls].count("Page.createIsolatedWorld") == 1
+    assert all(c[1] == 7 for c in owner.calls if c[0] == "Runtime.evaluate")
+    owner.take = None
+    owner.devtools = lambda *a, **k: {"result": {"value": None}}
+    assert s.step() is None and s.ctx is None       # a new document: the world goes

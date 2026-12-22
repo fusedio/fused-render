@@ -375,10 +375,10 @@
   line-height: 22px;
 }
 
-/* LISTEN (D1764 / SPEC BT-26): on, the switch is a pill in the bar —
+/* LISTEN (D1781 / SPEC BT-26): on, the switch is a pill in the bar —
    "Listening" with an accent dot, "Starting…" with a hollow one, "Can’t
    listen" with the error line beside it — and a press turns it off. Its dot
-   is shared with the panel's row (workspace.css `.ws-panel-listen`). */
+   has a twin in the panel's live view (workspace.css `.listen-live-dot`). */
 .browser-listen-line {
   /* Its line gives way before the address field does; the pill never does
      (min-content = the pill alone: the line's text may shrink to nothing). */
@@ -435,9 +435,34 @@
   text-overflow: ellipsis;
 }
 
-/* SUGGESTION PILLS ON THE PAGE (D1767, SPEC BT-29): a small stack at the
+/* A NARROW BAR (the panel open in a small window: the bar can be ~310px).
+   The page is its own frame, so the viewport IS the bar. First the Listen
+   pill gives way to its dot alone (its words and line move to its tooltip);
+   then the gaps close and the address field may shrink to a smaller floor.
+   Nothing overlaps, nothing is clipped mid-word (D1781 / SPEC BT-26). */
+@media (max-width: 560px) {
+  .browser-listen-word,
+  .browser-listen-detail {
+    display: none;
+  }
+  .browser-listen-pill {
+    width: 28px;
+    padding: 0;
+    justify-content: center;
+  }
+}
+@media (max-width: 400px) {
+  #breadcrumb.browser-bar {
+    gap: 4px;
+  }
+  .browser-address {
+    min-width: 72px;
+  }
+}
+
+/* SUGGESTION PILLS ON THE PAGE (D1784, SPEC BT-29): a small stack at the
    slot's right edge while the panel is closed, the row's own pills
-   (`.home-composer-sample.c-sugg-pill`). A child of <body>, so the host cuts
+   (`.c-sugg-pill`). A child of <body>, so the host cuts
    a hole for each painted box (occluders.ts); nothing goes into the page.
    Folded, it is one small handle. */
 .page-pills {
@@ -493,29 +518,4 @@
 .page-pills-handle:hover {
   color: var(--fg);
   border-color: color-mix(in srgb, var(--fg-muted) 45%, var(--border));
-}
-
-/* A NARROW BAR (the panel open in a small window: the bar can be ~310px).
-   The page is its own frame, so the viewport IS the bar. First the Listen
-   pill gives way to its dot alone (its words and line move to its tooltip);
-   then the gaps close and the address field may shrink to a smaller floor.
-   Nothing overlaps, nothing is clipped mid-word (D1764 / SPEC BT-26). */
-@media (max-width: 560px) {
-  .browser-listen-word,
-  .browser-listen-detail {
-    display: none;
-  }
-  .browser-listen-pill {
-    width: 28px;
-    padding: 0;
-    justify-content: center;
-  }
-}
-@media (max-width: 400px) {
-  #breadcrumb.browser-bar {
-    gap: 4px;
-  }
-  .browser-address {
-    min-width: 72px;
-  }
 }

@@ -1,4 +1,4 @@
-"""SUGGESTION PILLS above the panel chat's composer (SPEC §58 BT-25, D1763).
+"""SUGGESTION PILLS above the panel chat's composer (SPEC §58 BT-25, D1780).
 
 One row of short prompts, each run as a message when clicked. Two modes:
 
@@ -32,7 +32,7 @@ is what runs.
 
 A LIVE SOURCE can `push()` pills for a site for a while; they lead the row.
 Nothing here listens to anything: a call's transcript is turned into pills
-by `browser_live_pills` (D1765), which pushes them here.
+by `browser_live_pills` (D1782), which pushes them here.
 """
 from __future__ import annotations
 
@@ -60,12 +60,16 @@ REFINE_TIMEOUT_S = 40
 #: The cache keeps this many sites per profile (the least recently refined go).
 MAX_SITES = 300
 MAX_LABEL = 48
+#: What a pill shows: labels made here are cut to this at a word, and the
+#: model's longer than MODEL_LABEL are refused (a pill reads at a glance).
+SHOW_LABEL = 28
+MODEL_LABEL = 32
 #: A site counts as a habit with this many visits in the last HABIT_DAYS.
 HABIT_MIN = 3
 HABIT_DAYS = 14
 HALF_LIFE_DAYS = 7.0
 
-_SAFE_LABEL = re.compile(r"^[^\n\r\t<>{}\[\]`]{3,%d}$" % MAX_LABEL)
+_SAFE_LABEL = re.compile(r"^[^\n\r\t<>{}\[\]`]{3,%d}$" % MODEL_LABEL)
 _URLISH = re.compile(r"(https?:|www\.|\.[a-z]{2,6}/)", re.I)
 _EMAIL = re.compile(r"[\w.+-]+@[\w-]+(\.[\w-]+)+")
 _DIGITS = re.compile(r"\d{4,}")
@@ -192,7 +196,7 @@ def clean_title(title: str, url: str = "") -> str:
 
 def refine_input(site: str, title: str, kind: str, url: str,
                  clicks: list | None = None, chat_titles: list | None = None) -> dict:
-    """EVERYTHING the background model is shown, and nothing else (D1763):
+    """EVERYTHING the background model is shown, and nothing else (D1780):
     site key, cleaned title, page kind, path shape + query names, past pill
     clicks and web chat titles on this site."""
     from fused_render.shell import browser_sites
@@ -221,7 +225,7 @@ def refine_prompt(inp: dict) -> str:
     return (
         f"DATA:\n{fence}\n{body}\n{fence}\n\n"
         "Suggest up to 4 actions for this site and page kind, best first. Each is a short "
-        "imperative of 2-6 words naming the action, as a button label (\"Summarise this thread\", "
+        "imperative of 2-5 words (under 30 characters) naming the action, as a button label (\"Summarise this thread\", "
         "\"Book a bus to Pune\"). " +
         ("This person has not used the site before: suggest what people commonly do here. "
          if first else "Prefer what fits what this person did before. ") +
@@ -255,10 +259,51 @@ def parse_labels(raw) -> list[str]:
     return []
 
 
-def model_pill(site: str, label: str) -> dict:
+#: A page kind's glyph (its first rule's, `browser_actions`); a pill of no
+#: known kind has none rather than one that says nothing.
+_KIND_ICON = {"article": "summary", "product": "price", "results": "compare",
+              "travel": "cheapest", "form": "form", "video": "video"}
+
+
+def model_pill(site: str, label: str, kind: str = "") -> dict:
     """A model label as a pill: the prompt is built HERE from the label, so
     the click runs exactly what the pill says."""
-    return _pill(label, "spark", f"In my browser tab on {site}: {label}.", "model")
+    return _pill(label, _KIND_ICON.get(kind, ""), f"In my browser tab on {site}: {label}.", "model")
+
+
+def short(text: str, cap: int = SHOW_LABEL) -> str:
+    """`text` cut at a word to at most `cap` characters, with an ellipsis."""
+    text = " ".join(str(text or "").split())
+    if len(text) <= cap:
+        return text
+    cut = text[: cap - 1].rsplit(" ", 1)[0] if " " in text[: cap - 1] else text[: cap - 1]
+    return cut.rstrip(" ,.;:-") + "…"
+
+
+_TITLE_SPLIT = re.compile(r"\s+[-|–—:·]\s+")
+
+
+def site_name(site: str, folder: str = "") -> str:
+    """A site as a person names it: its front page's title when that is
+    short ("redBus - Online Bus Tickets" → "redBus"), else its registrable
+    name without the suffix, capitalised ("reports.example.co.uk" → "Example")."""
+    from fused_render.shell import browser_sites
+
+    if folder:
+        try:
+            data = browser_sites.read_file(browser_sites.site_path(folder, site))
+        except Exception:  # noqa: BLE001 — the host's own name is fine
+            data = {}
+        title = _TITLE_SPLIT.split(data.get("title") or "")[0].strip() if data.get("title_root") else ""
+        if 2 <= len(title) <= 20:
+            return title
+    labels = [x for x in site.split("_")[0].split(".") if x]
+    if len(labels) >= 3 and len(labels[-2]) <= 3 and len(labels[-1]) == 2:
+        labels = labels[:-2]  # example.co.uk, example.com.au
+    elif len(labels) >= 2:
+        labels = labels[:-1]
+    name = labels[-1] if labels else site
+    return name[:1].upper() + name[1:]
 
 
 # ---- the per-site cache (per profile) ----------------------------------------
@@ -511,7 +556,7 @@ def habits(folders: list[str], now: float | None = None) -> list[dict]:
             age_d = max(0.0, (now - float(v.get("last") or 0)) / 86400)
             if age_d > HABIT_DAYS:
                 continue
-            row = agg.setdefault(site, {"site": site, "score": 0.0, "count": 0, "tod": False,
+            row = agg.setdefault(site, {"site": site, "folder": folder, "score": 0.0, "count": 0, "tod": False,
                                         "url": "", "last": 0})
             n = int(v.get("count") or 0)
             row["count"] += n
@@ -541,21 +586,19 @@ def _habit_pill(row: dict) -> dict:
     if known:
         label, icon, prompt = known
         return _pill(label, icon, prompt.format(url=url), "habit")
-    # "redbus.in" → "redbus"; a long host by its first label only.
-    name = site.split(".")[0] if site.count(".") == 1 or len(site) > 28 else site
-    return _pill(f"Check {name}"[:MAX_LABEL], "site",
+    return _pill(short("Check " + site_name(site, row.get("folder") or "")), "",
                  f"Open {url} in my browser tab and tell me what is new there since I last looked.",
                  "habit")
 
 
 def _chat_pill(site: str, title: str) -> dict:
-    return _pill(title[:MAX_LABEL], "again",
+    return _pill(short(title), "again",
                  f"Do this again on {site} in my browser tab, as in my earlier chat \"{title}\".",
                  "chats")
 
 
 def _usual(row: dict) -> dict:
-    return _pill(row["label"], row.get("icon") or "again", row["prompt"], "usual")
+    return _pill(short(row["label"]), row.get("icon") or "again", row["prompt"], "usual")
 
 
 def _dedupe(rows: list[dict], cap: int = MAX_PILLS) -> list[dict]:
@@ -595,7 +638,7 @@ def site_pills(folder: str, site: str, url: str, live: dict | None = None,
     usual = [_usual(r) for r in _clicked([cache], site, at_least=2)][:2]
     refined = cached_labels(cache, site, kind) if kind else None
     if refined:
-        middle = [model_pill(site, lab) for lab in refined]
+        middle = [model_pill(site, lab, kind) for lab in refined]
     else:
         rules = browser_actions.rank(kind, [], [])
         middle = [_pill(r["label"], r["icon"], r["prompt"], "kind") for r in rules]
@@ -614,14 +657,14 @@ def site_pills(folder: str, site: str, url: str, live: dict | None = None,
 
 _LIVE: dict[str, tuple[float, list[dict]]] = {}
 _LIVE_LOCK = threading.Lock()
-#: A live pill's glance text (a call's suggested answer, D1765) at most.
+#: A live pill's glance text (a call's suggested answer, D1782) at most.
 MAX_DETAIL = 300
 
 
 def push(site: str, pills: list[dict], ttl_s: float = 60.0, source: str = "live",
          merge: bool = False, cap: int = 3) -> None:
     """A live source's pills for `site` ("" = every new chat) for `ttl_s`:
-    they lead that row while fresh. `merge` (a call's pills, D1765): the new
+    they lead that row while fresh. `merge` (a call's pills, D1782): the new
     ones go first and the older ones still fresh stay after them, each
     expiring on its own clock, `cap` at most. A pill may carry `detail`, a
     short text the row shows on hover (a suggested answer)."""
@@ -631,7 +674,7 @@ def push(site: str, pills: list[dict], ttl_s: float = 60.0, source: str = "live"
     for p in pills:
         if not (isinstance(p, dict) and p.get("label") and p.get("prompt")):
             continue
-        row = _pill(str(p.get("label") or "")[:MAX_LABEL], str(p.get("icon") or "spark"),
+        row = _pill(str(p.get("label") or "")[:MAX_LABEL], str(p.get("icon") or ""),
                     str(p.get("prompt") or ""), source)
         if p.get("detail"):
             row["detail"] = str(p["detail"])[:MAX_DETAIL]
@@ -651,7 +694,7 @@ def push(site: str, pills: list[dict], ttl_s: float = 60.0, source: str = "live"
 
 def clear_live(site: str, source: str | None = None) -> None:
     """Drop `site`'s live pills (only `source`'s when given): a call's
-    listening went off (D1765)."""
+    listening went off (D1782)."""
     with _LIVE_LOCK:
         hit = _LIVE.get(site or "")
         if hit is None:
@@ -685,7 +728,7 @@ _WORKER: dict = {"thread": None}
 
 
 def _default_call(prompt: str, system_prompt: str, timeout: float) -> str:
-    # The app's own small-call client, as the tool-risk check uses it (D1763).
+    # The app's own small-call client, as the tool-risk check uses it (D1780).
     from fused_render.permission_risk import _fused_ai
 
     return _fused_ai().text(prompt, model="haiku", effort="low",
@@ -804,7 +847,7 @@ def answer(url: str = "", profile_id: str | None = None, start: bool = False,
         pills = _dedupe(_live_for("") + patterns_pills(folders, now)) if folders else []
         out = {"mode": "patterns", "pills": pills, "kind": ""}
         if url and browser_sites.is_signin(url):
-            # The pills on the page never show on a sign-in page (D1767).
+            # The pills on the page never show on a sign-in page (D1784).
             out["signin"] = True
         return out
     folder = folders[0]

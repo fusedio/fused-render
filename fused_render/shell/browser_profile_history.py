@@ -280,7 +280,7 @@ def clear(folder: str, since: float | None = None) -> int:
             _save_or_drop(path, data)
     if os.path.isdir(folder):
         _drop_shortcuts(folder, lambda s: since is not None and s["last"] < since)
-        # The suggestion pills' memory of this profile goes with it (D1763).
+        # The suggestion pills' memory of this profile goes with it (D1780).
         from fused_render import browser_pills
 
         browser_pills.forget_since(folder, since)

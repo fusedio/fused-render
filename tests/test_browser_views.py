@@ -429,7 +429,7 @@ def test_nothing_happens_before_hello(env):
 def test_hello_turns_the_window_on_and_answers(env):
     _hello(env)
     assert env.views.enabled and env.events() == [
-        {"type": "hello", "v": bp.PROTOCOL_VERSION, "profiles": False}]
+        {"type": "hello", "v": bp.PROTOCOL_VERSION, "profiles": False, "pick": True}]
     assert len(env.monitors) == 1
     _hello(env)  # a reload: one monitor for the process, ever
     assert len(env.monitors) == 1
@@ -1242,7 +1242,7 @@ def _stores(env, on=True):
 def test_each_view_lives_in_its_profiles_store(env):
     asked = _stores(env)
     _hello(env)
-    assert env.events("hello") == [{"type": "hello", "v": bp.PROTOCOL_VERSION, "profiles": True}]
+    assert env.events("hello") == [{"type": "hello", "v": bp.PROTOCOL_VERSION, "profiles": True, "pick": True}]
     env.sync({"id": "w1", "profile": A, "url": "https://a.example/"},
              {"id": "w2", "profile": B}, {"id": "w3"})
     assert [v.store for v in env.made] == ["/root/tab-" + A, "/root/tab-" + B, "/root/tab-default"]
@@ -1408,3 +1408,138 @@ def test_the_actions_route_offers_a_chip_from_the_persons_last_click(env):
     mp.setattr(drive, "_expert_notes", lambda site: "")
     out = route.api_browser_actions()
     assert [a["label"] for a in out["actions"]] == ["Check total and delivery"]
+
+
+# ---- screen sharing (D1785 / SPEC BT-30) --------------------------------------------
+
+def _screen(env, granted=True, request=False, rows=None):
+    """macOS's Screen Recording gate and the sources, stood in (never the real
+    TCC, never a real window list)."""
+    from fused_render import browser_screen_share as bss
+
+    calls = types.SimpleNamespace(requested=0)
+
+    def req():
+        calls.requested += 1
+        return request
+    env.monkeypatch.setattr(bss, "granted", lambda: granted)
+    env.monkeypatch.setattr(bss, "request", req)
+    env.monkeypatch.setattr(bss, "sources", lambda: list(rows if rows is not None else [
+        {"id": "screen:1:0", "kind": "screen", "label": "Entire screen", "pid": None},
+        {"id": "window:7:0", "kind": "window", "label": "Keynote — Deck", "pid": 9}]))
+    env.monkeypatch.setattr(bss, "menu", lambda rows: types.SimpleNamespace(pick=1))
+    env.monkeypatch.setattr(bss, "chosen", lambda popup, rows: rows[popup.pick]["id"])
+    opened = []
+    env.mw._open_external = opened.append
+    calls.opened = opened
+    return calls
+
+
+def _shown_tab(env):
+    _hello(env)
+    env.post(op="sync", dpr=2, front="w1", views=[{"id": "w1", "url": "https://meet.example.com/abc",
+                                                    "rect": [200, 36, 800, 600], "holes": [],
+                                                    "block": False, "dim": None}])
+
+
+def _pick(env, origin="https://meet.example.com", vid="w1"):
+    got = []
+    env.views.pick_screen(origin, vid, lambda source, error=None: got.append((source, error)))
+    return got
+
+
+def test_a_share_asks_every_time_and_gives_the_chosen_source(env):
+    _shown_tab(env)
+    _screen(env)
+    got = _pick(env)
+    assert got == [] and env.alerts.shown == []        # asked on the next turn
+    env.flush()
+    assert env.alerts.shown == ["meet.example.com wants to share your screen"]
+    _answer_sheets(env, 1000)
+    assert got == [("window:7:0", None)]
+    # Never remembered: the next share asks again; Don't Allow refuses.
+    again = _pick(env)
+    env.flush()
+    assert len(env.alerts.shown) == 2
+    _answer_sheets(env, 1001)
+    assert again == [(None, None)]
+    from fused_render.shell import browser_site_permissions as sp
+
+    assert not sp.allowed(None, "https://meet.example.com", "screen")
+
+
+def test_only_the_shown_tab_asks_one_question_at_a_time(env):
+    _shown_tab(env)
+    _screen(env)
+    assert _pick(env, vid="w2") == [(None, "NotAllowedError")]          # not the tab on screen
+    assert _pick(env, origin="about:blank") == [(None, "NotAllowedError")]
+    first = _pick(env)
+    assert _pick(env) == [(None, "NotAllowedError")]                      # one up already
+    env.flush()
+    _answer_sheets(env, 1000)
+    assert first == [("window:7:0", None)]
+
+
+def test_nothing_to_share_is_not_found(env):
+    _shown_tab(env)
+    _screen(env, rows=[])
+    got = _pick(env)
+    env.flush()
+    assert got == [(None, "NotFoundError")] and env.alerts.shown == []
+
+
+def test_without_screen_recording_macos_is_asked_only_after_allow(env):
+    _shown_tab(env)
+    calls = _screen(env, granted=False)
+    nope = _pick(env)
+    env.flush()
+    assert env.alerts.shown == ["meet.example.com wants to share your screen"]
+    _answer_sheets(env, 1001)                            # Don't Allow: macOS never asked
+    assert nope == [(None, None)] and calls.requested == 0
+    # Allow: macOS asked (its own dialog, the first time): the page is
+    # refused meanwhile, no panel of ours on top of macOS's.
+    got = _pick(env)
+    env.flush()
+    _answer_sheets(env, 1000)
+    assert calls.requested == 1 and got == [(None, "NotAllowedError")]
+    assert env.alerts.sheets == []
+    # Asked before and still refused: the way to System Settings.
+    again = _pick(env)
+    env.flush()
+    _answer_sheets(env, 1000)
+    assert again == [(None, "NotAllowedError")]
+    assert env.alerts.shown[-1] == "Fused Render can’t share your screen"
+    _answer_sheets(env, 1000)
+    assert calls.opened == ["x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"]
+
+
+def test_granted_meanwhile_goes_on_to_the_choice(env):
+    _shown_tab(env)
+    _screen(env, granted=False, request=True)
+    got = _pick(env)
+    env.flush()
+    _answer_sheets(env, 1000)                            # Allow → macOS says yes now
+    assert env.alerts.shown[-1] == "meet.example.com wants to share your screen"
+    _answer_sheets(env, 1000)                            # the choice sheet: Share
+    assert got == [("window:7:0", None)]
+
+
+def test_the_sharing_mark_follows_the_engine(env):
+    _shown_tab(env)
+    env.views.screen_sharing("w1", True)
+    env.views.screen_sharing("nope", True)               # no such view: nothing
+    env.views.screen_sharing("w1", False)
+    assert env.events("share") == [{"type": "share", "id": "w1", "on": True},
+                                   {"type": "share", "id": "w1", "on": False}]
+
+
+def test_an_older_engine_asking_screen_is_never_remembered(env):
+    _hello(env)
+    _gate(env)
+    got = _ask(env, ["screen"], "https://meet.example.com/")
+    env.flush()
+    _answer_sheets(env, 1000)
+    assert got == [True]
+    again = _ask(env, ["screen"], "https://meet.example.com/")
+    env.flush()
+    assert again == [] and len(env.alerts.sheets) == 1   # asked again

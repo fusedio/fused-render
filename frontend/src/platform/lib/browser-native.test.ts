@@ -110,13 +110,30 @@ describe("combos", () => {
     expect(helloKeys("nonsense", true)).toEqual(["meta+t", "meta+w", "meta+l", "meta+shift+m", "meta+y", "meta+k"]);
     // Never twice.
     expect(helloKeys("cmd+t", true)).toEqual(["meta+t", "meta+w", "meta+l", "meta+shift+m", "meta+y"]);
+    // Off a Mac the shell's combos are Control's.
+    expect(helloKeys(null, false)).toEqual(["ctrl+t", "ctrl+w", "ctrl+l", "ctrl+shift+m", "ctrl+y", "ctrl+k"]);
   });
 });
 
 describe("parseBrowserNativeEvent", () => {
+  test("a pick's element is bounded, or null", () => {
+    const el = { id: "x", path: "", tag: "p", text: "t".repeat(200), rect: [0, 0, 1, 1] };
+    expect(parseBrowserNativeEvent({ type: "pick", id: "w3", n: 1, el })).toMatchObject({ el: { text: "t".repeat(80) } });
+    for (const bad of [null, "x", { ...el, id: "", path: "" }, { ...el, tag: "" }, { ...el, rect: [0, 0, 1] }, { ...el, rect: [0, 0, 1, "1"] }, { ...el, rect: [0, 0, 1, NaN] }]) {
+      expect(parseBrowserNativeEvent({ type: "pick", id: "w3", n: 1, el: bad })).toEqual({ type: "pick", id: "w3", n: 1, el: null });
+    }
+    expect(parseBrowserNativeEvent({ type: "pick", id: "w3", el })).toBeNull();
+  });
+
   test("each event, copied to plain data", () => {
-    expect(parseBrowserNativeEvent({ type: "hello", v: 1 })).toEqual({ type: "hello", v: 1, profiles: null });
-    expect(parseBrowserNativeEvent({ type: "hello", v: 1, profiles: true })).toEqual({ type: "hello", v: 1, profiles: true });
+    expect(parseBrowserNativeEvent({ type: "hello", v: 1 })).toEqual({ type: "hello", v: 1, profiles: null, pick: false });
+    expect(parseBrowserNativeEvent({ type: "hello", v: 1, profiles: true, pick: true })).toEqual({ type: "hello", v: 1, profiles: true, pick: true });
+    expect(parseBrowserNativeEvent({ type: "pick", id: "w3", n: 4, el: { id: "", path: "div:nth-of-type(1)>a:nth-of-type(2)", tag: "a", text: "Go", rect: [1, 2, 3, 4] } })).toEqual({
+      type: "pick",
+      id: "w3",
+      n: 4,
+      el: { id: "", path: "div:nth-of-type(1)>a:nth-of-type(2)", tag: "a", text: "Go", rect: [1, 2, 3, 4] },
+    });
     expect(parseBrowserNativeEvent({ type: "state", id: "w3", url: "https://a.b/", title: "A", loading: true, back: false, forward: true })).toEqual({
       type: "state",
       id: "w3",
@@ -138,6 +155,9 @@ describe("parseBrowserNativeEvent", () => {
     expect(parseBrowserNativeEvent({ type: "close", id: "w3" })).toEqual({ type: "close", id: "w3" });
     expect(parseBrowserNativeEvent({ type: "show", id: "w3" })).toEqual({ type: "show", id: "w3" });
     expect(parseBrowserNativeEvent({ type: "show", id: "../x" })).toBeNull();
+    expect(parseBrowserNativeEvent({ type: "share", id: "w3", on: true })).toEqual({ type: "share", id: "w3", on: true });
+    expect(parseBrowserNativeEvent({ type: "share", id: "w3", on: "yes" })).toEqual({ type: "share", id: "w3", on: false });
+    expect(parseBrowserNativeEvent({ type: "share", id: "../x", on: true })).toBeNull();
     expect(parseBrowserNativeEvent({ type: "media", id: "w3", extra: "x" })).toEqual({ type: "media", id: "w3" });
     expect(parseBrowserNativeEvent({ type: "key", n: 12, combo: "meta+t" })).toEqual({ type: "key", n: 12, combo: "meta+t" });
     expect(parseBrowserNativeEvent({ type: "shot", id: "w3", n: 2, data: "data:image/png;base64,iVBORw0KGgo=" })).toEqual({
@@ -168,7 +188,7 @@ describe("parseBrowserNativeEvent", () => {
     expect(parseBrowserNativeEvent({ type: "shot", id: "w3", data: "data:image/png;base64,AA==" })).toBeNull();
   });
 
-  test("a tab's Listen switch (D1764): known states only, plain lines", () => {
+  test("a tab's Listen switch (D1781): known states only, plain lines", () => {
     expect(parseBrowserNativeEvent({ type: "listen", id: "w3", state: "listening", detail: null, site: "meet.google.com" })).toEqual({
       type: "listen",
       id: "w3",
@@ -178,6 +198,16 @@ describe("parseBrowserNativeEvent", () => {
     });
     expect(parseBrowserNativeEvent({ type: "listen", id: "w3", state: "loud", detail: "", site: 3 })).toEqual({ type: "listen", id: "w3", state: "off", detail: null, site: null });
     expect(parseBrowserNativeEvent({ type: "listen", id: "bad id", state: "listening" })).toBeNull();
+    // The live view's picture (D1786): levels clamped, lines checked and capped.
+    const live = parseBrowserNativeEvent({
+      type: "listen-live", id: "w3", others: 4, you: -1, heard_others: true, you_muted: true, sources: 2, since: 100,
+      lines: [{ who: "Bot", text: "x" }, { who: "Others", text: "y".repeat(300), final: true }, { who: "You", text: "half", final: 0 }],
+    });
+    expect(live).toEqual({
+      type: "listen-live", id: "w3", others: 1, you: 0, heardOthers: true, heardYou: false, youMuted: true, youOn: true,
+      sources: 2, since: 100, lines: [{ who: "Others", text: "y".repeat(200), final: true }, { who: "You", text: "half", final: false }],
+    });
+    expect(parseBrowserNativeEvent({ type: "listen-live", id: "bad id" })).toBeNull();
   });
 });
 
@@ -213,6 +243,6 @@ describe("the boot decision", () => {
     await Promise.resolve();
     expect(browserHelloSent()).toBe(true);
     expect(ran).toBe(1);
-    expect(posted.map((m) => JSON.parse(m))).toEqual([{ op: "hello", v: 1, keys: ["meta+t", "meta+w", "meta+l", "meta+shift+m", "meta+y", expect.any(String)] }]);
+    expect(posted.map((m) => JSON.parse(m))).toEqual([{ op: "hello", v: 1, keys: [...helloKeys(null).slice(0, 5), expect.any(String)] }]);
   });
 });

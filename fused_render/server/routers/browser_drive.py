@@ -32,7 +32,7 @@ def api_browser_drive(body: dict = Body(default={}), x_fused: str | None = Heade
 @router.post("/api/browser/listen")
 def api_browser_listen(body: dict = Body(default={}), x_fused: str | None = Header(default=None)):
     """`{op: on|off|transcript, since?, chat?}`: the chat's `browser_listen` /
-    `browser_transcript` tools (D1764 / SPEC BT-26, `browser_listen.tool`).
+    `browser_transcript` tools (D1781 / SPEC BT-26, `browser_listen.tool`).
     Loopback only, like the drive route."""
     guard = _require_fused(x_fused)
     if guard is not None:
@@ -60,7 +60,7 @@ def api_browser_actions():
 @router.get("/api/browser/pills")
 def api_browser_pills(url: str = "", profile: str = "", start: int = 0, live: int = 0):
     """`{mode, pills: [{label, icon, prompt, source}], kind}`: the panel
-    chat's suggestion pills (`browser_pills`, D1763). From local sources only
+    chat's suggestion pills (`browser_pills`, D1780). From local sources only
     (a few ms) unless `live=1`, which also asks the browser tab on screen.
     `url` empty = a new chat with no site; `profile` empty = every profile."""
     from fused_render import browser_pills

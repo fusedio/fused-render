@@ -207,6 +207,7 @@ import { WorktreeMenu, paneChatUrl, type WorktreeRequest } from "./ui";
 import { isLanHost } from "@platform/lib/host";
 import { WorktreeHintChip, breakoutCwdFor, shownWorktreeHint } from "./ui/WorktreeHintChip";
 import { PlaceTags } from "@shell/claude-rail/PlaceTags";
+import { ComposerTop } from "./ui/composer-top";
 import { PlaceSwitchRow, SwitchBackFace, placeName } from "./ui/PlaceSwitchRow";
 // THE HEAD'S GIT MENU (shell/TaskGitMenu; Akshil, 2026-12-02): the branch /
 // worktrees, the task's PRs and Open Git behind one icon, in every head.
@@ -231,7 +232,7 @@ import { queueCaption } from "@platform/lib/queue";
 import { chipPath, hasWhereTag, homeSplit, homeTask, isTasksUrl, ownPlace, placeTabHref, railScope, standsOn, switchToneOf } from "@shell/claude-rail/claude-rail-lib";
 import { PanelHomeContext } from "./ui/panel-home";
 import { notePillClick, SuggestionPills, useSuggestionPills, type Pill } from "./ui/SuggestionPills";
-import { pillTargetOf } from "./ui/pills-lib";
+import { hasBrowserTools, pillTargetOf } from "./ui/pills-lib";
 import { PILL_RUN_EVENT, takePillFollowUp } from "@platform/lib/pill-run";
 import { taskInPane } from "./ui/list-rows";
 import { AgentPeekContext, AllowDeniedContext, TasksChip, TasksContext, tasksPanelScope, useTasksOpen } from "./ui";
@@ -3475,6 +3476,8 @@ function ChatBody(props: ChatBodyProps) {
    * reads and the ready gate below are about the target, not the folder.
    */
   const panelHome = useContext(PanelHomeContext);
+  // The host's row above the composer (the panel's live listening view, D1786).
+  const composerTop = useContext(ComposerTop);
   const splitPlace = panelHome && file && panelHome.home === file ? JSON.stringify(panelHome.place) : null;
   const homeCut = useMemo(() => (splitPlace ? homeSplit(JSON.parse(splitPlace)) : null), [splitPlace]);
   const recentWide = useRecentTasks(
@@ -5884,17 +5887,18 @@ function ChatBody(props: ChatBodyProps) {
   // The web tab a new chat here would start on (D1742): the home names its
   // site, not the profile folder's path.
   const homeWeb = !inChat && file ? webStartFor(props.newTaskHere, file) : null;
-  // SUGGESTION PILLS (D1763; the web tab's quick actions of D1748 are this
-  // row): in the panel's Claude chat (the one with the browser tools), with
+  // SUGGESTION PILLS (D1780; the web tab's quick actions of D1748 are this
+  // row): in the panel's chat whose agent has the browser tools
+  // (`hasBrowserTools`, D1765), with
   // browser profiles live, while this chat is on screen with a composer (not
   // a hidden seat, not a compact tile) — on the home and in a chat whose
   // folder is the web tab's profile (the page's pills; a start page's are a
   // new chat's), and on a new chat's home with no web tab (the person's
   // patterns).
   const chatWeb = file ? (homeWeb ?? webStartFor(props.newTaskHere, file)) : null;
-  const profilesNow = useBrowserProfilesWhile(!!props.newTaskHere && chatBackend === "claude");
+  const profilesNow = useBrowserProfilesWhile(!!props.newTaskHere && hasBrowserTools(chatBackend));
   const pillTarget =
-    !props.seatHidden && !compact && chatBackend === "claude" && !!props.newTaskHere && !!profilesNow && profilesOn(profilesNow)
+    !props.seatHidden && !compact && hasBrowserTools(chatBackend) && !!props.newTaskHere && !!profilesNow && profilesOn(profilesNow)
       ? pillTargetOf(chatWeb, !inChat)
       : null;
   const pillRead = () => (file ? pillTargetOf(webStartFor(props.newTaskHere, file), !inChat) : null);
@@ -5905,7 +5909,7 @@ function ChatBody(props: ChatBodyProps) {
   };
   const running =
     state.status === "running" || state.status === "starting" || state.status === "stopping";
-  // A PILL PRESSED ON THE TAB'S PAGE FOR THIS CHAT (D1767; platform/lib
+  // A PILL PRESSED ON THE TAB'S PAGE FOR THIS CHAT (D1784; platform/lib
   // pill-run): taken once this chat is on screen in the panel with its
   // history in — a fresh turn when idle, else a follow-up into the run.
   const pillRunRef = useRef<() => void>(() => undefined);
@@ -8531,6 +8535,7 @@ function ChatBody(props: ChatBodyProps) {
                 onRetried={retriedHere}
               />
             ) : null}
+            {!compact ? composerTop : null}
             {!compact && pillTarget ? (
               // A running turn, a blocked composer or a draft with attachments
               // holds the pills: they send a new message of their own words.
@@ -8592,10 +8597,20 @@ function ChatBody(props: ChatBodyProps) {
             onFillDraft={onFillDraft}
             listsDisabled={ann.locked}
             heldKey={held?.key ?? null}
-            // One-tap prompts: the web tab's page, else the person's patterns (D1763).
+            // The panel's live listening view (D1786) first, then the one-tap
+            // prompts: the web tab's page, else the person's patterns (D1780).
             {...(pillTarget
-              ? { actionsRow: <SuggestionPills pills={pills} disabled={!!ann.locked || !!card.blocked || attach.items.length > 0} onPick={pickPill} onHold={holdPills} /> }
-              : {})}
+              ? {
+                  actionsRow: (
+                    <>
+                      {composerTop}
+                      <SuggestionPills pills={pills} disabled={!!ann.locked || !!card.blocked || attach.items.length > 0} onPick={pickPill} onHold={holdPills} />
+                    </>
+                  ),
+                }
+              : composerTop
+                ? { actionsRow: composerTop }
+                : {})}
             heldForm={heldForm}
             heldHanded={handedHere ? handed!.seq : 0}
             onHeldGone={onHeldGone}

@@ -1,4 +1,4 @@
-"""Suggestion pills (fused_render/browser_pills.py, D1763 / SPEC BT-25).
+"""Suggestion pills (fused_render/browser_pills.py, D1780 / SPEC BT-25).
 
 Every path is under tmp_path: the workspace (profile folders and their site
 files), the app home and the per-session stores. No model is ever called:
@@ -136,7 +136,7 @@ def test_new_chat_pills_name_only_the_persons_own_sites(monkeypatch):
     labels = [x["label"] for x in out["pills"]]
     assert out["mode"] == "patterns"
     assert labels[:2] == ["Check Slack messages", "Read unread email"]
-    assert "Check redbus" in labels
+    assert "Check redBus" in labels  # its front page's title, not the host
     assert not any("Rare" in lab or "rarely" in lab or "Google" in lab for lab in labels)
     assert all(x["source"] == "habit" for x in out["pills"])
     # LinkedIn was never visited: never offered.
@@ -282,3 +282,13 @@ def test_the_local_answer_is_fast_with_many_sites():
         bpl.answer("https://site7.example/page", p["id"], now=NOW)
     per_call = (time.perf_counter() - t0) / 20
     assert per_call < 0.05, per_call
+
+
+def test_labels_are_short_and_readable():
+    assert bpl.site_name("reports.internal-analytics-dashboard.example.co.uk") == "Example"
+    assert bpl.site_name("redbus.in") == "Redbus"
+    assert bpl.short("Plan a weekend trip to the mountains with friends") == "Plan a weekend trip to the…"
+    assert len(bpl.short("x" * 60)) == bpl.SHOW_LABEL
+    # A page kind gives a model pill its glyph; no kind, no glyph.
+    assert bpl.model_pill("a.com", "Key points", "article")["icon"] == "summary"
+    assert bpl.model_pill("a.com", "Key points")["icon"] == ""

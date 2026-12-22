@@ -6216,6 +6216,7 @@ Amends D1689.
 
 ## D1578: A web page is a tab of the window, drawn by a second Chromium view, behind a switch that is off by default (2026-12-03)
 Amended by D1741.
+Amended by D1762.
 - **Decision.** With "Browser tabs" on (Experimental; the macOS app's Chromium windows only), every external link pressed in the app opens as a tab on the shell page `/browser`; native lays a second Chromium view over its slot and masks it wherever the app paints over it (SPEC §58). A web page gets none of the app's handlers and opens a tab only on a press.
 - **Why.** Akshil, 2026-12-03: "add a browser in the new tab for native window … my dev server urls, github urls", as a new switch, off by default (his ruling). An iframe cannot: most sites refuse framing, and a framed site never gets its sign-in cookie. The engine is unchanged.
 
@@ -6239,6 +6240,7 @@ Amends D1705.
 - **Why.** 2026-12-16, a Fable chat: the retry ran on Haiku, Claude said "nothing in progress to resume", a second press failed, and a running `claude` kept the old account after a switch.
 
 ## D1708: A comment round on a web page marks a picture of it, not the live page (2026-12-16)
+Amended by D1763.
 - **Decision.** A browser tab's page keeps a see-through same-origin frame under its native view, marked for the panel chat's tools (SPEC §58 BT-13). Screenshot photographs the screen there: the live page. While a comment round's bar shows, native sends the view's picture (`shot`, DevTools `Page.captureScreenshot`), the page paints it in that frame and hides the view; the round over, the view returns. Notes on it are point notes. Without a picture (none, too big, no answer within 1.5 s) the view hides all the same over a blank stand-in that says so: a live view would cover the round's bar and take its clicks.
 - **Why.** The tools needed a marked frame, and the web view is native: no click in it reaches the app's document, and a site's DOM is not ours to inject into. A picture keeps every note on the app's own document at the cost of a still page during the round.
 
@@ -6338,7 +6340,7 @@ Amends D1740.
 - **Why.** Owner, 2026-12-20: reuse the bots' logins. Chrome and the engine encrypt cookies with different keys, so files cannot be copied; each side is asked through its own browser.
 
 ## D1745: The chat can read and drive the browser tab on screen, one approved call at a time (2026-12-21)
-Amended by D1748, D1752.
+Amended by D1748, D1752, D1765.
 - **Decision.** With browser tabs on in the macOS app, the Claude chat gets `browser_*` tools to read a page and act in it, each asked on the approval card. They act on the chat's tab: the one it started on or last used, else the one on screen. Each answers a snapshot: address, title, text, element refs. Only http(s) opens, never the app's own; password and card fields are refused. Page text reaches the model only through such a call, as untrusted data. The person may use the tab meanwhile; the next answer says what they clicked, which field they typed in (never the text) and where it went. A tab in the background answers as a shown one: kept awake, unseen, for the chat's calls. Only on the person's word does the chat move to another open tab, in any profile (`browser_use_tab`), never another chat's; it cannot make or switch profiles. The first note names only profile and site (D1742).
 - **Why.** Owner, 2026-12-21: tell the chat to search and it figures it out in the browser. 2026-12-22: calls to a background tab timed out, and "switch to the tab i am looking at" had no tool.
 
@@ -6352,7 +6354,7 @@ Amended by D1748, D1752.
 
 ## D1748: A web tab's quick actions are inferred in the app from the page and the person's last actions (2026-12-21)
 Amends D1745.
-Amended by D1763.
+Amended by D1780.
 - **Decision.** The fixed quick-action rows are replaced by up to four chips above the composer, on the panel home and in a chat on a web tab. A probe in the page yields only its kind (article, product, results, travel, form, video, sign-in) from counts and booleans, never its text; the person's last clicks, an Enter in a field and their moves add their own; the Browser expert's most confirmed note for the site adds one. No model call; nothing logged or stored; none when nothing fits.
 - **Why.** Owner, 2026-12-21: "this quick actions part should be inferred from every page, every user action, not just fixed, and expect a better ui".
 
@@ -6365,6 +6367,7 @@ Amends D1745.
 - **Decision.** The chat's browser tools treat a one-time code or PIN field as the person's: `browser_type` there is refused with a line telling the model to highlight the field with a short label and ask the person, and to type only when the person explicitly asked it to type that code, then with `user_asked: true`. That flag never opens a password or payment card field. The typed code is never logged or kept, and no answer, snapshot or screenshot shows it.
 - **Why.** Owner, 2026-12-22: instruct the agent to highlight those fields rather than type, unless the person asks it to type.
 ## D1750: A browser tab's permission request waits for the answer; a yes is remembered (2026-12-22)
+Amended by D1785.
 - **Decision.** The engine's media and permission callbacks answer later (`chromiumView:requestPermissions:forOrigin:completion:`), so the page's request waits on one sheet per request (camera and microphone together) instead of being refused with "try again". A yes is kept per profile, site and kind across windows and launches; a no only for the window, since no screen takes one back. After a yes to the camera or microphone the app asks macOS itself (the capture runs in a helper); a macOS refusal is explained once with a way to System Settings.
 - **Why.** Owner, 2026-12-22: "When I am in Google Meet it doesn't open the camera": the first request was refused and the panel said to try again, twice for camera plus microphone.
 
@@ -6372,31 +6375,55 @@ Amends D1745.
 - **Decision.** The engine takes a whole product starting "Chrome/" (`+chromeMajorVersion` says it can); the app passes Chrome's release-train major for today, two behind, never below the engine's, then `FusedRender/<version>`. Client hints are unchanged.
 - **Why.** Owner, 2026-12-22: Slack "couldn't open in the browser tab". Slack's sign-in answered "your browser is not supported" for Chrome 142 and below and opened from 143 with or without our token; the engine is 139.
 
-## D1763: Suggestion pills above the panel chat: local and instant first, a small model refines per site (2026-12-23)
-Amends D1748.
-Amended by D1765, D1767.
-- **Decision.** One pill row above the panel chat's composer replaces the quick-action chips: a site's pills on a web tab, the person's patterns on a new chat with no site or on a start page. A click sends the pill at once. Pills come first from local sources with no model call, before the page loads: a per-profile cache, the page kind's rules, the person's most used sites, repeated web chats and pills clicked twice; only sites in their own files. Haiku refines once per site and kind in the background and the answer is cached; it sees only site, title (query values and path words cut), kind, path shape (no typed text or numbers) and query names, past clicks and chat titles. Its labels are shown as is; the prompt is built from the label. Held rows only append. "Suggestion pills" switch, on with Browser tabs.
-- **Why.** Owner, 2026-12-22: "proactive suggestions should be pill format shown everywhere", personal, "quick and instant… even before the page loads". Page text reaches a model only through an approved browser call (D1745).
 ## D1761: Engine on a third-party CEF 150 with the proprietary codecs, pinned by SHA-256 (2026-12-22)
 - **Decision.** The engine builds against CEF 150.0.25 (Chromium 150.0.7871.290) from github.com/KodeinKoders/BoCEFwPC: built from source with `proprietary_codecs=true ffmpeg_branding="Chrome"`, so H.264, AAC and HEVC play. This binary is a third-party build: the manifest names its URL and SHA-256 (`cef_download`), and build.sh refuses any file that differs; arches without it keep the official CDN and its SHA-1. It is an interim step until we build CEF ourselves. Shipping H.264/AAC/HEVC decoders carries patent-licence duties; the owner decides on them. Below its macOS (12.0, the manifest's `min_macos`) every window is WebKit. Helpers run sandboxed when the app bundle contains the engine.
 - **Why.** Owner, 2026-12-22: mp4 and Instagram reels did not play (official CEF has no H.264/AAC). He approved using this release only; our own build (~18 h on CI) comes later.
 
-## D1764: Claude listens to a browser tab's call, transcribed on this Mac, one switch per tab (2026-12-22)
-Amended by D1765, D1766.
-- **Decision.** Behind `browser_listen_enabled` (off), a tab's Listen switch transcribes the tab's audio ("Others") and the microphone ("You") with Apple's on-device SpeechAnalyzer (the `fused-apple-ai listen` helper). Tab audio is captured by a script in an isolated world of the page that mixes its media streams, pulled over DevTools; CEF's own audio handler is not used because it mutes playback while it captures (measured on CEF 139). `browser_listen` asks on the card; `browser_transcript` is pre-allowed and refused unless the switch is on. Listen only: no speaking, no posting; no notice to the others yet (one hook). The switch lives in memory and dies with the tab.
+## D1785: Screen sharing: the app asks and picks every time; the engine opens only the chosen source (2026-12-22)
+Amends D1750.
+- **Decision.** Each getDisplayMedia shows one sheet: screens and other apps' windows to choose from, Share / Don't Allow, never remembered. The engine opens exactly the chosen source, video only, and refuses any desktop capture no pick opened. macOS Screen Recording is read silently, asked only after a yes. A live share outlines its tab in red.
+- **Why.** Owner, 2026-12-22: Meet's Present failed. The embedded engine has no picker and captures the whole first display unasked; the macOS system picker is wired only into Chrome's UI.
+## D1762: Browser tabs on Linux are extra WebKitGTK views over the shell, cut out where the app draws on top (2026-12-21)
+Amends D1578.
+- **Decision.** The Linux window host speaks the macOS `fusedBrowser` protocol, so the frontend is unchanged. Each browser tab is a WebKitWebView in a `Gtk.Overlay` above the shell view; layering (holes, block, dim) is a cairo clip on the view's draw plus an input region, and without pycairo a covered view is hidden. BT-10 is a top-frame user script that prefixes a per-window nonce on `postMessage` (the host drops messages without it), because WebKitGTK shows a handler to every frame. Each profile has its own WebContext and cookie store. The chat's browser tools, the Browser expert, "Learn from my browsing" and quick actions stay macOS-only. A page's permission request waits for the one question, as on macOS (D1750), and the answer is kept for the window. Settings shows the row on Linux when native windows are usable; still off by default.
+- **Why.** Owner, 2026-12-21: "we have a browser integration for macos. lets also add it for linux". The DevTools-driven parts depend on the Chromium engine, so they degrade cleanly (the tools and expert are not seeded, the setting is hidden) rather than half-work.
+
+## D1763: On a browser tab's picture, Element picks the web page's element through the engine (2026-12-22)
+Amends D1708.
+- **Decision.** The round's bar keeps the Element | Point picker over a tab's picture. Element hovers and clicks ask native (`pick`) which element of the live page lies under that spot of the picture; the answer (id or path, tag, text, box) makes an element note, pinned by its box because the picture's own document cannot resolve the web page's path. Point makes a point note. A failed, null or slow (1.5 s) pick falls back to a point note, and an engine that does not report `pick` in `hello` gets the picture's point-only behaviour. Linux evaluates the pick in an isolated world of the top frame; macOS through DevTools `Runtime.evaluate`.
+- **Why.** Owner, 2026-12-22: Element on a browser tab should select a real element of the page, not only drop spots; the picture stays so the round still shows a still page.
+
+## D1765: Copilot and Cursor chats drive the browser tab too, asking as their mode asks (2026-12-22)
+Amends D1745.
+- **Decision.** Copilot and Cursor chats get the `browser_*` tools under Claude's switch, their instructions, and the web tab's chips. Each call asks on the agent's usual approval card in the modes that ask; in Auto nothing asks, as for their shell commands. An expert's unattended run is refused, as is a call whose chat is unknown. For every agent, Claude included: a chat whose tab was closed or taken is refused until it opens a new one or the person points it at another, never the tab the person has in front. Codex, Gemini and OpenCode do not get the tools yet.
+- **Why.** Owner, 2026-12-21: follow the precedent. In Auto these agents run `terminal_send` (D1326) with no card, and a bot set to "Never ask" drives its browser without one. Rejected: a card from the tool server in every mode (stricter than the terminal, and could be approved after the agent gave up). Accepted: neither agent has a safety check of its own in Auto, as Claude has.
+
+## D1781: Claude listens to a browser tab's call, transcribed on this Mac, one switch per tab (2026-12-22)
+Amended by D1786, D1782, D1783.
+- **Decision.** Behind `browser_listen_enabled` (off), a tab's Listen switch transcribes the tab's audio ("Others") and the microphone ("You") with Apple's on-device SpeechAnalyzer (the `fused-apple-ai listen` helper). Tab audio is captured by a script in the page that taps its call's audio (D1786), pulled over DevTools; CEF's own audio handler is not used because it mutes playback while it captures (measured on CEF 139). `browser_listen` asks on the card; `browser_transcript` is pre-allowed and refused unless the switch is on. Listen only: no speaking, no posting; no notice to the others yet (one hook). The switch lives in memory and dies with the tab.
 - **Why.** Owner, 2026-12-22: Claude should "sit with me on call", listen and transcribe in real time like an intern; audio stays on the Mac.
 
-## D1765: A call's questions become suggestion pills while its tab's Listen switch is on (2026-12-23)
-Amends D1763, D1764.
+## D1786: A tab's call audio is tapped from its WebRTC tracks, by a script registered from document start (2026-12-22)
+Amends D1781.
+- **Decision.** "Others" comes from a script in the page's main world: every remote WebRTC audio track of the peer connections the page touches (prototype methods wrapped in transparent proxies, so a running call is caught at its next getStats) and of its media elements (open shadow roots, same-origin frames), de-duplicated, tapped through clones into a mix whose sink opens no device. It is registered at document start of every tab while listening is offered (DevTools needs `Page.enable`), dormant until the tab listens. Outgoing tracks are never taken; muted in the call, the microphone is not fed. The two channels are independent. The panel's live view (levels, last lines, "Not hearing the others yet" after 20 s) replaces the listening row, above the composer.
+- **Why.** Owner's real Meet call, 2026-12-22: 12 "You" lines, 0 "Others". The isolated-world mixer saw only elements in the DOM; local repros (element outside the page, closed shadow root, frame, track swap) were silent. A page can call the hook, but it could equally play fake audio: same trust.
+## D1780: Suggestion pills above the panel chat: local and instant first, a small model refines per site (2026-12-23)
+Amends D1748.
+Amended by D1782, D1784.
+- **Decision.** One pill row above the panel chat's composer replaces the quick-action chips: a site's pills on a web tab, the person's patterns on a new chat with no site or on a start page. A click sends the pill at once. Pills come first from local sources with no model call, before the page loads: a per-profile cache, the page kind's rules, the person's most used sites, repeated web chats and pills clicked twice; only sites in their own files. Haiku refines once per site and kind in the background and the answer is cached; it sees only site, title (query values and path words cut), kind, path shape (no typed text or numbers) and query names, past clicks and chat titles. Its labels are shown as is; the prompt is built from the label. Held rows only append. "Suggestion pills" switch, on with Browser tabs.
+- **Why.** Owner, 2026-12-22: "proactive suggestions should be pill format shown everywhere", personal, "quick and instant… even before the page loads". Page text reaches a model only through an approved browser call (D1745).
+
+## D1782: A call's questions become suggestion pills while its tab's Listen switch is on (2026-12-23)
+Amends D1780, D1781.
 - **Decision.** While a tab listens, each final line from "Others" goes through a local detector (question mark, interrogative or request opening, the person's first name from the Mac account). A hit asks haiku (the pills refine's client) for 0-3 pills from the last 60 s of lines: an action, whose click runs a prompt with that minute attached, or a short answer, shown as the label with the full answer on hover. One call at a time, at least 8 s apart, 40 an hour; pills lead the row, newest first, and expire after 2 min or when the switch goes off. "Suggestions from calls", on by default, in force with pills and Listen on.
 - **Why.** Owner, 2026-12-22: during Meet the pills "update from the live stream (someone asks him a question → suggested action or even the answer)". Turning Listen on is consent for this; nothing is sent while it is off, audio never.
 
-## D1766: A "screen changed" line in the call transcript, from tiny frames sampled in the page (2026-12-23)
-Amends D1764.
+## D1783: A "screen changed" line in the call transcript, from tiny frames sampled in the page (2026-12-23)
+Amends D1781.
 - **Decision.** While a tab listens, the capture script in the page's isolated world draws the largest playing <video> into a 32x18 grayscale canvas that never enters the page, every 2 s, and hands the bytes over with the audio. A big change that then settles is one "[screen changed HH:MM:SS]" line from "Screen" in `browser_transcript` and the call file; the chat may then call `browser_screenshot`. No picture goes to the model on its own. Cross-origin (tainted) video is skipped with one log line, not screenshotted. Nothing runs while listening is off.
 - **Why.** Owner, 2026-12-22: Claude should "see the stream video" like an intern. A marker costs about nothing; sending frames would cost tokens and privacy on every slide.
 
-## D1767: Suggestion pills on the browser tab's page while the panel is closed (2026-12-23)
-Amends D1763.
+## D1784: Suggestion pills on the browser tab's page while the panel is closed (2026-12-23)
+Amends D1780.
 - **Decision.** With the right panel closed, a browser tab's page shows the pills its row would (the site's, a call's, or a start page's patterns) as a small stack at the slot's right edge, vertically centred, folding to one handle after 4 s without hover. A press opens the panel on the chat bound to the tab (its `chat=`) and sends the pill there as the next message, or starts a web chat on the tab. Never with the panel open, over the page's own full screen, on a sign-in page, or on a site hidden this window session. The stack is a child of the tab document's <body>, so the host cuts a hole for it (occluders.ts); nothing is injected into the web page.
 - **Why.** Owner, 2026-12-22: pills "shown everywhere … as soon as page loads", unobtrusive on the right during a call; the panel is often closed.

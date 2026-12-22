@@ -801,43 +801,50 @@ function taskRows(r: ReturnType<typeof create>) {
   );
 }
 
-test("A CHAT ABOUT THIS PANE opens in place; one about another file hops", () => {
-  // `RecentRow`'s own split, kept (T:18183-18197): same file ⇒ `onOpen`, other
-  // file ⇒ the host is sent to that file with the session attached.
-  const opened: string[] = [];
+test("a recent chat opens as a tab (both panes), like the rail — this pane or another", () => {
+  // Akshil, 2026-12-22: a recent chat used to open in place when it was about
+  // THIS pane's own file (T:18183-18197). Now it navigates both panes whichever
+  // file it is about, so the panel's Recent chats match the left rail. Both rows
+  // therefore wear a real stretched link (⌘-click / middle click are the
+  // browser's own).
   const hops: string[] = [];
   const r = mount(
     <Lists
       {...TABBED}
-      recent={[chat("s1"), chat("s2", { key: "s2", target: "/repo/other.py" })]}
-      onOpen={(id) => opened.push(id)}
+      recent={[chat("s1"), chat("s2", { key: "s2", session_id: "s2", target: "/repo/other.py" })]}
+      onOpen={() => {}}
       onNavigate={(u) => hops.push(u)}
     />,
   );
+  const links = r.root.findAll((n) => n.type === "a");
+  expect(links.length).toBe(2);
+  const press = (id: string) => {
+    const link = links.find((l) => String((l.props as { href: string }).href).includes(`session_id=${id}`))!;
+    act(() =>
+      (link.props as { onClick(e: unknown): void }).onClick({ preventDefault() {}, button: 0 }),
+    );
+  };
+  press("s1"); // the chat about this pane still navigates (both sides)
+  expect(hops.length).toBe(1);
+  expect(hops[0]).toContain("session_id=s1");
+  press("s2"); // one about another file hops to that file
+  expect(hops.length).toBe(2);
+  expect(hops[1]).toContain("other.py");
+});
+
+test("without a navigator, a recent chat about this pane opens in place", () => {
+  // The bare-panel fallback: no host to drive the main pane, so the session is
+  // swapped in place as before.
+  const opened: string[] = [];
+  const r = mount(<Lists {...TABBED} recent={[chat("s1")]} onOpen={(id) => opened.push(id)} />);
   const rows = r.root.findAll(
     (n) =>
       typeof n.type === "string" &&
-      /(^| )tasks-row( |$)/.test(
-        String((n.props as { className?: string }).className || ""),
-      ),
+      /(^| )tasks-row( |$)/.test(String((n.props as { className?: string }).className || "")),
   );
-  expect(rows.length).toBe(2);
-  // The in-place row is the button; the hopping one wears a real stretched link
-  // so ⌘-click and middle click are the browser's own.
   act(() => (rows[0].props as { onClick(): void }).onClick());
   expect(opened).toEqual(["s1"]);
-  const link = r.root.find((n) => n.type === "a");
-  expect(String((link.props as { href: string }).href)).toContain(
-    "session_id=s2",
-  );
-  act(() =>
-    (link.props as { onClick(e: unknown): void }).onClick({
-      preventDefault() {},
-      button: 0,
-    }),
-  );
-  expect(hops.length).toBe(1);
-  expect(hops[0]).toContain("other.py");
+  expect(r.root.findAll((n) => n.type === "a").length).toBe(0);
 });
 
 test("OPENING A CHAT CLEARS ITS RING, and says so to the server", async () => {
@@ -1472,22 +1479,23 @@ test("EVERY press seeds the header's identity — the hop as much as the in-plac
       onNavigate={(u) => hops.push(u)}
     />,
   );
-  const link = r.root.find((n) => n.type === "a");
-  act(() =>
-    (link.props as { onClick(e: unknown): void }).onClick({
-      preventDefault() {},
-      button: 0,
-    }),
-  );
-  expect(hops.length).toBe(1);
-  expect(sessionSeed("s2")?.key).toBe("s2");
-  // …and the in-place arm still does too.
-  const rows = r.root.findAll(
+  // Both rows navigate now, so both seed on the way out (not only the hop).
+  const links = r.root.findAll((n) => n.type === "a");
+  for (const id of ["s1", "s2"]) {
+    const link = links.find((l) => String((l.props as { href: string }).href).includes(`session_id=${id}`))!;
+    act(() =>
+      (link.props as { onClick(e: unknown): void }).onClick({ preventDefault() {}, button: 0 }),
+    );
+    expect(sessionSeed(id)?.key).toBe(id);
+  }
+  expect(hops.length).toBe(2);
+  resetSessionSeeds();
+  // …and the in-place fallback (no navigator) seeds too.
+  const bare = mount(<Lists {...TABBED} recent={[here]} onOpen={() => {}} />);
+  const rows = bare.root.findAll(
     (n) =>
       typeof n.type === "string" &&
-      /(^| )tasks-row( |$)/.test(
-        String((n.props as { className?: string }).className || ""),
-      ),
+      /(^| )tasks-row( |$)/.test(String((n.props as { className?: string }).className || "")),
   );
   act(() => (rows[0].props as { onClick(): void }).onClick());
   expect(sessionSeed("s1")?.key).toBe("s1");

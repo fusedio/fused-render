@@ -28,6 +28,7 @@ import { isMod } from "@platform/lib/platform";
 import { defaultProfileId, lastUsedProfileId, noteProfileUsed, removeProfile } from "@platform/lib/browser-profiles";
 import { adoptIdOf, BROWSER_PAGE, browserPageUrl, chatOf, driveShown, holeTuple, isProfileMenuKey, isWebUrl, rectTuple, sameBrowserPage, slotInHost, tabProfile, type DriveMark, type ListenMark, type Rect } from "./browser-lib";
 import { ScanScheduler, scanOcclusion } from "./occluders";
+import { clearListenLive, setListenLive } from "./listen-live";
 import { historyPageUrl, historyProfileOf, isHistoryKey } from "./history-lib";
 
 /** What the controller reads off the host (WorkspaceHost). */
@@ -59,8 +60,9 @@ export interface BrowserHostAccess {
   /** Open an app page as the host opens any (the tab already on it, else a
    *  new one; one history step). */
   openPage(url: string): void;
-  /** The tabs the chat drives changed (`drivenTabs`, D1745) — or a tab's
-   *  Listen switch (`listeningTabs`, D1764). */
+  /** The tabs the chat drives changed (`drivenTabs`, D1745), a tab's Listen
+   *  switch (`listeningTabs`, D1781), or the tabs that share the screen
+   *  (`sharingTabs`, D1785). */
   driveChanged?(): void;
 }
 
@@ -189,13 +191,16 @@ export class BrowserHostController implements WorkspaceBrowserApi {
   // Native's hello said whether it keeps profiles apart (D1741); null until
   // it has, or from an older native.
   private nativeProfiles: boolean | null = null;
+  private nativePick = false;
 
   /** Views the chat's browser tools drove, and by which chat (native's
    *  `drive`, D1745); a mark that is off and whose chat's turn ended goes. */
   private readonly driven = new Map<string, DriveMark>();
-  /** Views whose Listen switch is not off, by view id (D1764): native's
+  /** Views whose Listen switch is not off, by view id (D1781): native's
    *  `listen` events; gone with an `off` or the view's close. */
   private readonly listening = new Map<string, ListenMark>();
+  /** Views whose page shares the screen now (native's `share`, D1785). */
+  private readonly sharing = new Set<string>();
 
   constructor(private readonly host: BrowserHostAccess) {
     // ⌘L (Ctrl+L off a Mac) pressed in the host's own document — or handed
@@ -317,17 +322,27 @@ export class BrowserHostController implements WorkspaceBrowserApi {
   }
 
   /** The tabs whose Listen switch is on (or starting, or showing its error),
-   *  by tab id (D1764). */
-  listeningTabs(): Map<string, ListenMark> {
-    const out = new Map<string, ListenMark>();
+   *  by tab id (D1781), each with its view's id (the live view's key, D1786). */
+  listeningTabs(): Map<string, ListenMark & { view: string }> {
+    const out = new Map<string, ListenMark & { view: string }>();
     for (const [id, mark] of Array.from(this.listening)) {
       const tab = this.tabOf(id);
-      if (tab) out.set(tab, mark);
+      if (tab) out.set(tab, { ...mark, view: id });
     }
     return out;
   }
 
-  /** Turn off the Listen switch of tab `tab` (the panel's row, D1764). */
+  /** The tabs whose page shares the screen (D1785). */
+  sharingTabs(): Set<string> {
+    const out = new Set<string>();
+    for (const id of Array.from(this.sharing)) {
+      const tab = this.tabOf(id);
+      if (tab) out.add(tab);
+    }
+    return out;
+  }
+
+  /** Turn off the Listen switch of tab `tab` (the panel's row, D1781). */
   stopListening(tab: string): void {
     for (const id of Array.from(this.listening.keys())) {
       if (this.tabOf(id) === tab) postBrowserNative({ op: "listen", id, on: false });
@@ -335,9 +350,17 @@ export class BrowserHostController implements WorkspaceBrowserApi {
   }
 
   private setListening(id: string, mark: ListenMark | null): void {
+    if (!mark || mark.state === "error") clearListenLive(id);
     if (!mark && !this.listening.has(id)) return;
     if (mark) this.listening.set(id, mark);
     else this.listening.delete(id);
+    this.host.driveChanged?.();
+  }
+
+  private setSharing(id: string, on: boolean): void {
+    if (this.sharing.has(id) === on) return;
+    if (on) this.sharing.add(id);
+    else this.sharing.delete(id);
     this.host.driveChanged?.();
   }
 
@@ -382,6 +405,11 @@ export class BrowserHostController implements WorkspaceBrowserApi {
       case "shot":
         if (Number.isInteger(cmd.n) && cmd.n >= 0) postBrowserNative({ op: "shot", id, n: cmd.n });
         return;
+      case "pick":
+        if (Number.isInteger(cmd.n) && cmd.n >= 0 && [cmd.x, cmd.y, cmd.w].every(Number.isFinite) && cmd.w > 0) {
+          postBrowserNative({ op: "pick", id, n: cmd.n, x: cmd.x, y: cmd.y, w: cmd.w });
+        }
+        return;
       case "listen":
         postBrowserNative({ op: "listen", id, on: cmd.on === true });
         return;
@@ -409,6 +437,10 @@ export class BrowserHostController implements WorkspaceBrowserApi {
 
   profilesNative(): boolean | null {
     return this.nativeProfiles;
+  }
+
+  pickNative(): boolean {
+    return this.nativePick;
   }
 
   /** A profile was deleted (D1741): its tabs in this window close. */
@@ -462,6 +494,7 @@ export class BrowserHostController implements WorkspaceBrowserApi {
         this.closedEarly.clear();
         // …and says whether it keeps profiles apart: every page hears it.
         this.nativeProfiles = e.profiles;
+        this.nativePick = e.pick;
         for (const at of this.ports.values()) {
           try {
             at.win.dispatchEvent(new (at.win as Window & typeof globalThis).Event(BROWSER_PROFILES_NATIVE_EVENT));
@@ -491,6 +524,9 @@ export class BrowserHostController implements WorkspaceBrowserApi {
         this.setDriven(e.id, { on: e.on, chat: e.chat });
         this.deliver(e.id, e);
         return;
+      case "share":
+        this.setSharing(e.id, e.on);
+        return;
       case "show": {
         const tab = this.tabOf(e.id);
         if (tab) this.host.showTab(tab);
@@ -500,9 +536,18 @@ export class BrowserHostController implements WorkspaceBrowserApi {
         this.setListening(e.id, e.state === "off" ? null : { state: e.state, detail: e.detail, site: e.site });
         this.deliver(e.id, e);
         return;
+      case "listen-live":
+        // Only the panel's live view reads these, from its own store: the
+        // host does not re-render 4 times a second (D1786).
+        if (this.listening.has(e.id)) {
+          const { type: _t, id: _id, ...pic } = e;
+          setListenLive(e.id, pic);
+        }
+        return;
       case "close": {
         this.setDriven(e.id, null);
         this.setListening(e.id, null);
+        this.setSharing(e.id, false);
         // No page holds the view yet (a popup that closed itself within
         // moments): its tab is the one still naming it to adopt — or, not
         // appended yet either, the one whose page attaches it later.

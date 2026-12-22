@@ -648,7 +648,7 @@ const page = await fused.runPython("./reader.py",
 
 ## 12. macOS Distribution (DMG) — M3
 
-Distribute as a DMG containing a menu-bar app. On macOS the UI lives in the app's own windows — `NSWindow` + `WKWebView` on the in-process server (`fused_render/mac_window.py`, decisions in `window_policy.py`): one shell window at launch, and a new window for what would have been a new tab (`target=_blank`, `window.open`, ⌘-click, a Finder open, a deep link) — with tabs on (§56), a tab of a host window instead (WS-52). External links go to the default browser — with browser tabs on (§58), a tab of the host window they were pressed in; "Open in Browser" (title bar, View menu, popover) still hands the current page to it. Linux stays browser-based. Should the window manager fail to build, every surface falls back to a browser tab.
+Distribute as a DMG containing a menu-bar app. On macOS the UI lives in the app's own windows — `NSWindow` + `WKWebView` on the in-process server (`fused_render/mac_window.py`, decisions in `window_policy.py`): one shell window at launch, and a new window for what would have been a new tab (`target=_blank`, `window.open`, ⌘-click, a Finder open, a deep link) — with tabs on (§56), a tab of a host window instead (WS-52). External links go to the default browser — with browser tabs on (§58), a tab of the host window they were pressed in; "Open in Browser" (title bar, View menu, popover) still hands the current page to it. Linux has native windows through the WebKitGTK host (`docs/LINUX_DESKTOP_SPEC.md`), with browser tabs (§58) as an extra WebKit view in each window; without a display or the toolkit it stays browser-based. Should the window manager fail to build, every surface falls back to a browser tab.
 
 - **DM-1** **DECIDED (v2, D33):** the `.app` is built by **py2app** from a framework-build python (Homebrew `python@3.12`, bootstrapped by the build script). py2app ships a real re-invokable interpreter in-bundle (`Contents/MacOS/python`) — `sys.executable` subprocess executor works unchanged — and its compiled stub gives proper LaunchServices/AppKit process identity (the earlier hand-rolled bash-shim caused flaky NSStatusItem behavior under Finder launches).
 - **DM-2** **DECIDED:** user `runPython` code executes on the **bundled interpreter only**. `[bundled]` is the dev-install list and the Linux shipping list; on macOS py2app **copies** only what `scripts/setup_py2app.py` names — which now DERIVES that list from the installed distributions and excludes nothing, so both platforms ship the whole extra (D176). `BUNDLED_EXCLUDED` is empty but stays as the mechanism: a `[bundled]` distribution the bundle does not carry must be named there with its measured cost, never merely absent. "Is this dependency available?" therefore has one answer today, and `tests/test_bundle_contents.py` is what keeps it that way — the templates that genuinely need an install declare dependencies **outside** `[bundled]` (`pyproj`, `imagecodecs`, `py360convert`, `pypandoc-binary`, and since D276 the geo/PDF stacks named below), which is what exercises the install loader on a shipped build. **The extra is a size budget, not a wish list (D276).** It ships preinstalled: numpy, pandas, pyarrow, duckdb, pillow, openpyxl, requests, httpx, msgpack, python-pptx, drain3, botocore, google-auth, the `fused` engine + the core `dependencies`. It deliberately does NOT ship polars (197.0 MB, imported by nothing in the product), scipy (70.3 MB), matplotlib (25.0 MB), pymupdf + pikepdf (68.9 MB) or the geo stack geopandas/rasterio/rio-tiler/shapely/zarr and their exclusive transitives (180.1 MB) — 541.9 MB removed, taking the installed set from 954.3 MB to 412.4 MB (D276 states the measurement method; absolutes are only comparable against it, deltas against anything). Those live in the `pyproject.toml` of each template that imports them (`map`, `vector`, `geometry_editor`, `pdf_studio`) or in the venv a daemon manages itself (`geotiff`, `netcdf`, `zarr_aoi`, `pyramid`, D174), and are installed on first render through PY-18 — `map`'s environment resolves to 472.8 MB on that same measure, since a declaration is the complete list (D172) and it additionally carries duckdb + requests for the user-supplied Python targets `worker.py` executes in-process. **The unit of that decision is the FOLDER, not the wheel** (PY-16): `fpdf2` stays in the extra at a measured 14.1 MB precisely because moving it would have put all of `excel` and `slides` behind a project venv, gating every `.xlsx`/`.csv`/`.pptx` on a first-render install of packages the app already ships. **The built-in executor cannot honour any of this** — it owns no venv machinery (D174) — so `executor.explain_missing_module` replaces a bare `ModuleNotFoundError` with one naming the folder, its manifest, the missing distributions and both fixes, whenever the failed import resolves to something that folder declares. At FAILURE time, never before the run: a pre-flight refusal keyed on the folder's state breaks every stdlib-only entry point in a folder that declares one heavy optional dependency (`geotiff`'s `ensure()`, `model_card`'s `inspect_model.py`, `pano`, `docs`, `latex`), and an AST pre-scan would refuse the lazy imports that make `pdf_studio`'s `health` action answerable while its venv builds. That obligation is enforced in both directions: a template may not declare what the bundle already ships (`test_a_declaration_is_needed_for_what_the_MACOS_BUNDLE_lacks`) and MUST declare what it does not (`test_a_template_declares_whatever_the_app_does_not_ship`), and a documented library list may not promise a library the app lacks (`test_the_documented_library_list_only_promises_what_ships`, over `skills/fused-render-authoring/SKILL.md` — the Learn page's own table was the second copy that test pinned until the learn content left the app, D419). Removing from the extra rather than excluding from the bundle is the deliberate choice: `BUNDLED_EXCLUDED` would have shrunk macOS alone and left Linux carrying what the extra still promised — D176's defect in the other direction. py2app note: these are force-copied via `packages` — the executor imports them only in child processes, so import tracing can't see them. **The standard library ships WHOLE** (D305): py2app freezes only the stdlib its modulegraph reaches from `app_entry.py`, and that subset is inherited by every environment built on the bundled interpreter (PY-18) — a DMG shipped without `filecmp`, and an MLX load died inside transformers with a message about the model. `setup_py2app.STDLIB_EXCLUDED` names the few omissions with reasons (tkinter and turtle, idlelib, turtledemo, ensurepip, lib2to3, antigravity, this), and `build_dmg.sh` §4b-ter fails the build when either the bundled interpreter OR a venv built on it cannot import what that list says ships. This holds under the fused engine too: a script whose folder declares no `pyproject.toml` runs on that same interpreter (PY-17), and only a folder that declares one gets an environment of its own (PY-16/PY-18).
@@ -15019,13 +15019,15 @@ has both.
 
 ## 58. Browser Tabs — Web Pages As Tabs Of The Window (D1578)
 
-In the macOS app a web page can be a tab of the window (§56): a dev server, a
-pull request, a doc. Off by default (`browser_tabs_enabled`; Settings ›
-Experimental › "Browser tabs", a row under "Chromium engine for windows",
-drawn only while that is on; the window reloads on the switch). It exists
-only in a Chromium window of the desktop app with the switch on: a plain
-browser, a WebKit window and Linux are exactly as before — their external
-links go to the default browser (§12), and nothing of this section is drawn.
+In the desktop app a web page can be a tab of the window (§56): a dev server,
+a pull request, a doc. Off by default (`browser_tabs_enabled`; Settings ›
+Experimental › "Browser tabs"; the window reloads on the switch). On macOS it
+exists only in a Chromium window with the switch on, the row drawn only while
+"Chromium engine for windows" is on. On Linux it exists in a native window of
+the WebKitGTK host (D1762) with the switch on, and the row is drawn whenever
+native windows are usable. A plain browser and a macOS WebKit window are
+exactly as before — their external links go to the default browser (§12), and
+nothing of this section is drawn.
 
 - **BT-1 What a browser tab is.** An ordinary tab (WS-3) whose frame holds
   the shell page `/browser?url=<the web address>` (`shell/workspace/browser/
@@ -15143,7 +15145,11 @@ links go to the default browser (§12), and nothing of this section is drawn.
 - **BT-11 Not built.** Find in page and bookmarks of web pages (the
   history of web pages is kept and feeds the field's suggestions: BT-14),
   passkeys (the engine has no entitlement for them), an element's full
-  screen beyond the tab's own area, browser tabs in a WebKit window.
+  screen beyond the tab's own area, browser tabs in a macOS WebKit window.
+  On Linux also not built: the chat's `browser_*` tools, the Browser expert
+  quick actions and "Learn from my browsing" (they drive or read the page
+  through the Chromium engine's DevTools; the setting is not offered there), and a hole's rounded corners
+  are drawn but a shape's pointer edge is its rectangle.
 - **BT-12 Zoom.** ⌘+ (⌘=) and ⌘− zoom the web page one step, as Chrome does,
   and the engine keeps the level per site. With the web page holding the
   keyboard the page sees the press first, as in Chrome (a site that zooms
@@ -15160,7 +15166,19 @@ links go to the default browser (§12), and nothing of this section is drawn.
   which is the live web page. While a comment round's bar shows (and until
   its send has taken its picture), the view's picture (DevTools, `shot`) is
   painted in the stand-in and the view hidden, so the round's clicks are notes
-  — every one a point note — and the bar is drawn over the picture; the round
+  and the bar is drawn over the picture. Element | Point and Alt work as on
+  any page: hovering in Element mode rings the web page's element under the
+  pointer and a click makes an element note (its id or path, tag, text and
+  box), Point makes a point note. The pointer is asked of the engine
+  (`pick`: `{id, n, x, y, w}` page to native, `x`, `y` in the picture's
+  pixels and `w` its width, so a zoomed page maps right; answered by a
+  `pick` event `{id, n, el}` with `el` the id, path, tag, text and box of the
+  element or null; the `hello` event's `pick` says the engine answers). A pick
+  that is null, fails or takes over 1.5 s falls back to a point note; an
+  engine that does not answer shows no picker, as over a cross-origin page.
+  Linux runs the pick in an isolated world of the tab's top frame (BT-10
+  holds); the macOS engine runs it through DevTools `Runtime.evaluate`.
+  The round
   over, the view is back, with the keyboard only if the tab still had it. A
   fresh picture each round. A walkthrough recording is a round too (its
   clicks are marks, its bar carries Done / Discard). No picture (an engine
@@ -15351,8 +15369,10 @@ links go to the default browser (§12), and nothing of this section is drawn.
   desktop app with profiles live. Cookie values are never logged or sent to
   the page. Accounts tied to one device may sign out again (D1744).
 - **BT-19 The chat drives the tab on screen.** With browser tabs on in the
-  desktop app, the Claude chat may read the browser tab on screen and act in
-  it through tools the person approves on the card (none is pre-allowed):
+  desktop app, a Claude, Copilot or Cursor chat may read the browser tab on
+  screen and act in it through tools the person approves on the card (none is
+  pre-allowed; on Copilot and Cursor it is the agent's usual card in the modes
+  that ask, and Auto asks nothing, as for their shell commands, D1765):
   `browser_read` (with an offset for more elements), `browser_open` (http(s)
   only, never the app's own address), `browser_find` (elements holding a
   text, beyond the snapshot's cap), `browser_click` (by ref or visible text,
@@ -15397,7 +15417,7 @@ links go to the default browser (§12), and nothing of this section is drawn.
   reaches the model only through such a call, and is untrusted data; the
   chat's first note still names only the profile and site (BT-16). While
   a call runs, and for 4 s after the last one, the driven tab wears a full
-  accent outline in the strip (shown or not), its caption "Claude is using
+  accent outline in the strip (shown or not), its caption "A chat is using
   this tab"; after the last call it stays while that chat's turn runs. The
   page itself shows no bar and no border: it never changes size. Before a click
   or a type on a tab the person can see, a pointer in the app's accent with a
@@ -15429,8 +15449,9 @@ links go to the default browser (§12), and nothing of this section is drawn.
   costs outside those calls. A background tab that still does not answer a
   first ping within 3 s fails at once: "The tab is in the background and
   not responding; call browser_show to bring it to the front, or try
-  again." When that tab is closed the call says so and `browser_open`
-  binds a new one. `browser_tabs` lists the window's tabs (index, title,
+  again." When that tab is closed every call says so until
+  `browser_open` makes a new one, never the tab the person has in front
+  (D1765). `browser_tabs` lists the window's tabs (index, title,
   site, profile name, on screen, this chat's, another chat's; never a full
   address). `browser_use_tab` moves the chat to one (`on_screen`, or an
   index) only when the person asks ("this tab", "the tab I'm looking at",
@@ -15484,7 +15505,7 @@ links go to the default browser (§12), and nothing of this section is drawn.
   at most 40 waiting, the oldest dropped first. Turning it off drops what
   was not yet filed (D1747).
 - **BT-21 Quick actions on a web tab.** Over a browser tab that shows a page,
-  a Claude chat's panel home and a chat on that tab show up to four chips in
+  the panel home and a chat on that tab (Claude, Copilot or Cursor) show up to four chips in
   one row above the composer (the home composer's sample chips; the row
   scrolls when they overflow, each with an icon and its label as caption),
   best first, recomputed as the page or the person's last action changes,
@@ -15517,8 +15538,8 @@ links go to the default browser (§12), and nothing of this section is drawn.
   now button, and a browser tab's bar shows "Restart Fused Render to use
   profiles" with the same action where the profile circle would be. Nothing
   restarts without the click; turning Browser tabs off asks nothing (D1749).
-- **BT-23 Site permissions.** A web page's camera, microphone, screen
-  sharing, location or clipboard request waits while the reader is asked,
+- **BT-23 Site permissions.** A web page's camera, microphone, location or
+  clipboard request waits while the reader is asked,
   in a sheet on the window: one question per request ("meet.google.com
   wants to use your camera and microphone", Allow / Don’t Allow; "macOS may
   ask you too, once." under a camera or microphone question). The page's
@@ -15530,7 +15551,7 @@ links go to the default browser (§12), and nothing of this section is drawn.
   macOS once, for itself, when macOS has not decided; when macOS refuses,
   the page gets "Permission denied" and the window says once "Fused Render
   can’t use your camera" with Open System Settings / Not Now. A screen
-  share is asked the same way; the engine has no source picker (D1750).
+  share is asked every time instead (BT-30) (D1750).
 - **BT-24 The user-agent.** A browser tab's user-agent names a current
   Chrome major, counted from Chrome's four-week release train by date (two
   behind it) and never below the engine's own, then `FusedRender/<version>`;
@@ -15538,7 +15559,8 @@ links go to the default browser (§12), and nothing of this section is drawn.
   an old Chrome by its user-agent (Slack's "your browser is not supported"
   at Chrome 142 and below) open (D1751).
 - **BT-25 Suggestion pills.** One row of pills above the composer of the
-  panel's Claude chat (on its home and in a chat), with browser profiles
+  panel's chat whose agent has the browser tools (Claude, Copilot, Cursor;
+  D1765), on its home and in a chat, with browser profiles
   live and Preferences → "Suggestion pills" on (under Browser tabs, beside
   "Learn from my browsing"; on by default, in force only with Browser tabs
   on). It replaces BT-21's chips: same look, one line that scrolls, each
@@ -15574,28 +15596,40 @@ links go to the default browser (§12), and nothing of this section is drawn.
   "In my browser tab on <site>: <label>." While the pointer or the keyboard
   is on the row an answer only appends; it reorders or drops nothing until
   it is let go. A live source can push pills that lead the row for a while
-  (later: a call; nothing listens yet) (D1763).
+  (later: a call; nothing listens yet) (D1780).
 
 - **BT-26 Claude listens to a call.** With "Listen to calls in browser
   tabs" on (Preferences → Experimental, under Browser tabs; off by default),
   a browser tab that shows a page has an ear in its bar: "Let Claude listen
   to this call". On, the tab is transcribed ON THIS MAC: what it plays (the
-  other people, "Others": every <audio>/<video> playing a WebRTC stream or a
-  file, mixed by a script in an isolated world of the page, which the page
-  cannot see; its playback is untouched) and the person's microphone
-  ("You", after macOS's own microphone yes), by Apple's on-device speech
+  other people, "Others": every remote WebRTC audio track of the page however
+  it plays it, and every <audio>/<video> playing a stream or a file, tapped
+  by a script registered at the start of every page while the preference is
+  on, dormant until a tab listens; its playback is untouched) and the
+  person's microphone ("You", after macOS's own microphone yes; not fed
+  while the person is muted in the call), the two independent: either
+  failing leaves the other, by Apple's on-device speech
   model (SpeechAnalyzer, macOS 26 on Apple silicon; the model downloads
   once, from Apple, through the OS). While on, the bar shows a pill
   ("Starting…" with what it waits for, "Listening", or "Can’t listen" with
   why and the fix: not supported here, the model still downloading, macOS
   refusing a permission; a narrow bar shows its dot alone, the words in its
   tooltip), the tab wears a dashed accent outline (the driven mark's twin,
-  caption "Claude is listening to this tab") and the open side panel ends in
-  "Claude is listening to <site>" with Stop. A press on the pill or Stop
-  turns it off. The chat's `browser_listen` turns it on only through the
-  approval card; `browser_transcript` (final lines `{id, time, who, text}`
+  caption "Claude is listening to this tab") and the open side panel shows a
+  small live view above the composer: "Listening to <site> · 12:03" with
+  Stop, a level each for "Others" and "You" that moves with what is heard
+  ("muted" while muted in the call, "off" without the microphone), the last
+  2–3 lines (words still being heard lighter), and after 20 s without a
+  sound from the others one line, "Not hearing the others yet", with what to
+  try. It folds to one line (dot · Listening · time · last words); each new
+  listen opens unfolded. It also says "Starting to listen…" with what it
+  waits for, "Can’t listen" with the reason (Dismiss), and "Stopped
+  listening" for a moment. A press on the pill or Stop turns it off. The chat's `browser_listen` (when the person asks it to join, sit in on
+  or listen to a call) turns it on only through the approval card, the live
+  view opens by itself and the chat answers in one short line; `browser_transcript` (final lines `{id, time, who, text}`
   after `since`, plus the words being heard now) needs no card and is refused
-  while the switch is off. Claude only listens and shows things: it never
+  while the switch is off; while listening the chat answers questions about
+  the call from it and takes a screenshot only when asked about the screen. Claude only listens and shows things: it never
   speaks into the call or posts in its chat; telling the others is not built
   (one hook, `tell_others_on_call`). Final lines are appended to
   `<workspace>/browser/<Profile>/calls/<date>-<site>.md`. Privacy: audio
@@ -15607,7 +15641,20 @@ links go to the default browser (§12), and nothing of this section is drawn.
   Browser tabs must both be on for the ear, the pill, the tab's mark and the
   panel's row, and either going off ends every tab's listening at once
   (capture and recogniser stopped, nothing more kept, the transcript
-  refused) (D1764).
+  refused) (D1781).
+
+- **BT-30 Screen sharing.** A page's "share screen" (getDisplayMedia, e.g.
+  Meet's Present) asks every time, never remembered, in a sheet on the
+  window: "meet.google.com wants to share your screen", a menu of the
+  screens and the other apps' windows (icon each; the first screen chosen),
+  Share / Don’t Allow. Only the tab on screen asks, one question at a time;
+  the page gets exactly what was chosen, video only (no tab or system
+  audio). When macOS has not let Fused Render record the screen, the sheet
+  is Allow / Don’t Allow with "macOS will ask you too."; after Allow macOS
+  asks (its own dialog, the first time); later refusals say "Fused Render
+  can’t share your screen" with Open System Settings / Not Now. A grant
+  counts from the next launch. While a share is live the tab wears a red
+  outline, "Sharing your screen"; the page's own Stop ends it (D1785).
 
 - **BT-27 Suggestions from calls.** With Preferences → "Suggestions from
   calls" on (under Browser tabs; on by default, in force only with
@@ -15628,10 +15675,11 @@ links go to the default browser (§12), and nothing of this section is drawn.
   listening on for exactly this) and the preference is on, checked again
   right before each call; nothing is sent while it is off; audio never is.
   The model sees only the site key, the person's first name when known and
-  the last minute's lines (who and text) (D1765).
+  the last minute's lines (who and text) (D1782).
 
 - **BT-28 The shared screen changing.** While a tab's Listen switch is on,
-  the capture script (BT-26, in the page's isolated world) samples the
+  a small script in an isolated world of the page (apart from BT-26's
+  audio capture; the page cannot see it) samples the
   page's largest playing <video> (the shared screen or the main speaker)
   every 2 s into a 32x18 grayscale canvas that never enters the page. A big
   change that then settles (a slide change) adds one line from "Screen",
@@ -15640,7 +15688,7 @@ links go to the default browser (§12), and nothing of this section is drawn.
   that keeps moving. The chat can then look with `browser_screenshot`; no
   picture is sent to the model by this. A video whose frames are
   cross-origin is skipped, with one log line. Nothing samples while
-  listening is off (D1766).
+  listening is off (D1783).
 
 - **BT-29 Suggestion pills on the page.** While the right panel is closed,
   a browser tab shows the pills its panel row would (BT-25: the site's; a
@@ -15658,4 +15706,4 @@ links go to the default browser (§12), and nothing of this section is drawn.
   on a sign-in page, with "Suggestion pills" off, or with Browser tabs off.
   Hidden, it asks for nothing. The stack is drawn by the tab's own document
   outside the slot, so the host's occlusion walk cuts a hole for each pill
-  (BT-6); nothing is ever put into the web page (D1767).
+  (BT-6); nothing is ever put into the web page (D1784).

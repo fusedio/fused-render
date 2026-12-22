@@ -6,7 +6,7 @@ function store(init: Record<string, string> = {}) {
   return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), m };
 }
 
-describe("page pills (D1767)", () => {
+describe("page pills (D1784)", () => {
   const base = { on: true, panelOpen: false, fullscreen: false, dismissed: false, count: 2 };
   test("shown only with the panel closed, no full screen, not dismissed, pills there", () => {
     expect(pagePillsShown(base)).toBe(true);

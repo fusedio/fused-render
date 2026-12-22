@@ -95,7 +95,7 @@ import { CanvasTile } from "@apps/canvases/tile";
 import { GIT_ICON } from "@shell/nav-icons";
 import TabSearch from "./TabSearch";
 import { dragPlace, dragShift, pressMove, revealDelta, stripFull, tabFit, type DragBox, type TabKind } from "./workspace-lib";
-import { DRIVEN_PHRASE, LISTENING_PHRASE } from "./browser/browser-lib";
+import { DRIVEN_PHRASE, LISTENING_PHRASE, SHARING_PHRASE } from "./browser/browser-lib";
 
 /** A drag under way: the tab, its group (ids, left to right) and where in
  *  it the tab started, the pointer's start, the group's resting boxes, the
@@ -201,9 +201,12 @@ export interface StripTab {
   /** The chat's browser tools are driving this tab's page (D1745): the tab
    *  wears a full outline, whichever tab it is, shown or not. */
   driven?: boolean;
-  /** Claude listens to this tab's call (D1764 / SPEC BT-26): the tab wears
+  /** Claude listens to this tab's call (D1781 / SPEC BT-26): the tab wears
    *  the drive mark's twin, a dashed outline, while its Listen switch is on. */
   listening?: boolean;
+  /** A page of this tab shares the screen (D1785): the same outline, in the
+   *  recording red, while the share is live. */
+  sharing?: boolean;
   /** Pinned: the left group, its icon alone, no ×. */
   pinned: boolean;
   /** A × is drawn: unpinned. */
@@ -211,9 +214,15 @@ export interface StripTab {
 }
 
 /** A tab's caption: its label, then its unsent notes, the drive mark and
- *  the listen mark. */
-export function tabHint(t: Pick<StripTab, "label" | "notes" | "driven" | "listening">, sep: string): string {
-  return [t.label, t.notes ? notesPhrase(t.notes) : "", t.driven ? DRIVEN_PHRASE : "", t.listening ? LISTENING_PHRASE : ""]
+ *  the listen mark and the sharing mark. */
+export function tabHint(t: Pick<StripTab, "label" | "notes" | "driven" | "listening" | "sharing">, sep: string): string {
+  return [
+    t.label,
+    t.notes ? notesPhrase(t.notes) : "",
+    t.driven ? DRIVEN_PHRASE : "",
+    t.listening ? LISTENING_PHRASE : "",
+    t.sharing ? SHARING_PHRASE : "",
+  ]
     .filter(Boolean)
     .join(sep);
 }
@@ -825,7 +834,7 @@ function TabStrip({
                 // The whole title in the app's instant caption (platform/lib/hints),
                 // not the browser's slow `title` (D1688); none while a drag moves it.
                 data-hint={lift ? "" : tabHint(t, " — ")}
-                aria-label={t.notes || t.driven || t.listening ? tabHint(t, ", ") : t.pinned ? t.label : undefined}
+                aria-label={t.notes || t.driven || t.listening || t.sharing ? tabHint(t, ", ") : t.pinned ? t.label : undefined}
                 className={
                   "ws-tab" +
                   (t.active ? " is-active" : "") +
@@ -834,6 +843,7 @@ function TabStrip({
                   (t.closable ? " is-closable" : "") +
                   (t.driven ? " is-driven" : "") +
                   (t.listening ? " is-listening" : "") +
+                  (t.sharing ? " is-sharing" : "") +
                   (lift?.id === t.id ? " is-dragged" : "")
                 }
                 onClick={() => {

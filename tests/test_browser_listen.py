@@ -1,4 +1,4 @@
-"""Claude listens to a browser tab's call (D1764, SPEC BT-26): the switch,
+"""Claude listens to a browser tab's call (D1781, SPEC BT-26): the switch,
 the transcript the chat reads, its privacy rules, and the listen tools on the
 per-run permission server.
 
@@ -49,7 +49,9 @@ class _Src:
     made: list = []
 
     def __init__(self, *args):
-        self.feed = args[-2] if len(args) > 2 else args[0]
+        # The tab's source: (owner, vid, site, feed, left, info); the mic's: (feed,).
+        self.feed = args[3] if len(args) > 3 else args[0]
+        self.info = args[5] if len(args) > 5 else None
         self.started = self.stopped = False
         _Src.made.append(self)
 
@@ -293,6 +295,9 @@ def test_listen_tools_are_offered_only_with_their_stamp(tmp_path):
         tools = {t["name"]: t for t in s.call("tools/list")["result"]["tools"]}
         assert "browser_listen" in tools and "browser_transcript" in tools
         assert "never speak" in tools["browser_listen"]["description"]
+        # Part of "sit in on this call" (D1786): one short line, the live view, words over screenshots.
+        assert "join" in tools["browser_listen"]["description"] and "one short line" in tools["browser_listen"]["description"]
+        assert "not from screenshots" in tools["browser_transcript"]["description"]
         _call(s, "browser_transcript", {"since": 3})
         assert stub.requests[-1][0] == "/api/browser/listen"
         assert stub.requests[-1][2] == {"op": "transcript", "since": 3, "chat": "sess-1"}
@@ -319,6 +324,7 @@ def test_only_the_transcript_is_pre_allowed_and_only_with_the_preference(monkeyp
         assert "browser_listen" not in allowed
         prompt = argv[argv.index("--append-system-prompt") + 1]
         assert ("browser_listen" in prompt) is on
+        assert ("one short line" in prompt and "screenshot only when they ask" in prompt) is on
 
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="AVFoundation")
@@ -578,3 +584,194 @@ def test_the_helper_gathers_at_least_4096_frames_per_chunk():
     m = re.search(r"let chunkFrames = (\d+)", body)
     assert m and int(m.group(1)) >= 4096
     assert "pending.count >= chunkFrames * 2" in body and "builder.finish()" in body
+
+
+# ---- the call capture in the page (D1786) ------------------------------------------------
+
+
+class _DevOwner(_Owner):
+    """An owner whose DevTools answers like a page with the capture running."""
+
+    def __init__(self, url="https://meet.google.com/abc-defg-hij", take=None):
+        super().__init__(url)
+        self.calls = []
+        self.take = take or {"pcm": "", "taps": 1, "remote": 1, "els": 0, "ctx": "running", "sending": 1, "sending_live": 1}
+
+    def devtools_batch(self, vid, calls, timeout=10.0):
+        self.calls.extend(calls)
+        return [{"identifier": "7"} if m == "Page.addScriptToEvaluateOnNewDocument" else {} for m, _ in calls]
+
+    def devtools(self, vid, method, params=None, timeout=10.0):
+        self.calls.append((method, params))
+        expr = (params or {}).get("expression", "")
+        if method == "Runtime.evaluate" and ".take()" in expr:
+            return {"result": {"value": dict(self.take)}}
+        return {"result": {"value": {}}}
+
+
+def test_the_capture_runs_in_the_pages_main_world_and_hooks_webrtc():
+    js = bl.HOOK_JS
+    assert bl.NAME in js and "%NAME%" not in js and bl.NAME.startswith("__fr")
+    # every remote WebRTC track, however the page plays it; the element mixer too
+    for part in ("RTCPeerConnection", "getReceivers", "getStats", "new Proxy", "captureStream",
+                 "shadowRoot", "contentDocument", "enumerable: false", "createMediaStreamDestination"):
+        assert part in js, part
+    # never the page's own microphone, never an output device
+    assert "local.has(t)" in js and "isDevice" in js and "ctx.destination" not in js
+    assert "createIsolatedWorld" not in open(bl.__file__, encoding="utf-8").read()
+
+
+def test_the_tab_source_injects_into_the_main_world_and_pulls(monkeypatch):
+    monkeypatch.setattr(bl, "_main", lambda fn: fn())
+    monkeypatch.setattr(bl, "enabled", lambda: True)
+    monkeypatch.setattr(bl, "_PRIMED", {})
+    import base64 as b64
+    pcm = (b"\x10\x27" * 4096)
+    owner = _DevOwner(take={"pcm": b64.b64encode(pcm).decode(), "taps": 2, "remote": 2, "els": 0, "ctx": "running",
+                            "sending": 1, "sending_live": 0})
+    fed, infos, left = [], [], []
+    src = bl.TabSource(owner, "w1", "meet.google.com", fed.append, left.append, infos.append)
+    monkeypatch.setattr(bl, "PULL_S", 0.01)
+    src.start()
+    deadline = time.time() + 3
+    while not fed and time.time() < deadline:
+        time.sleep(0.02)
+    src.stop()
+    src._thread.join(2)
+    evals = [p.get("expression", "") for m, p in owner.calls if m == "Runtime.evaluate"]
+    assert evals[0] == bl.HOOK_JS and ".start()" in evals[1]
+    assert all("contextId" not in p for m, p in owner.calls if m == "Runtime.evaluate")   # main world
+    assert fed and fed[0] == pcm and infos[0]["taps"] == 2 and not left
+    assert any(".stop()" in e for e in evals)
+    # the view got the hook at document start, with Page enabled first
+    deadline = time.time() + 2
+    while not any(m == "Page.addScriptToEvaluateOnNewDocument" for m, _ in owner.calls) and time.time() < deadline:
+        time.sleep(0.02)
+    methods = [m for m, _ in owner.calls]
+    assert methods.index("Page.enable") < methods.index("Page.addScriptToEvaluateOnNewDocument")
+
+
+def test_the_tab_source_leaves_when_the_page_moves_to_another_site(monkeypatch):
+    monkeypatch.setattr(bl, "_main", lambda fn: fn())
+    monkeypatch.setattr(bl, "enabled", lambda: False)
+    owner = _DevOwner(url="https://example.com/")
+    left = []
+    src = bl.TabSource(owner, "w1", "meet.google.com", lambda pcm: None, left.append)
+    src._run()
+    assert left == ["moved"] and not [m for m, _ in owner.calls if m == "Runtime.evaluate"]
+
+
+def test_priming_is_once_per_view_and_only_while_offered(monkeypatch):
+    monkeypatch.setattr(bl, "_PRIMED", {})
+    owner = _DevOwner()
+    monkeypatch.setattr(bl, "enabled", lambda: False)
+    bl.prime(owner, "w1")
+    assert bl._PRIMED == {}
+    monkeypatch.setattr(bl, "enabled", lambda: True)
+    bl.prime(owner, "w1")
+    bl.prime(owner, "w1")
+    deadline = time.time() + 2
+    while bl._PRIMED.get((id(owner), "w1")) is None and time.time() < deadline:
+        time.sleep(0.02)
+    assert bl._PRIMED[(id(owner), "w1")] == "7"
+    assert [m for m, _ in owner.calls].count("Page.addScriptToEvaluateOnNewDocument") == 1
+    bl.forget_view(owner, "w1")
+    assert bl._PRIMED == {}
+
+
+def test_levels_meter_and_rms():
+    import array
+    import math
+
+    tone = array.array("h", (int(3276 * math.sin(i / 5)) for i in range(4096))).tobytes()
+    assert 0.06 < bl.rms(tone) < 0.08 and bl.rms(b"\x00" * 800) == 0.0 and bl.rms(b"") == 0.0
+    assert bl.meter(0) == 0.0 and bl.meter(0.001) == 0.0 and bl.meter(1.0) == 1.0
+    assert 0.3 < bl.meter(0.01) < 0.5
+
+
+def test_the_two_channels_are_independent_and_the_live_picture_shows_both(listen):
+    owner = _Owner()
+    bl.start(owner, "w1")
+    s = bl.session_of(owner, "w1")
+    tab_src, mic_src = _Src.made
+    loud = b"\x00\x20" * 2048
+    tab_src.feed(loud)
+    pic = s.live()
+    assert pic["others"] > 0.5 and pic["you"] == 0.0 and pic["heard_others"] and not pic["heard_you"]
+    assert s.live()["others"] == 0.0   # loudest since the last look, then reset
+    mic_src.feed(loud)
+    pic = s.live()
+    assert pic["you"] > 0.5 and pic["you_on"] is True
+    _Rec.made[0].on_segment(0, 1, "Are we on track?", True)
+    _Rec.made[1].on_segment(1, 2, "I think s", False)
+    lines = s.live()["lines"]
+    assert lines == [{"who": "Others", "text": "Are we on track?", "final": True},
+                     {"who": "You", "text": "I think s", "final": False}]
+
+
+def test_muted_in_the_call_the_microphone_is_not_heard(listen):
+    owner = _Owner()
+    bl.start(owner, "w1")
+    s = bl.session_of(owner, "w1")
+    tab_src, mic_src = _Src.made
+    mic_rec = _Rec.made[1]
+    tab_src.info({"taps": 1, "remote": 1, "els": 0, "ctx": "running", "sending": 1, "sending_live": 0})
+    mic_src.feed(b"\x00\x20" * 2048)
+    assert mic_rec.bytes == 0 and s.live()["you_muted"] is True and s.live()["you"] == 0.0
+    tab_src.feed(b"\x00\x20" * 2048)                     # the others still are
+    assert _Rec.made[0].bytes == 4096
+    tab_src.info({"taps": 1, "sending": 1, "sending_live": 1})   # unmuted
+    mic_src.feed(b"\x00\x20" * 2048)
+    assert mic_rec.bytes == 4096
+    tab_src.info({"taps": 0, "sending": 0, "sending_live": 0})   # no call: never "muted"
+    assert s.you_muted is False
+
+
+def test_no_microphone_leaves_the_others_and_no_others_leaves_you(listen, monkeypatch):
+    class _NoMic(_Src):
+        def start(self):
+            raise RuntimeError("denied")
+
+    monkeypatch.setitem(bl.FACTORIES, "mic", _NoMic)
+    owner = _Owner()
+    out = bl.start(owner, "w1")
+    s = bl.session_of(owner, "w1")
+    assert out["state"] == bl.LISTENING and "microphone" in (s.detail or "") and s.live()["you_on"] is False
+    _Src.made[0].feed(b"\x00\x20" * 2048)
+    _Rec.made[0].on_segment(0, 1, "Hello from the call", True)
+    assert bl.transcript(owner, "w1")["lines"][0]["who"] == "Others"
+    bl.stop(owner, "w1")
+    monkeypatch.setitem(bl.FACTORIES, "mic", _Src)
+    _Rec.made.clear()
+    _Src.made.clear()
+    bl.start(owner, "w1")
+    _Rec.made[1].on_segment(0, 1, "Just me here", True)
+    got = bl.transcript(owner, "w1")
+    assert [l["who"] for l in got["lines"]] == ["You"] and bl.session_of(owner, "w1").live()["heard_others"] is False
+
+
+def test_the_live_event_is_checked_and_capped():
+    e = bp.listen_live_event("w1", {"others": 3, "you": -1, "heard_others": True, "sources": True, "since": 5,
+                                     "lines": [{"who": "Others", "text": "x" * 500, "final": True},
+                                               {"who": "Bot", "text": "no"}, "junk"]})
+    assert e["type"] == "listen-live" and e["others"] == 1.0 and e["you"] == 0.0 and e["sources"] == 0
+    assert e["heard_others"] is True and e["heard_you"] is False and e["you_on"] is True
+    assert len(e["lines"]) == 1 and len(e["lines"][0]["text"]) <= 200
+
+
+def test_words_before_ready_tell_the_bar_it_listens_and_a_late_side_never_regresses_it(listen, monkeypatch):
+    class _Late(_Rec):
+        def start(self):
+            self.on_state("installing", None)
+
+    monkeypatch.setitem(bl.FACTORIES, "recognizer", _Late)
+    owner = _Owner()
+    states = []
+    monkeypatch.setattr(bl.Session, "_tell", lambda self: states.append(self.state))
+    bl.start(owner, "w1")
+    s = bl.session_of(owner, "w1")
+    assert s.state == bl.STARTING and "speech model" in s.detail
+    _Rec.made[0].on_segment(0, 1, "hello", False)
+    assert s.state == bl.LISTENING and states[-1] == bl.LISTENING   # told, not switched silently
+    _Rec.made[1].on_state("installing", None)                        # the mic side still getting ready
+    assert s.state == bl.LISTENING

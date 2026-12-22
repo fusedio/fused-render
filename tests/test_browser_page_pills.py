@@ -1,4 +1,4 @@
-"""The suggestion pills on a browser tab's page (D1767, SPEC BT-29): the
+"""The suggestion pills on a browser tab's page (D1784, SPEC BT-29): the
 server marks a sign-in page so the page's stack stays away, and native tells
 the host when a page's own full screen starts and ends."""
 from fused_render import browser_pills as bpl

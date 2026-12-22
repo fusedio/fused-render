@@ -52,7 +52,7 @@ export const WS_PANEL_CHAT_EVENT = "fused:ws-panel-chat";
 
 /** The event the host dispatches on every tab's window when the right panel
  *  opens or closes (no detail: the tab asks `panelOpen`). The suggestion
- *  pills on a browser tab's page show only while it is closed (D1767). */
+ *  pills on a browser tab's page show only while it is closed (D1784). */
 export const WS_PANEL_OPEN_EVENT = "fused:ws-panel-open";
 
 /** The task chat the right panel shows, as plain data (SPEC §56 WS-49): its
@@ -124,6 +124,9 @@ export interface WorkspaceBrowserApi {
   /** Did native say it keeps profiles apart (its hello, D1741)? Null: it has
    *  not said (an older native, or no hello yet). */
   profilesNative?(): boolean | null;
+  /** Does native answer a `pick` (its hello, BT-13)? False: a comment round
+   *  on a tab's picture makes only spots. */
+  pickNative?(): boolean;
   /** Close every browser tab of this window in `profile` (a deleted one;
    *  a tab naming no profile is `defaultId`'s). */
   closeProfileTabs?(profile: string, defaultId: string | null): void;
@@ -238,7 +241,7 @@ export interface WorkspaceHostApi {
   panelChat?(): WsPanelChat | null;
   /** Is the right panel open? A tab hears it changed by `WS_PANEL_OPEN_EVENT`. */
   panelOpen?(): boolean;
-  /** A SUGGESTION PILL PRESSED ON A BROWSER TAB'S PAGE (D1767): the panel
+  /** A SUGGESTION PILL PRESSED ON A BROWSER TAB'S PAGE (D1784): the panel
    *  opens on the chat bound to tab `win` (its `chat=`) and the pill's prompt
    *  goes as that chat's next message — or, with no chat bound, as a new web
    *  chat's first, started on the tab. */
@@ -350,6 +353,7 @@ export function bootWorkspaceHost(fallback: (url: string) => void, opts?: { brow
             open: (url: string, o?: { profile?: string | null }) => whenHostReady((api) => api.browser?.open(url, o)),
             external: (url: string) => impl?.browser?.external(url),
             profilesNative: () => impl?.browser?.profilesNative?.() ?? null,
+            pickNative: () => impl?.browser?.pickNative?.() ?? false,
             closeProfileTabs: (profile: string, defaultId: string | null) => impl?.browser?.closeProfileTabs?.(profile, defaultId),
             deleteProfile: (profile: string, defaultId: string | null) =>
               impl?.browser?.deleteProfile ? impl.browser.deleteProfile(profile, defaultId) : Promise.reject(new Error("No browser tabs here.")),
@@ -636,7 +640,7 @@ export function usePanelChat(on: boolean): WsPanelChat | null {
 }
 
 /** IN A TAB: is the host's right panel open (false outside a tab, or with
- *  `on` false)? Followed by `WS_PANEL_OPEN_EVENT` (D1767). */
+ *  `on` false)? Followed by `WS_PANEL_OPEN_EVENT` (D1784). */
 export function usePanelOpen(on: boolean): boolean {
   const read = (): boolean => {
     if (!on || WS_ROLE !== "tab") return false;

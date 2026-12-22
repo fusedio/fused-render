@@ -3,7 +3,7 @@ import { PILL_RUN_TTL_MS, resetPillRunForTests, stagePillFollowUp, takePillFollo
 
 beforeEach(() => resetPillRunForTests());
 
-test("a staged pill prompt goes to its own session once (D1767)", () => {
+test("a staged pill prompt goes to its own session once (D1784)", () => {
   stagePillFollowUp("s1", "Find the Q3 numbers", 1000);
   expect(takePillFollowUp("s2", 1001)).toBeNull();
   expect(takePillFollowUp(null, 1001)).toBeNull();

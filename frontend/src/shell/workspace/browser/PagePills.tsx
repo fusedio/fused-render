@@ -1,4 +1,4 @@
-// THE SUGGESTION PILLS ON A BROWSER TAB'S PAGE (SPEC §58 BT-29, D1767). While
+// THE SUGGESTION PILLS ON A BROWSER TAB'S PAGE (SPEC §58 BT-29, D1784). While
 // the right panel is closed, the pills its row would show (BT-25, and a
 // call's, BT-27) stand in a small stack at the right edge of the tab's page,
 // vertically centred; after a few seconds without the pointer they fold to
@@ -168,10 +168,12 @@ export function PagePills({
           {pills.map((p) => {
             const Icon = pillIcon(p);
             return (
-              <button key={p.label} type="button" className="home-composer-sample c-sugg-pill page-pill" data-hint={pillHint(p)} onClick={() => onPick(p)}>
-                <span className="home-composer-sample-glyph" aria-hidden="true">
-                  <Icon size={13} strokeWidth={2} />
-                </span>
+              <button key={p.label} type="button" className="c-sugg-pill page-pill" data-hint={pillHint(p)} onClick={() => onPick(p)}>
+                {Icon ? (
+                  <span className="c-sugg-pill-glyph" aria-hidden="true">
+                    <Icon size={13} strokeWidth={2} />
+                  </span>
+                ) : null}
                 <span className="c-sugg-pill-label">{p.label}</span>
               </button>
             );

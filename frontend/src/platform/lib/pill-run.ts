@@ -1,4 +1,4 @@
-// A SUGGESTION PILL'S PROMPT FOR A CHAT THAT IS NOT ON SCREEN YET (D1767):
+// A SUGGESTION PILL'S PROMPT FOR A CHAT THAT IS NOT ON SCREEN YET (D1784):
 // a pill pressed on a browser tab's page opens the panel on the chat bound to
 // that tab, and the prompt goes as that chat's next message once its mount is
 // on screen and its history has loaded. One staged prompt at a time, for one

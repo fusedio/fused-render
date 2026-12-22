@@ -1,5 +1,5 @@
 // THE SUGGESTION PILLS ON A BROWSER TAB'S PAGE, THE PURE PART (SPEC §58
-// BT-29, D1767): when the stack shows at all, which key a dismissal is kept
+// BT-29, D1784): when the stack shows at all, which key a dismissal is kept
 // under (the site, or a new tab's start page), where on the slot it sits,
 // and when it folds to its handle.
 

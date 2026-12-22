@@ -34,6 +34,8 @@
 // frame of it (stage 2's brief: never), and a transform slide would need the
 // tabs to stop at the panel's final edge from the first frame — not cheap.
 import type { NewTaskHere } from "@platform/lib/chat-focus";
+import { ListenLive, type PanelListen } from "./browser/ListenLive";
+import { ComposerTop } from "@apps/claude/ui/composer-top";
 import { memo, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { getPanelWidth, PANEL_MIN_W, setPanelWidth, usePanelWidth } from "./panel-width";
 import type { PanelParamsHost } from "./panel-params";
@@ -108,9 +110,10 @@ export interface WorkspacePanelProps {
   newTaskHere: NewTaskHere | null;
   /** The active tab is the Tasks page: a chat's head has no Back (D1711). */
   noBack: boolean;
-  /** A tab of this window Claude listens to (D1764 / SPEC BT-26): the
-   *  panel's top row says so, with Stop, while its switch is on. */
-  listening: { site: string; starting: boolean } | null;
+  /** A tab of this window Claude listens to (D1781 / SPEC BT-26): the live
+   *  view above the composer says so, with Stop, while its switch is on
+   *  (D1786). */
+  listening: PanelListen | null;
   onStopListening: () => void;
 }
 
@@ -329,6 +332,8 @@ export const WorkspacePanel = memo(function WorkspacePanel(p: WorkspacePanelProp
   };
 
   if (!drawn) return null;
+  // CLAUDE IS LISTENING, LIVE (D1786): above the shown chat's composer.
+  const listenView = <ListenLive mark={p.listening} onStop={p.onStopListening} />;
   let body: ReactNode = null;
   if (!v) {
     body = null;
@@ -376,6 +381,7 @@ export const WorkspacePanel = memo(function WorkspacePanel(p: WorkspacePanelProp
           const q = new URLSearchParams(seat.query);
           return (
             <Keep key={seat.id} shown={shown}>
+              <ComposerTop.Provider value={shown ? listenView : null}>
               <ChatView
                 mount={seat.id}
                 shown={shown}
@@ -397,26 +403,13 @@ export const WorkspacePanel = memo(function WorkspacePanel(p: WorkspacePanelProp
                 {...(p.newTaskHere ? { newTaskHere: p.newTaskHere } : {})}
                 noBack={p.noBack}
               />
+              </ComposerTop.Provider>
             </Keep>
           );
         })}
         {body}
-        {p.listening && (
-          // CLAUDE IS LISTENING (D1764): always in sight while the panel is
-          // open, the strip's dashed tab and the bar's pill being the others.
-          // At the column's FOOT: the head band stays level with the strip
-          // (D1584), and the chat's own head and composer are not pushed.
-          <div className="ws-panel-listen" role="status">
-            <span className="browser-listen-dot" aria-hidden="true" />
-            <span className="ws-panel-listen-text">
-              {p.listening.starting ? "Claude is starting to listen to " : "Claude is listening to "}
-              <b>{p.listening.site}</b>
-            </span>
-            <button type="button" className="btn btn-secondary ws-panel-listen-stop" onClick={p.onStopListening}>
-              Stop
-            </button>
-          </div>
-        )}
+        {/* No chat shown (a mode view): the live view stands at the foot. */}
+        {v?.kind !== "chat" ? listenView : null}
       </div>
     </div>
   );

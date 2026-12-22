@@ -1,7 +1,7 @@
-"""LIVE CALL PILLS (SPEC §58 BT-27, D1765): while a browser tab's Listen
-switch is on (`browser_listen`, D1764), a question or a request from the
+"""LIVE CALL PILLS (SPEC §58 BT-27, D1782): while a browser tab's Listen
+switch is on (`browser_listen`, D1781), a question or a request from the
 others on the call becomes 0-3 suggestion pills that lead that site's row
-(`browser_pills.push`, D1763) for a short while.
+(`browser_pills.push`, D1780) for a short while.
 
 THE FLOW. `browser_listen` publishes every final transcript line. This module
 keeps the last couple of minutes per tab IN MEMORY. A line from "Others" that
@@ -134,7 +134,7 @@ def context_lines(lines, now: float, span: float = CONTEXT_S) -> list[dict]:
 
 
 def model_input(site: str, lines: list[dict], names: list[str] | None = None) -> dict:
-    """EVERYTHING the model is shown for a call's pills (D1765), nothing else."""
+    """EVERYTHING the model is shown for a call's pills (D1782), nothing else."""
     first = (names or [""])[0] if names else ""
     return {"site": str(site or "")[:200], "person": first.title(),
             "transcript": [{"who": ln["who"], "text": ln["text"]} for ln in lines]}
@@ -239,7 +239,7 @@ def enabled() -> bool:
 
 
 def _default_call(prompt: str, system_prompt: str, timeout: float) -> str:
-    # The same small-call client as the pills refine (D1763, D1765).
+    # The same small-call client as the pills refine (D1780, D1782).
     from fused_render import browser_pills
 
     return browser_pills._default_call(prompt, system_prompt, timeout)
@@ -386,7 +386,7 @@ class Job:
 
     def _run(self, vid: str, site: str, lines: list[dict]) -> None:
         try:
-            # THE PRIVACY GATE, again, right before anything leaves (D1765).
+            # THE PRIVACY GATE, again, right before anything leaves (D1782).
             if not lines or not self.on() or not self.gate(vid):
                 return
             self.calls += 1

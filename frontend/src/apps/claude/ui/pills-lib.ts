@@ -1,4 +1,4 @@
-// SUGGESTION PILLS, THE PURE PART (SPEC §58 BT-25, D1763): what the server's
+// SUGGESTION PILLS, THE PURE PART (SPEC §58 BT-25, D1780): what the server's
 // answer becomes, what a page is (its pills never outlive it), and the one
 // rule that keeps the row still under the pointer — while it is hovered or
 // focused, a new answer only APPENDS what it adds; it reorders or drops
@@ -10,7 +10,7 @@ export interface Pill {
   prompt: string;
   /** Where it came from: habit, chats, usual, kind, model, person, expert, live, call. */
   source: string;
-  /** A short text shown on hover: a call's suggested answer (D1765). */
+  /** A short text shown on hover: a call's suggested answer (D1782). */
   detail?: string;
 }
 
@@ -23,6 +23,14 @@ export interface PillTarget {
   start: boolean;
   /** The site the tab is on (its file's key), null with none. */
   site: string | null;
+}
+
+/** The agents whose chats have the browser tools (D1765): only their chats
+ *  draw pills, as only they could act on one. */
+const BROWSER_TOOL_AGENTS: ReadonlySet<string> = new Set(["claude", "copilot", "cursor"]);
+
+export function hasBrowserTools(backend: string): boolean {
+  return BROWSER_TOOL_AGENTS.has(backend);
 }
 
 /** At most this many from one answer; while held, appends stop here. */
@@ -90,7 +98,7 @@ export function refiningOf(data: unknown): boolean {
   return !!data && typeof data === "object" && (data as { refining?: unknown }).refining === true;
 }
 
-/** The server says the page is a sign-in page (D1767). */
+/** The server says the page is a sign-in page (D1784). */
 export function signinOf(data: unknown): boolean {
   return !!data && typeof data === "object" && (data as { signin?: unknown }).signin === true;
 }
@@ -133,4 +141,11 @@ export function pillTargetOf(
 ): PillTarget | null {
   if (web) return { url: web.url ?? "", profile: web.profile, start: !!web.start, site: web.start ? null : web.site };
   return newChatHere ? { url: "", profile: null, start: false, site: null } : null;
+}
+
+/** Which edges of the strip have more beyond them: "start", "end", "both" or "". */
+export function fadeOf(left: number, width: number, total: number): string {
+  const start = left > 1;
+  const end = left + width < total - 1;
+  return start && end ? "both" : start ? "start" : end ? "end" : "";
 }

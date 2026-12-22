@@ -675,7 +675,7 @@ OPTIONS = {
             f"{_APP} records the microphone when a page you opened asks it "
             "to — a voice note, or narration over a screen recording."
         ),
-        # Listen in a browser tab (D1764 / SPEC BT-26): the `fused-apple-ai
+        # Listen in a browser tab (D1781 / SPEC BT-26): the `fused-apple-ai
         # listen` helper (Contents/MacOS, so this bundle's plist is the one
         # macOS reads) turns the call's audio into text with Apple's
         # on-device SpeechAnalyzer. Same rule as the microphone key: a

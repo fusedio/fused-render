@@ -1,4 +1,4 @@
-"""Live call pills (D1765, SPEC BT-27): the cheap detector, the debounce and
+"""Live call pills (D1782, SPEC BT-27): the cheap detector, the debounce and
 hourly cap, the privacy gate (nothing sent while the switch is off), the
 pills' prompts carrying the last minute of transcript, pushed pills leading
 and expiring.

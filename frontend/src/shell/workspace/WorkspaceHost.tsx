@@ -109,6 +109,7 @@ import { stagePillFollowUp } from "@platform/lib/pill-run";
 import { browserPageUrl, chatOf, isStartPage, keptOf, profileOf, runningChats, webUrlOf } from "./browser/browser-lib";
 import { BrowserHostController } from "./browser/browser-host";
 import { useListenOffered } from "./browser/ListenControl";
+import type { PanelListen } from "./browser/ListenLive";
 import { stampDeskOpen } from "./newtab-rows";
 import { DESK_MEMO_KEY, currentApps, deskAppOfEntryUrl, parseDeskMemo, type CurrentApp } from "@shell/current-apps-lib";
 import {
@@ -1291,6 +1292,12 @@ export default function WorkspaceHost({
       if (url && !openInNewTab(url)) open(url, { newTab: true });
       return false;
     }
+    // A URL typed into Cmd+K opens a browser tab on it (not a blank page): the
+    // view offers `weburl` with the raw address; the browser page is built here.
+    if (row.kind === "weburl" && row.url) {
+      open(browserPageUrl(row.url, { profile: profileOf(location.href) }), { newTab: true });
+      return false;
+    }
     // A PAGE row (Cmd+K's Pages) that is a settings page (Preferences group,
     // Skills, Claude Code, Templates) opens the settings modal on it, as the
     // settings menu does, never a blank tab.
@@ -1725,7 +1732,7 @@ export default function WorkspaceHost({
     });
   };
 
-  // A SUGGESTION PILL PRESSED ON A BROWSER TAB'S PAGE (D1767): the panel
+  // A SUGGESTION PILL PRESSED ON A BROWSER TAB'S PAGE (D1784): the panel
   // opens on the chat bound to that tab (its address's `chat=`) and the
   // pill's prompt goes as its next message (`stagePillFollowUp`, taken by
   // that chat once it is on screen); no chat bound, a new web chat on the
@@ -2348,7 +2355,7 @@ export default function WorkspaceHost({
       }
     }
   }, [panelChatJson]);
-  // …AND WHETHER IT IS OPEN AT ALL (D1767): a browser tab's page draws its
+  // …AND WHETHER IT IS OPEN AT ALL (D1784): a browser tab's page draws its
   // suggestion pills only while the panel is closed.
   const panelIsOpen = !!parseRight(st.right);
   useEffect(() => {
@@ -2513,7 +2520,8 @@ export default function WorkspaceHost({
           appendTab: (url) => live.current.appendTab(url),
           closeTab: (id) => live.current.close(id),
           openPage: (url) => live.current.open(url, { newTab: true }),
-          // The strip redraws a driven tab's mark (D1745).
+          // The strip redraws a driven tab's mark (D1745), a listening
+          // tab's (D1781) and a sharing tab's (D1785).
           driveChanged: () => rerender(),
         })
       : null;
@@ -2706,11 +2714,12 @@ export default function WorkspaceHost({
     return deskAppOfEntryUrl(t.url, deskApps);
   };
   const drivenTabs = browserCtl.current?.drivenTabs(runningChats(taskRows));
-  // Tabs Claude listens to (D1764): the strip's dashed mark, the panel's row.
+  // Tabs Claude listens to (D1781): the strip's dashed mark, the panel's row.
   // Only while Listen is offered (both switches on): either going off drops
   // every mark here at once, before native's own off events land.
   const listenOn = useListenOffered();
   const heardTabs = listenOn ? browserCtl.current?.listeningTabs() : undefined;
+  const sharingTabs = browserCtl.current?.sharingTabs();
   const stripNow = st.order.map((id, i) => {
     const t = st.tabs.get(id)!;
     const kind = tabKindOf(t.url, t.place);
@@ -2731,18 +2740,27 @@ export default function WorkspaceHost({
       ...(notes ? { notes } : {}),
       ...(drivenTabs?.has(id) ? { driven: true } : {}),
       ...(heardTabs && heardTabs.get(id) && heardTabs.get(id)?.state !== "error" ? { listening: true } : {}),
+      ...(sharingTabs?.has(id) ? { sharing: true } : {}),
     };
   });
   // THE SAME ARRAY WHILE THE STRIP SAYS THE SAME (2026-12-03): the host
   // re-renders for much that is not the strip's (a place published, the
   // panel's chat, a dialog), and a new array each time re-rendered every tab.
   // Plain data, so its JSON is its identity.
-  // The panel's "Claude is listening" row (D1764): the first tab of this
+  // The panel's "Claude is listening" row (D1781): the first tab of this
   // window whose switch is on; plain data so the memoed panel keeps it.
-  const heardFirst = heardTabs ? Array.from(heardTabs).find(([, m]) => m.state !== "error") : undefined;
-  const panelListenJson = heardFirst ? JSON.stringify({ tab: heardFirst[0], site: heardFirst[1].site ?? "this tab", starting: heardFirst[1].state === "starting" }) : "";
-  const panelListenAll = useMemo(() => (panelListenJson ? (JSON.parse(panelListenJson) as { tab: string; site: string; starting: boolean }) : null), [panelListenJson]);
-  const panelListening = useMemo(() => (panelListenAll ? { site: panelListenAll.site, starting: panelListenAll.starting } : null), [panelListenAll]);
+  // …and its live view (D1786): a listening tab first, else one that
+  // cannot listen (its reason stays in sight until dismissed).
+  const heardList = heardTabs ? Array.from(heardTabs) : [];
+  const heardFirst = heardList.find(([, m]) => m.state !== "error") ?? heardList[0];
+  const panelListenJson = heardFirst
+    ? JSON.stringify({ tab: heardFirst[0], view: heardFirst[1].view, site: heardFirst[1].site ?? "this tab", state: heardFirst[1].state, detail: heardFirst[1].detail })
+    : "";
+  const panelListenAll = useMemo(() => (panelListenJson ? (JSON.parse(panelListenJson) as PanelListen & { tab: string }) : null), [panelListenJson]);
+  const panelListening = useMemo<PanelListen | null>(
+    () => (panelListenAll ? { view: panelListenAll.view, site: panelListenAll.site, state: panelListenAll.state, detail: panelListenAll.detail } : null),
+    [panelListenAll],
+  );
   const listenTabRef = useRef<string | null>(null);
   listenTabRef.current = panelListenAll?.tab ?? null;
   const stopPanelListening = useCallback(() => {
