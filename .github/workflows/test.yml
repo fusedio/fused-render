@@ -61,7 +61,7 @@ jobs:
       bundle: ${{ steps.select.outputs.full == 'true' && 'true' || steps.filter.outputs.bundle }}
       macos_packaging: ${{ steps.filter.outputs.macos_packaging }}
       # minimal-install legs: ubuntu on a PR, all three on a full run.
-      install_os: '["macos-15"]'
+      install_os: '["ubuntu-latest","macos-15","windows-latest"]'
       # What the test jobs run: `ALL`, nothing (empty), or one path per line.
       py_tests: ${{ steps.select.outputs.py_tests }}
       bun_tests: ${{ steps.select.outputs.bun_tests }}
@@ -373,12 +373,39 @@ jobs:
             exit 1
           fi
 
-      - name: PROBE traced, three cold rounds
+      - name: Browser tabs over a real Chrome (D1812)
+        # The one place the headless Chrome behind the tabs is run on Windows
+        # and Linux: every runner image carries one, and the first line fails
+        # the leg if that ever stops being so (the test itself would skip).
         env:
           FUSED_RENDER_LIVE_CHROME: "1"
-          PROBE_TRACE: ${{ runner.temp }}
+        shell: bash
+        run: |
+          python -c "from fused_render.bots.browser import find_chrome; print(find_chrome())"
+          python -m pytest -o addopts="" tests/test_browser_chrome_live.py -v -rs --durations=5
+
+  # Does the actual wheel that ships to users install and serve? (LEAN_WHEEL_SPEC.md
+  # item 4, modeled on the sibling openfused repo's `wheel` job, ci.yml:228.)
+  # The artifact-presence check catches a hatch_build.py regression that
+  # silently drops shell-dist/skills from the built wheel; the boot+curl step
+  # catches an install that LOOKS complete but can't actually serve (a missing
+  # runtime dep, a broken entry point). It installs the wheel with `[all]`,
+  # which `serve` requires; minimal-install above covers the base install. `cd`
+  # into a directory with no fused_render source before booting is
+  # load-bearing, exactly as it is in the source repo: without it a broken
+  # wheel could still boot by accidentally resolving fused_render off this
+  # checkout instead of the installed wheel, and the smoke test would prove
+  # nothing.
+
+      - name: PROBE four more rounds, traced
+        if: always()
+        env:
+          FUSED_RENDER_LIVE_CHROME: "1"
           PYTHONPATH: .github/probe
         shell: bash
         run: |
-          for i in 1 2 3; do python -m pytest -o addopts="" tests/test_browser_chrome_live.py -v -rs || true; done
-          for f in "$RUNNER_TEMP"/trace-*.log; do echo "##### $f"; grep -c . "$f"; grep -q "targetCrashed" "$f" && awk '{l[NR]=$0} /targetCrashed/{n[NR]=1} END{for(k in n){print "=== crash at " k; for(j=k-70;j<=k+45;j++) if(j in l) print l[j]}}' "$f" || true; done
+          set +e
+          export PROBE_TRACE="$RUNNER_TEMP/tr"; mkdir -p "$PROBE_TRACE"; bad=0
+          for i in 1 2 3 4; do python -m pytest -o addopts="" tests/test_browser_chrome_live.py -v -rs || bad=1; done
+          for f in "$PROBE_TRACE"/trace-*.log; do echo "##### $f $(wc -l < "$f") lines"; awk '{l[NR]=$0} /targetCrashed/{n[NR]=1} END{for(k in n){print "=== crash at " k; for(j=k-70;j<=k+45;j++) if(j in l) print l[j]}}' "$f"; done
+          exit $bad
