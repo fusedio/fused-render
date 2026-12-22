@@ -1729,6 +1729,8 @@ export interface Prefs {
   browser_pills?: { enabled: boolean };
   // Claude may listen to a browser tab's call (`browser_listen_enabled`, D1764; off by default).
   browser_listen?: { enabled: boolean };
+  // Suggestion pills from a call while listening (`browser_live_pills_enabled`, D1765; on by default).
+  browser_live_pills?: { enabled: boolean };
   // Stable AI titles: Tasks rows titled only by the stable `title` (`task_summary_titles_enabled`,
   // shell/prefs.py; off by default). Optional: absent reads as off.
   task_summary_titles?: { enabled: boolean };
@@ -2341,6 +2343,11 @@ export function putBrowserPillsEnabled(enabled: boolean): Promise<Prefs> {
 /** "Listen to calls in browser tabs" (`browser_listen_enabled`, D1764). */
 export function putBrowserListenEnabled(enabled: boolean): Promise<Prefs> {
   return putJson<Prefs>("/api/prefs", { browser_listen_enabled: enabled });
+}
+
+/** "Suggestions from calls" (`browser_live_pills_enabled`, D1765). */
+export function putBrowserLivePillsEnabled(enabled: boolean): Promise<Prefs> {
+  return putJson<Prefs>("/api/prefs", { browser_live_pills_enabled: enabled });
 }
 
 /** One PUT per Bots page-wide switch (`Prefs.bots`). */

@@ -35,8 +35,9 @@ THE PIECES:
     the app's `fused-apple-ai listen` helper (stdin = PCM, stdout = text).
   Each is a factory in `FACTORIES`, so tests swap in stubs.
 
-Later steps hang off `subscribe` (live segments for suggestion pills) and
-`tell_others_on_call` (the notice to the others on the call: NOT BUILT).
+Later steps hang off `subscribe` (live segments: the call's suggestion pills,
+`browser_live_pills`, D1765) and `tell_others_on_call` (the notice to the
+others on the call: NOT BUILT).
 Frames on change (a screen share or the main video changing a lot) are not
 built yet: the chat sees the call with `browser_screenshot` when it asks.
 """
@@ -665,6 +666,14 @@ def _publish(event: dict) -> None:
             logger.debug("listen: a subscriber failed", exc_info=True)
 
 
+def tab_listening(vid: str) -> bool:
+    """Is view ``vid``'s switch on (starting or listening) in any window? The
+    call pills' privacy gate (D1765)."""
+    with _LOCK:
+        sessions = [s for (_oid, v), s in _SESSIONS.items() if v == vid]
+    return any(s.state in (STARTING, LISTENING) and not s._closed for s in sessions)
+
+
 def session_of(owner, vid: str) -> Session | None:
     with _LOCK:
         return _SESSIONS.get((id(owner), vid))
@@ -692,6 +701,13 @@ def start(owner, vid: str, by: str = "person") -> dict:
         session = Session(owner, vid, url, getattr(entry, "profile", None), by)
         _SESSIONS[(id(owner), vid)] = session
     session._set(STARTING, None)
+    try:
+        # The call's suggestion pills hear its lines from now on (D1765).
+        from fused_render import browser_live_pills
+
+        browser_live_pills.ensure()
+    except Exception:  # noqa: BLE001 — no pills is fine, listening goes on
+        logger.debug("listen: call pills not installed", exc_info=True)
     try:
         session.start()
     except Exception:  # noqa: BLE001 — a broken start is an error line, not a crash

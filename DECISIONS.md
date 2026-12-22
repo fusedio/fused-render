@@ -6374,6 +6374,7 @@ Amends D1745.
 
 ## D1763: Suggestion pills above the panel chat: local and instant first, a small model refines per site (2026-12-23)
 Amends D1748.
+Amended by D1765.
 - **Decision.** One pill row above the panel chat's composer replaces the quick-action chips: a site's pills on a web tab, the person's patterns on a new chat with no site or on a start page. A click sends the pill at once. Pills come first from local sources with no model call, before the page loads: a per-profile cache, the page kind's rules, the person's most used sites, repeated web chats and pills clicked twice; only sites in their own files. Haiku refines once per site and kind in the background and the answer is cached; it sees only site, title (query values cut), kind, path with query names, past clicks and chat titles. Its labels are shown as is; the prompt is built from the label. Held rows only append. "Suggestion pills" switch, on with Browser tabs.
 - **Why.** Owner, 2026-12-22: "proactive suggestions should be pill format shown everywhere", personal, "quick and instant… even before the page loads". Page text reaches a model only through an approved browser call (D1745).
 ## D1761: Engine on a third-party CEF 150 with the proprietary codecs, pinned by SHA-256 (2026-12-22)
@@ -6381,5 +6382,11 @@ Amends D1748.
 - **Why.** Owner, 2026-12-22: mp4 and Instagram reels did not play (official CEF has no H.264/AAC). He approved using this release only; our own build (~18 h on CI) comes later.
 
 ## D1764: Claude listens to a browser tab's call, transcribed on this Mac, one switch per tab (2026-12-22)
+Amended by D1765.
 - **Decision.** Behind `browser_listen_enabled` (off), a tab's Listen switch transcribes the tab's audio ("Others") and the microphone ("You") with Apple's on-device SpeechAnalyzer (the `fused-apple-ai listen` helper). Tab audio is captured by a script in an isolated world of the page that mixes its media streams, pulled over DevTools; CEF's own audio handler is not used because it mutes playback while it captures (measured on CEF 139). `browser_listen` asks on the card; `browser_transcript` is pre-allowed and refused unless the switch is on. Listen only: no speaking, no posting; no notice to the others yet (one hook). The switch lives in memory and dies with the tab.
 - **Why.** Owner, 2026-12-22: Claude should "sit with me on call", listen and transcribe in real time like an intern; audio stays on the Mac.
+
+## D1765: A call's questions become suggestion pills while its tab's Listen switch is on (2026-12-23)
+Amends D1763, D1764.
+- **Decision.** While a tab listens, each final line from "Others" goes through a local detector (question mark, interrogative or request opening, the person's first name from the Mac account). A hit asks haiku (the pills refine's client) for 0-3 pills from the last 60 s of lines: an action, whose click runs a prompt with that minute attached, or a short answer, shown as the label with the full answer on hover. One call at a time, at least 8 s apart, 40 an hour; pills lead the row, newest first, and expire after 2 min or when the switch goes off. "Suggestions from calls", on by default, in force with pills and Listen on.
+- **Why.** Owner, 2026-12-22: during Meet the pills "update from the live stream (someone asks him a question → suggested action or even the answer)". Turning Listen on is consent for this; nothing is sent while it is off, audio never.

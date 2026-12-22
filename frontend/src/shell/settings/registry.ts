@@ -607,6 +607,27 @@ const ENTRIES = [
         prefs.chromium_windows.engine?.state === "ready",
     },
   },
+  // CALL PILLS (D1765, BT-27): while a tab's Listen switch is on, a question
+  // or request on the call proposes pills that lead the row. On by default;
+  // in force only with Suggestion pills and Listen on too.
+  {
+    id: "browser-live-pills",
+    group: "features",
+    section: "Other",
+    label: "Suggestions from calls",
+    description: "While Claude listens to a call, a question or request from the others brings quick suggestions: something to look up, or a short answer. The call's last minute of text goes to a small model only while Listen is on in that tab. Needs Suggestion pills and Listen on.",
+    keywords: "browser call meet meeting suggestions pills live answer question listen transcript",
+    macOnly: true,
+    available: ({ prefs }) => !!prefs.chromium_windows?.available,
+    child: true,
+    parent: {
+      id: "browser-tabs",
+      on: (prefs) =>
+        prefs.browser_tabs?.enabled === true &&
+        prefs.chromium_windows?.enabled === true &&
+        prefs.chromium_windows.engine?.state === "ready",
+    },
+  },
   {
     id: "spotlight-apps",
     group: "features",

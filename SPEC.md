@@ -15600,3 +15600,24 @@ links go to the default browser (§12), and nothing of this section is drawn.
   that tab's switch is on; the switch is per tab, in memory, never kept
   across restarts, and goes off when the tab closes or leaves the site it
   was turned on for; nothing records while the preference is off (D1764).
+
+- **BT-27 Suggestions from calls.** With Preferences → "Suggestions from
+  calls" on (under Browser tabs; on by default, in force only with
+  Suggestion pills and Listen to calls on), while a tab's Listen switch is
+  on (BT-26) a final line from "Others" that reads as a question or a
+  request (a question mark, an interrogative or request opening, or the
+  person's first name as this Mac's account knows it) asks the small model
+  (haiku, the app's own small-call client, as BT-25's refine) for up to
+  three pills from the last minute of lines. They lead that site's row
+  (BT-25), newest first, never reordering a held row, and go after two
+  minutes or at once when the switch goes off. An action pill ("Find the Q3
+  numbers") runs a prompt with the last minute of transcript attached as
+  untrusted context; an answer pill's label is the short answer itself, its
+  hover shows the question and the full answer, and its click asks the chat
+  to check it and give a short answer to say. At most one model call at a
+  time, at least 8 s apart and 40 an hour. Privacy: transcript text goes to
+  the small model only while that tab's switch is on (the person turned
+  listening on for exactly this) and the preference is on, checked again
+  right before each call; nothing is sent while it is off; audio never is.
+  The model sees only the site key, the person's first name when known and
+  the last minute's lines (who and text) (D1765).

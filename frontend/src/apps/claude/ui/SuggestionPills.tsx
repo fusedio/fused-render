@@ -19,6 +19,7 @@ import {
   ListChecks,
   Mail,
   MessageSquare,
+  MessageSquareQuote,
   Newspaper,
   PenLine,
   Play,
@@ -54,7 +55,18 @@ const ICONS: Record<string, typeof FileText> = {
   news: Newspaper,
   site: Globe,
   again: RotateCcw,
+  answer: MessageSquareQuote,
 };
+
+/** A pill's caption: its label, or a call's suggested answer (D1765). */
+export function pillHint(p: Pill): string {
+  return p.detail ? p.detail : p.label;
+}
+
+/** A pill's glyph by its icon name (the row and the page's stack, D1767). */
+export function pillIcon(p: Pill): typeof FileText {
+  return ICONS[p.icon] ?? Sparkles;
+}
 
 /** The pills for `target` (null: none), and `hold` for the row to say the
  *  pointer or keyboard is on it. `read` gives the target as it is now (the
@@ -176,9 +188,9 @@ export function SuggestionPills({
     >
       <div className="home-composer-sample-strip" ref={strip}>
         {pills.map((p) => {
-          const Icon = ICONS[p.icon] ?? Sparkles;
+          const Icon = pillIcon(p);
           return (
-            <button key={p.label} type="button" className="home-composer-sample c-sugg-pill" data-hint={p.label} disabled={disabled} onClick={() => onPick(p)}>
+            <button key={p.label} type="button" className="home-composer-sample c-sugg-pill" data-hint={pillHint(p)} disabled={disabled} onClick={() => onPick(p)}>
               <span className="home-composer-sample-glyph" aria-hidden="true">
                 <Icon size={13} strokeWidth={2} />
               </span>
