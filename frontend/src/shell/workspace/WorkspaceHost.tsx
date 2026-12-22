@@ -1796,6 +1796,32 @@ export default function WorkspaceHost({
     return row?.web?.profile ?? null;
   };
 
+  // A CHAT DOOR THAT ASKED FOR BOTH PANES (`_pane=both`, classifyNav `both`):
+  // the file on the LEFT and the chat in the panel, the way a fresh arrival on
+  // the same URL splits (`splitArrival`) and the two steps the rail takes by
+  // hand (`showPlaceTab` + `openChat`). The left REUSES a tab already on that
+  // page whatever its query — the rail's `showPlaceTab` rule — so a press while
+  // that file is already open does not pile up a second tab of it each time
+  // (Akshil 2026-12-22); only a page not open yet makes a tab. One helper so
+  // the host's own doors (`openHref`) and a frame's hop (`takeHop`) agree.
+  const bothPanesPath = (u: string): string => {
+    const p = u.replace(/[?#].*$/, "").replace(/\/+$/, "");
+    try { return decodeURIComponent(p); } catch { return p; }
+  };
+  const openChatBothPanes = (url: string): boolean => {
+    const { keep, right } = splitArrival(url);
+    if (!right) return false;
+    const want = bothPanesPath(keep);
+    const onIt = st.order.find((id) => bothPanesPath(st.tabs.get(id)?.url ?? HOME_URL) === want);
+    if (onIt !== undefined) {
+      if (onIt !== st.active) activate(onIt, "push");
+    } else {
+      open(keep);
+    }
+    void openRightView(right);
+    return true;
+  };
+
   // WHERE A URL GOES (WS-15): the host sink, the rail's and the panel's doors.
   // A hop the PANEL takes answers whether it went (`openRightView`: a chat
   // there may refuse the leave) — what a rail card's Open waits for before it
@@ -1836,21 +1862,9 @@ export default function WorkspaceHost({
       // (claude-rail `showPlaceTab`, `openPlaceAndChat`).
       if (place.side === "right") {
         takeArmedHandoff();
-        // A DOOR THAT ASKED FOR BOTH PANES (`_pane=both`, classifyNav `both`):
-        // the file on the left AND the chat in the panel, the way a fresh
-        // arrival on the same URL splits (`splitArrival`) and the way the rail
-        // opens a chat by hand (`showPlaceTab` + `openChat`). Without this an
-        // in-app open of a chat door only ever swapped the panel, so a Recent
-        // chats press moved the right side and left the main pane where it was
-        // (Akshil 2026-12-22). `keep` is the file's own URL, the marker spent;
-        // `right` is the same chat view `place.view` names.
-        if (place.both) {
-          const split = splitArrival(n.url);
-          if (split.right) {
-            open(split.keep);
-            return thenLeave(openRightView(split.right));
-          }
-        }
+        // Both panes when the door asked (`openChatBothPanes`): the file on the
+        // left without piling up a duplicate tab, the chat in the panel.
+        if (place.both && openChatBothPanes(n.url)) return;
         return thenLeave(openRightView(place.view));
       }
       if (place.side === "session") {
@@ -1956,20 +1970,11 @@ export default function WorkspaceHost({
     }
     const place = classifyNav(url);
     if (place.side === "right") {
-      // A DOOR THAT ASKED FOR BOTH PANES (`_pane=both`): the file on the left
-      // AND the chat in the panel, the way a fresh arrival on the same URL
-      // splits (`splitArrival`). The panel's Recent chats press hops here as a
-      // frame (`role:"panel"`), where without this a chat door opened the panel
-      // ONLY and left the main pane where it was (Akshil 2026-12-22) — the gap
-      // the openHref twin of this covers for the host's own doors.
-      if (place.both) {
-        const split = splitArrival(url);
-        if (split.right) {
-          open(split.keep);
-          void openRightView(split.right);
-          return true;
-        }
-      }
+      // Both panes when the door asked (`_pane=both`): the panel's Recent chats
+      // press hops here as a frame (`role:"panel"`), where without this a chat
+      // door opened the panel ONLY and left the main pane where it was (Akshil
+      // 2026-12-22). `openChatBothPanes` reuses the file's tab, no duplicate.
+      if (place.both && openChatBothPanes(url)) return true;
       void openRightView(place.view);
       return true;
     }
