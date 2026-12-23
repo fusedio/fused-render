@@ -22,6 +22,7 @@ export function DeniedLine({ seg }: { seg: ToolSegment }) {
   const id = denied ? seg.id : "";
   // Lazily, when the line renders: the read starts here and not before.
   useEffect(() => {
+    setRead(null);
     if (!watch || !id) return;
     return watch(id, setRead);
   }, [watch, id]);

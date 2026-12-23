@@ -3028,15 +3028,23 @@ export function createChatController(deps: ControllerDeps): ChatController {
       const fresh: NonNullable<ReturnType<typeof deniedReads.get>> = { read: { severity: "", summary: "" } as { severity: string; summary: string; failed?: boolean }, final: false, watchers: new Set([onRead]) };
       entry = fresh;
       deniedReads.set(toolUseId, fresh);
+      // A thrown poll is a blip and is asked again a few times; an answer that
+      // says the read failed is final, and the entry is dropped afterwards so
+      // the next line to render asks afresh.
+      let blips = 0;
       const poll = async (left: number): Promise<void> => {
         if (disposed || !sessionId) return void deniedReads.delete(toolUseId);
         let res;
         try {
           res = await run("denied_risk", { session_id: sessionId, tool_use_id: toolUseId });
         } catch {
-          res = null;
+          res = undefined;
         }
         if (disposed) return;
+        if (res === undefined && ++blips < 3 && left > 0) {
+          setTimeout(() => void poll(left - 1), 700);
+          return;
+        }
         if (!res || "error" in res || res.state === "failed") {
           fresh.read = { severity: "", summary: "", failed: true };
           fresh.final = true;
@@ -3046,7 +3054,10 @@ export function createChatController(deps: ControllerDeps): ChatController {
         }
         if (fresh.read.severity || fresh.read.failed) for (const w of [...fresh.watchers]) w(fresh.read);
         if (!fresh.final && left > 0) setTimeout(() => void poll(left - 1), 700);
-        else fresh.final = true;
+        else {
+          fresh.final = true;
+          if (fresh.read.failed) deniedReads.delete(toolUseId);
+        }
       };
       void poll(30);
     }

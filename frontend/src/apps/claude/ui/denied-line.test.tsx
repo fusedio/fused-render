@@ -14,6 +14,7 @@ import {
 } from "./allowDeniedContext";
 import { AutoApprovedContext } from "./autoApprovedContext";
 import { createCardPolicy, CardPolicyProvider } from "./cardPolicy";
+import { DeniedLine } from "./DeniedLine";
 import { ToolChip } from "./ToolChip";
 import type { ToolSegment } from "../protocol/types";
 
@@ -201,4 +202,30 @@ test("an approved call reads Allowed · retrying while its turn runs", () => {
   expect(text(button(r)!)).toBe("Allowed · retrying");
   const idle = mount({ denied: { reason: "X", allowed: true } }, async () => {}, null, false);
   expect(text(button(idle)!)).toBe("Allowed");
+});
+
+test("a line reused for another tool call drops the previous call's risk read", () => {
+  const pushes: Record<string, (r: { severity: string; summary: string }) => void> = {};
+  const risk: DeniedRisk = (id, onRead) => {
+    pushes[id] = onRead;
+    return () => {};
+  };
+  const render = (id: string) => (
+    <CardPolicyProvider value={createCardPolicy()}>
+      <AllowDeniedContext.Provider value={async () => {}}>
+        <DeniedRiskContext.Provider value={risk}>
+          <DeniedLine seg={{ kind: "tool", id, name: "Bash", denied: { reason: "X" } } as unknown as ToolSegment} />
+        </DeniedRiskContext.Provider>
+      </AllowDeniedContext.Provider>
+    </CardPolicyProvider>
+  );
+  let r!: ReturnType<typeof create>;
+  act(() => {
+    r = create(render("t1"));
+  });
+  mounted.push(r);
+  act(() => pushes.t1!({ severity: "high", summary: "Force-pushes." }));
+  expect(find(r.toJSON(), cls("gate-sum"))).toHaveLength(1);
+  act(() => r.update(render("t2")));
+  expect(find(r.toJSON(), cls("chip-denied-risk"))).toHaveLength(0);
 });

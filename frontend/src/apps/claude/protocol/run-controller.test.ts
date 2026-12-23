@@ -1413,6 +1413,23 @@ describe("follow-ups (T:16024, D687)", () => {
     expect(segs.some((x) => x.kind === "tool" && x.denied?.allowed === true)).toBe(true);
   });
 
+  test("one failed poll of the denied-line risk read is not the end of it", async () => {
+    const made = makeController({
+      start: () => ({ run_id: "r1" }),
+      poll: () => poll({ done: true }),
+      denied_risk: (_f, call) => {
+        if (call === 0) throw new Error("network blip");
+        return { state: "ready", severity: "high", summary: "Force-pushes." };
+      },
+    });
+    await made.controller.sendMessage("go");
+    const reads: Array<{ severity: string; failed?: boolean }> = [];
+    made.controller.deniedRisk("t1", (r) => reads.push(r));
+    for (let i = 0; i < 40 && !reads.some((r) => r.severity); i++) await new Promise((r) => setTimeout(r, 50));
+    expect(reads.map((r) => r.failed ?? false)).not.toContain(true);
+    expect(reads.at(-1)!.severity).toBe("high");
+  });
+
   test("allowDenied into a live run goes out as a follow-up, and the composer never sees the words", async () => {
     let controller!: ChatController;
     let allowed: Promise<void> | undefined;
