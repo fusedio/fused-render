@@ -34,6 +34,7 @@ import {
   panelLayout,
   normalizeOpenUrl,
   pageUrlOf,
+  hostUrlWithWebTab,
   parseHostUrl,
   isTabsListUrl,
   isPinnableUrl,
@@ -94,6 +95,16 @@ import { setProfilesStateForTests } from "@platform/lib/browser-profiles";
 
 const FILE = "/explorer/view/Users/me/a.html";
 const FOLDER = "/explorer/view/Users/me/dir";
+
+describe("hostUrlWithWebTab (Browser switched on, D1818)", () => {
+  test("one web tab more, shown, on the start page; none when one is there or pinned", () => {
+    const url = buildHostUrl(["/home", "/tasks"], 1, "chat:abc", 2);
+    const next = hostUrlWithWebTab(url)!;
+    expect(parseHostUrl(next)).toEqual({ tabs: ["/home", "/tasks", startPageUrl()], active: 2, right: "chat:abc", pinned: 2 });
+    expect(hostUrlWithWebTab(next)).toBeNull();
+    expect(hostUrlWithWebTab(url, ["/bots", browserPageUrl("https://a.com/")])).toBeNull();
+  });
+});
 
 describe("samePage", () => {
   test("pathname only: query and hash do not make another page", () => {

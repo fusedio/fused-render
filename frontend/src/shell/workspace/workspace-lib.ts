@@ -24,7 +24,7 @@ import type { AnnPage } from "@apps/claude/ann/types";
 import { isAbsoluteDir, isTasksUrl, tasksPageUrl, tasksSeedKey } from "@shell/tasks-tab-lib";
 import { BOTS_PREFIX, BOTS_TITLE_MARK, botHref, isBotId } from "@apps/bots/routes";
 import { isAppPath, VIEW_PARAM, viewSurvivesSwitch } from "@apps/explorer/lib/frame-mode-url";
-import { blankLike, browserPageUrl, chatOf, hostOf, profileOf, sameBrowserPage, tabProfile, webUrlOf } from "./browser/browser-lib";
+import { blankLike, browserPageUrl, chatOf, hostOf, profileOf, sameBrowserPage, startPageUrl, tabProfile, webUrlOf } from "./browser/browser-lib";
 import { HISTORY_PAGE, historyProfileOf } from "./browser/history-lib";
 import { browserFeatureOn } from "@platform/lib/browser-flag";
 import { defaultProfileId } from "@platform/lib/browser-profiles";
@@ -970,6 +970,15 @@ export function parseHostUrl(url: string): ParsedHost {
   };
   if (homeAt !== 0 || rest.length !== tabs.length - 1) out.reordered = true;
   return out;
+}
+
+/** The host url with ONE web tab more, shown, on the start page of the default
+ *  profile: what switching Browser on leaves (D1818). Null when the strip or
+ *  the shared pins (`pins`) have a web tab already. */
+export function hostUrlWithWebTab(hostUrl: string, pins: readonly string[] = []): string | null {
+  const p = parseHostUrl(hostUrl);
+  if ([...p.tabs, ...pins].some(isBrowserUrl)) return null;
+  return buildHostUrl([...p.tabs, startPageUrl()], p.tabs.length, p.right, p.pinned);
 }
 
 /** A desk row as `deskOpenStamp` reads it (the current-apps table's). */

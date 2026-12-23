@@ -67,6 +67,7 @@ import {
   AlertDialogTitle,
 } from "@platform/shadcn/ui/alert-dialog";
 import { openProfileDialog } from "../workspace/browser/ProfileDialogs";
+import { hostUrlWithWebTab } from "../workspace/workspace-lib";
 import { PERMISSION_LABELS } from "@apps/claude/protocol/summaries";
 import { PrefToggleRow, SettingRow, SettingSelect, usePrefWrite, type PrefControlProps } from "./SettingRow";
 
@@ -286,6 +287,19 @@ export function CanvasesControl({ prefs, onChange }: PrefControlProps) {
   );
 }
 
+/** Browser just went on: this window's address gets a web tab, which its
+ *  reload, or the restart (it restores each window by address), then shows
+ *  (D1818). Only in the app: a plain browser draws no web tab. */
+function showFirstWebTab(pins: readonly string[] | undefined): void {
+  try {
+    const top = (window.top ?? window) as Window & { webkit?: { messageHandlers?: unknown } };
+    const url = top.webkit?.messageHandlers ? hostUrlWithWebTab(top.location.pathname + top.location.search, pins) : null;
+    if (url) top.history.replaceState(null, "", url);
+  } catch {
+    /* no window to show it in: the switch is on all the same */
+  }
+}
+
 // BROWSER (D1801; tabs: SPEC §58, D1578): the shell reads it from
 // /api/config once, before its first render — so a saved change reloads the
 // TOP window (this page is itself a tab inside it). On a Mac it needs the
@@ -300,7 +314,9 @@ export function BrowserControl({ prefs, onChange }: PrefControlProps) {
   // Switched on after this run's engine started without profiles (D1749):
   // ask to restart at once; "Later" reloads into tabs without profiles.
   const [ask, setAsk] = useState<string | null>(null);
+  const pins = useRef<string[] | undefined>(undefined);
   const reloadTop = (now: boolean) => {
+    if (now) showFirstWebTab(pins.current);
     // The other windows reload with this one (D1803).
     announceBrowserSwitch(now);
     try {
@@ -341,6 +357,7 @@ export function BrowserControl({ prefs, onChange }: PrefControlProps) {
           if (now && !on) {
             // This document booted with it off: its reads are allowed from here on.
             seedBrowserOn({ browser_tabs_enabled: true });
+            pins.current = next.pinned_tabs;
             await refreshProfiles().catch(() => {});
             // Also when the open windows are on WebKit (an old "Chromium
             // engine" opt-out, D1801): tabs need Chromium windows.
@@ -368,6 +385,7 @@ export function BrowserControl({ prefs, onChange }: PrefControlProps) {
               onClick={(e) => {
                 e.preventDefault();
                 setAsk(null);
+                showFirstWebTab(pins.current);
                 restartForProfiles();
               }}
             >
