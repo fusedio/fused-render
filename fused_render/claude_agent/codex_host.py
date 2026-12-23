@@ -751,6 +751,13 @@ class _Host:
         # in `handshake` and nothing keyed on it is written before.
         self.sid = str(req.get("session_id") or "")
         self.resume = bool(self.sid)
+        # What Codex calls this session's thread: the same id, but for a
+        # thread started again before its first turn (`_match_grant`).
+        self.thread = agent_roots.codex_thread(self.sid) \
+            if self.sid and not agent._bad_id(self.sid) else self.sid
+        # Codex writes a thread down with its first turn: one without cannot
+        # be resumed.
+        self.turn_ran = self.resume
         self.lock = threading.RLock()
         self._out = _append_private(os.path.join(self.run_dir, "out.jsonl"))
         self.transcript_path = self._transcript_path()
@@ -904,7 +911,9 @@ class _Host:
         browser tools' grant matches (D1814). Here, between turns, because
         every road a message takes ends here (a card's "let Codex decide", a
         held or scheduled message that names no mode). The new CLI takes the
-        thread up before the old one is let go. "" when the turn may go; else
+        thread up before the old one is let go; a thread no turn has run on
+        cannot be taken up (Codex has no record of it), so it is started
+        again there, under the session's own id. "" when the turn may go; else
         why not, and the CLI that was up still is: the turn is failed then,
         never run in another mode than the one stored, and the next message
         tries again."""
@@ -925,8 +934,9 @@ class _Host:
         # its end is not the session's.
         self.peer = _Peer(cli)
         self.peer.start()
-        if not self.handshake(again=True) or self.peer.dead.is_set():
-            self.peer = old_peer
+        old_thread = self.thread
+        if not self.handshake(again=True) or self.peer.dead.is_set() or not self._keep_thread(old_thread):
+            self.peer, self.thread = old_peer, old_thread
             _end_cli(cli)
             return failed
         old_peer.on_notification = lambda method, params: None
@@ -947,6 +957,23 @@ class _Host:
             pass
         _end_cli(old_cli)
         return ""
+
+    def _keep_thread(self, before: str) -> bool:
+        """Write down a thread that is not the session's own id, for the next
+        host, the terminal and erase (`agent_roots.codex_thread`)."""
+        if self.thread == before:
+            return True
+        path = os.path.join(agent_roots.codex_dir(), "threads", self.sid)
+        try:
+            _private_dirs(os.path.dirname(path))
+            tmp = path + ".tmp"
+            with self.agent._private_open(tmp) as fh:
+                fh.write(self.thread)
+            os.replace(tmp, path)
+            return True
+        except OSError as exc:
+            sys.stderr.write("codex_host: cannot keep the thread id: %r\n" % (exc,))
+            return False
 
     def _attach(self) -> None:
         self.peer.on_notification = self._on_notification
@@ -1081,7 +1108,7 @@ class _Host:
         """`turn/start`'s params for this turn's prompt and the host's CURRENT
         model, effort and (clamped) policy pair. Caller holds the lock."""
         policy, sandbox = self._policy()
-        params = {"threadId": self.sid,
+        params = {"threadId": self.thread,
                   "input": [{"type": "text", "text": self.turn_text_sent}],
                   "approvalPolicy": policy,
                   "sandboxPolicy": dict(_SANDBOX_POLICY[sandbox])}
@@ -1126,13 +1153,14 @@ class _Host:
         turn = rpc.result.get("turn") if isinstance(rpc.result, dict) else None
         tid = str(turn.get("id") or "") if isinstance(turn, dict) else ""
         with self.lock:
+            self.turn_ran = True
             if not self.turn_open:
                 return
             self.turn_id = tid
             interrupt = self.interrupt_wanted and bool(tid)
         if interrupt:
             # A Stop that landed before the turn had an id (D6): sent now.
-            self.peer.request("turn/interrupt", {"threadId": self.sid, "turnId": tid})
+            self.peer.request("turn/interrupt", {"threadId": self.thread, "turnId": tid})
 
     def _announce_window(self) -> None:
         """`{type:system, subtype:status, context_window}` when the window
@@ -1497,7 +1525,7 @@ class _Host:
         with self.lock:
             # Another thread's traffic on this connection (a sub-agent Codex
             # spawned) is not this session's turn.
-            if isinstance(tid, str) and tid and self.sid and tid != self.sid:
+            if isinstance(tid, str) and tid and self.thread and tid != self.thread:
                 return
             if method == "item/agentMessage/delta":
                 self._delta("text", str(params.get("delta") or ""))
@@ -1958,7 +1986,7 @@ class _Host:
                     # reply is not waited for: the completion is the answer
                     # that matters, and `_reap_cancel` covers its absence.
                     self.peer.request("turn/interrupt",
-                                      {"threadId": self.sid, "turnId": turn_id})
+                                      {"threadId": self.thread, "turnId": turn_id})
                 self.reject_pending("cancelled")
         elif subtype == "set_model":
             # D7 / invariant 15: stored, used by the next `turn/start`,
@@ -2023,7 +2051,7 @@ class _Host:
         self.peer.notify("initialized")
         self._read_requirements()
         instructions = self._developer_instructions()
-        resume = self.resume or again
+        resume = self.resume or (again and self.turn_ran)
         step = "thread/resume" if resume else "thread/start"
         for attempt in (0, 1):
             policy, sandbox = self._policy()
@@ -2031,7 +2059,7 @@ class _Host:
             if instructions:
                 params["developerInstructions"] = instructions
             if resume:
-                params["threadId"] = self.sid
+                params["threadId"] = self.thread
             elif self.model:
                 params["model"] = self.model
             rpc = self.peer.request(step, params)
@@ -2044,10 +2072,15 @@ class _Host:
             if attempt or not self._learn_refusal(
                     str(rpc.error.get("message") or "")):
                 return False if again else self._handshake_failed(step, rpc)
-        if again:
-            return True
         reply = rpc.result if isinstance(rpc.result, dict) else {}
         thread = reply.get("thread") if isinstance(reply.get("thread"), dict) else {}
+        if again:
+            if not resume:
+                got = thread.get("id")
+                if not isinstance(got, str) or self.agent._bad_id(got):
+                    return False
+                self.thread = got
+            return True
         if not self.model:
             # An unnamed spawn (the scheduler, the apps API) lets Codex pick:
             # the init row, the D18 notice and every message then name the
@@ -2064,7 +2097,7 @@ class _Host:
                              "message": "no usable thread id in the reply: %r" % (got,)}
                 return self._handshake_failed(step, rpc)
             with self.lock:
-                self.sid = got
+                self.sid = self.thread = got
                 self.transcript_path = self._transcript_path()
             # The session-settings record (model, effort, backend — D2)
             # BEFORE anything names the id: copilot_host's order and reason.

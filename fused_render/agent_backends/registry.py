@@ -63,21 +63,30 @@ def default_id() -> str:
     return wanted if wanted in ids else ids[0]
 
 
+#: The agents other than Claude whose one-shot run has no tools for certain,
+#: so a call's words and page titles (untrusted text) can make it do nothing
+#: (D1814). Copilot: `--available-tools` is the list of the only tools the
+#: model is given, and ours names none that exists (checked against the real
+#: CLI, `agent_oneshot.COPILOT_NO_TOOLS`). Not Codex: `codex exec` keeps its
+#: shell, and no flag takes every tool away. Not Gemini: its tools stay
+#: offered behind a deny rule an admin policy outranks, and the CLI itself
+#: reads a file named `@path` in the prompt. Not OpenCode or Cursor: nothing
+#: certain is known.
+HELPER_AGENTS = ("copilot",)
+
+
 def helper_id() -> str:
     """The agent a background model call that belongs to no chat runs on (the
     browser's pills, a call's triage; D1814), or "" for none. Claude while it
     is switched on, as those helpers were built, whatever its health says; else
-    the person's default agent, and no other: what these calls carry (a call's
-    words, page and chat titles) goes only to an agent the person chose. ""
-    when that agent is none the app makes text calls on (`/api/ai`'s list:
-    not OpenCode, not Cursor)."""
+    the person's default agent when it is one of `HELPER_AGENTS`, and no other:
+    what these calls carry goes only to an agent the person chose."""
     if is_enabled(DEFAULT):
         return DEFAULT
-    from fused_render.server.common import AI_AGENT_PROVIDERS
     from fused_render.shell import prefs
 
     wanted = prefs.default_backend()
-    return wanted if is_enabled(wanted) and wanted in AI_AGENT_PROVIDERS else ""
+    return wanted if is_enabled(wanted) and wanted in HELPER_AGENTS else ""
 
 
 def disabled_error(backend_id: str) -> dict:

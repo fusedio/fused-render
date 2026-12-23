@@ -2365,7 +2365,7 @@ def _terminal_command(file: str, session_id: str = "", backend: str = "") -> dic
     elif backend == "codex":
         argv = ["codex"]
         if session_id:
-            argv += ["resume", session_id]
+            argv += ["resume", _agent_roots.codex_thread(session_id)]
     elif backend == "gemini":
         argv = ["gemini"]
         if session_id:

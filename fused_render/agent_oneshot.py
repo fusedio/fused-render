@@ -62,6 +62,7 @@ import logging
 import os
 import re
 import shutil
+import signal
 import subprocess
 import tempfile
 import uuid
@@ -720,8 +721,31 @@ def _decode(data) -> str:
     return str(data)
 
 
-def _reap_sync(proc) -> None:
-    proc.kill()
+def _kill_all(proc) -> None:
+    """Kill the CLI and everything under it: an npm install's `copilot` is a
+    node shim whose real CLI would live on. Not a process group: making one
+    forks (the spawn rule above). The tree is read before the root dies,
+    since its children cannot be found from it after."""
+    from fused_render import copilot_health
+    from fused_render.server.task_teardown import _descendants
+
+    under = _descendants(proc.pid)
+    try:
+        copilot_health.kill_tree(proc)      # Windows: the tree in one call
+    except OSError:
+        pass
+    for pid in under:
+        try:
+            os.kill(pid, getattr(signal, "SIGKILL", signal.SIGTERM))
+        except OSError:
+            pass
+
+
+def _reap_sync(proc, whole_tree: bool = False) -> None:
+    if whole_tree:
+        _kill_all(proc)
+    else:
+        proc.kill()
     try:
         proc.communicate(timeout=REAP_TIMEOUT_S)
     except subprocess.TimeoutExpired:
@@ -729,8 +753,10 @@ def _reap_sync(proc) -> None:
                        "one-shot", proc.pid, REAP_TIMEOUT_S)
 
 
-def run_sync(spec: OneShot, timeout: float) -> str:
-    """Blocking run (the recap's). Raises OneShotError; `cleanup` always runs."""
+def run_sync(spec: OneShot, timeout: float, whole_tree: bool = False) -> str:
+    """Blocking run (the recap's). Raises OneShotError; `cleanup` always runs.
+    `whole_tree`: a run out of time is ended with everything it started (the
+    browser's helper calls, D1814)."""
     try:
         try:
             proc = subprocess.Popen(
@@ -746,7 +772,7 @@ def run_sync(spec: OneShot, timeout: float) -> str:
         except subprocess.TimeoutExpired:
             # Killed rather than left to finish: the answer is already
             # unwanted, and an abandoned CLI would keep burning tokens.
-            _reap_sync(proc)
+            _reap_sync(proc, whole_tree)
             raise OneShotError(
                 "timeout", f"the {spec.backend} CLI did not answer within {timeout:.0f}s")
         return spec.parse(_decode(out), _decode(err), proc.returncode)

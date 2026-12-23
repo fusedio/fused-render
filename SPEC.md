@@ -15991,9 +15991,11 @@ nothing of this section is drawn.
   name, Gemini's by its call id).
   The background model calls that belong to no chat (the pills' refine, a
   call's triage) run on Claude while it is switched on, exactly as before;
-  with Claude off, on the person's default agent and no other, on its cheapest
-  known model, fewer an hour, each killed after 20 s (`registry.helper_id`;
-  none on OpenCode or Cursor). Meeting notes run in the tab's
+  with Claude off, on the person's default agent when its one-shot run has no
+  tools for certain, since they carry other people's words: Copilot, on its
+  cheapest known model, fewer an hour, each killed after 20 s
+  (`registry.HELPER_AGENTS`). Any other default agent makes no such call:
+  the pills are the local ones and the local triage decides. Meeting notes run in the tab's
   chat, on its agent. A question's look-only breakout stays Claude's: with
   Claude off nothing runs by itself, its buttons hand the question to the
   tab's chat, "Call lookups" is not in Settings, and "Codex, …" wakes it as

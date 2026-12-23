@@ -90,6 +90,19 @@ def codex_dir() -> str:
     return os.path.join(home, "codex")
 
 
+def codex_thread(session_id: str) -> str:
+    """Codex's own id for the thread of a session: the session's id, unless
+    the host had to start the thread again before any turn ran on it
+    (codex_host `_match_grant`), which mints another."""
+    if not session_id or os.path.basename(session_id) != session_id or session_id in (".", ".."):
+        return session_id
+    try:
+        with open(os.path.join(codex_dir(), "threads", session_id), encoding="utf-8") as fh:
+            return fh.read().strip() or session_id
+    except (OSError, ValueError):
+        return session_id
+
+
 def codex_cli_home() -> str:
     """Codex CLI's OWN home: `CODEX_HOME`, else `~/.codex` — the rule
     `codex_health.config_dir` applies, for a reader that cannot import the

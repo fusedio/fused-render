@@ -120,6 +120,9 @@ OFF, STARTING, LISTENING, ERROR = "off", "starting", "listening", "error"
 
 OFF_NOTE = ("Listening is off for this tab. Ask the person to turn on Listen in the "
             "tab's bar, or call browser_listen with on: true (they approve it).")
+#: The tab in front is being listened to, but another chat drives it (D1814).
+OTHER_CHATS_CALL = ("The tab in front is being listened to, but it is another chat's tab: if the person means "
+                    "that call, call browser_use_tab with which: on_screen, then read the transcript again.")
 NOT_ENABLED = "Claude on calls is off (Settings → Experimental flags → Claude on calls)."
 NO_TAB = "No browser tab to listen to: open the call in a browser tab first."
 NO_PAGE = "The browser tab shows no page to listen to."
@@ -2566,6 +2569,12 @@ def tool(body: dict, main=None) -> dict:
                 if "error" in out:
                     raise Refused(out["error"], 409)
                 return out
+        try:
+            front = drive._find_tab(main)
+        except Exception:  # noqa: BLE001 — it only words the refusal
+            front = None
+        if front is not None and session_of(front.owner, front.vid) is not None:
+            raise Refused(OTHER_CHATS_CALL, 409)      # any other front tab was read above
         raise Refused(OFF_NOTE, 409)
     if not tabs:
         raise Refused(NO_TAB, 409)

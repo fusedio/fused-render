@@ -1441,12 +1441,33 @@ def test_a_chat_can_always_stop_what_it_started(monkeypatch):
 def test_a_new_chat_on_a_tab_an_earlier_chat_drove_reads_it(monkeypatch):
     """The person opens a new chat on the tab and presses the ear. The tab's address names the new chat from its
     start (`attachWebChat`); the earlier one is still bound to the tab, and both may read it."""
-    from fused_render import browser_views
+    import sys
+    from types import SimpleNamespace
+
+    import fused_render
 
     views, _started, tool, drive = _chats_tabs(monkeypatch, "w1", {"w1"})
     owner = drive._BOUND["chat-aa"][0]()
-    monkeypatch.setattr(browser_views, "chat_tab", lambda chat: (owner, "w1") if chat == "chat-nn" else None)
+    # A stand-in for the native module, which needs PyObjC.
+    native = SimpleNamespace(chat_tab=lambda chat: (owner, "w1") if chat == "chat-nn" else None)
+    monkeypatch.setitem(sys.modules, "fused_render.browser_views", native)
+    monkeypatch.setattr(fused_render, "browser_views", native, raising=False)
     monkeypatch.setattr(drive, "_chat_tab", _REAL_CHAT_TAB)
     assert tool("transcript", "chat-nn")["lines"] == ["w1"] and tool("transcript", "chat-aa")["lines"] == ["w1"]
     with pytest.raises(bl.Refused):
         tool("transcript", "chat-cc")                        # a chat that is not on that tab
+
+
+def test_a_call_heard_on_another_chats_tab_says_how_to_reach_it(monkeypatch):
+    """The person pressed the ear on the tab in front, which still names an older chat: "off" would be false."""
+    _views, _started, tool, drive = _chats_tabs(monkeypatch, "w2", {"w2"})
+    for chat in ("chat-cc", "chat-aa"):
+        with pytest.raises(bl.Refused) as exc:
+            tool("transcript", chat)
+        assert str(exc.value) == bl.OTHER_CHATS_CALL and "browser_use_tab" in str(exc.value)
+    drive._bind("chat-cc", drive._Tab(drive._BOUND["chat-bb"][0](), "w2", lambda fn: fn()))    # as browser_use_tab does
+    assert tool("transcript", "chat-cc")["lines"] == ["w2"]
+    _views, _started, tool, _drive = _chats_tabs(monkeypatch, "w2", set())
+    with pytest.raises(bl.Refused) as exc:
+        tool("transcript", "chat-cc")
+    assert str(exc.value) == bl.OFF_NOTE

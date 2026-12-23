@@ -735,8 +735,7 @@ _WORKER: dict = {"thread": None}
 CLI_CALL_TIMEOUT_S = 20.0
 #: The cheapest models the catalog names, best first; none of them on the
 #: account's own list: that agent's default model.
-HELPER_MODELS = {"codex": ("gpt-6-luna",), "copilot": ("gpt-5.4-mini",),
-                 "gemini": ("gemini-2.5-flash-lite", "gemini-2.5-flash")}
+HELPER_MODELS = {"copilot": ("gpt-5.4-mini",)}
 #: Refines an hour for a helper other than Claude, whose calls spend the
 #: person's own quota (Copilot premium requests). Kept low; the owner may
 #: raise it (the call triage's is `browser_live_pills.CLI_TRIAGE_PER_HOUR`).
@@ -753,13 +752,15 @@ def _default_call(prompt: str, system_prompt: str, timeout: float) -> str:
         raise RuntimeError("no agent for background calls")
     if backend != "claude":
         # No Claude: the person's own agent, tool-less and session-free, as
-        # the session recaps run it (`agent_oneshot`, D1433; D1814).
+        # the session recaps run it (`agent_oneshot`, D1433). Only one that
+        # is tool-less for certain (`registry.HELPER_AGENTS`, D1814), and
+        # with no `@` a CLI could read as "include this file".
         from fused_render import agent_oneshot
 
         ids = registry.get(backend).model_ids(discovered=True)
         model = next((m for m in HELPER_MODELS.get(backend, ()) if m in ids), "")
-        spec = agent_oneshot.prepare(backend, model, system_prompt, prompt, effort="low")
-        return agent_oneshot.run_sync(spec, CLI_CALL_TIMEOUT_S)
+        spec = agent_oneshot.prepare(backend, model, system_prompt, prompt.replace("@", "\uff20"), effort="low")
+        return agent_oneshot.run_sync(spec, CLI_CALL_TIMEOUT_S, whole_tree=True)
     return _fused_ai().text(prompt, model="haiku", effort="low",
                             system_prompt=system_prompt, timeout=timeout)
 
