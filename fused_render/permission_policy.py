@@ -89,8 +89,9 @@ _EXEC_PATH_RE = re.compile("|".join((
     r"(?:^|/)\.envrc$",
     r"(?:^|/)\.github/workflows/",
     # home-folder files that run code at login, at startup, on a schedule or on the next git/python run (D1808)
-    r"(?:^|/)\.(?:bashrc|bash_profile|bash_login|bash_logout|profile|zshrc|zprofile|zshenv|zlogin|zlogout)$",
-    r"(?:^|/)\.config/(?:fish|autostart|systemd/user|hypr|git/config)(?:/|$)",
+    r"(?:^|/)\.(?:bashrc|bash_profile|bash_login|bash_logout|bash_aliases|profile|zshrc|zprofile|zshenv|zlogin|zlogout|xinitrc|xprofile|pam_environment)$",
+    r"(?:^|/)\.config/(?:fish|autostart|systemd/user|hypr|git/config|environment\.d)(?:/|$)",
+    r"(?:^|/)\.pre-commit-config\.yaml$",
     r"(?:^|/)\.local/(?:bin|share/applications)/",
     r"(?:^|/)Library/LaunchAgents/",
     r"(?:^|/)\.gitconfig$",
@@ -123,6 +124,218 @@ def _within(path: str, cwd: str) -> bool:
         return False
 
 
+#: Why a delete that git cannot restore asks (D1810).
+DELETE_RULE = "deletes files git can't restore"
+_DELETERS = frozenset({"rm", "unlink", "shred", "truncate"})
+_EXEC_FLAGS = frozenset({"-exec", "-execdir", "-ok", "-okdir"})
+_VAR_WORD = re.compile(r"[A-Za-z_]\w*=")
+#: Words that open or close a compound command; the command they lead is the real one.
+_KEYWORDS = frozenset({"{", "}", "!", "then", "do", "else", "elif", "while", "until", "if", "builtin",
+                       "fi", "done", "esac"})
+#: Wrapper programs and their options, as (short flags, short flags that take a value,
+#: long flags, long flags that take a value). An option not listed makes the command unseen.
+_WRAPPERS = {
+    "env": ("i0v", "uC", ("ignore-environment", "null", "debug"), ("unset", "chdir")),
+    "time": ("pva", "fo", ("portability", "verbose", "append"), ("format", "output")),
+    "nohup": ("", "", (), ()),
+    "exec": ("cl", "a", (), ()),
+    "command": ("pvV", "", (), ()),
+    "nice": ("0123456789", "n", (), ("adjustment",)),
+    "timeout": ("v", "sk", ("foreground", "preserve-status", "verbose"), ("signal", "kill-after")),
+    "stdbuf": ("", "ioe", (), ("input", "output", "error")),
+    "setsid": ("cfw", "", ("ctty", "fork", "wait"), ()),
+    "flock": ("sxenuo", "wE", ("shared", "exclusive", "unlock", "nonblock", "nb", "no-fork"),
+              ("timeout", "wait", "conflict-exit-code")),
+    "ionice": ("t", "cn", ("ignore",), ("class", "classdata")),
+}
+#: Launchers that start the words after their options as a command.
+_XARGS = ("0rtpxo", "IiLlnPsdEa", ("null", "no-run-if-empty", "verbose", "interactive", "open-tty", "exit"),
+          ("max-args", "max-procs", "max-lines", "max-chars", "delimiter", "arg-file", "replace", "eof"))
+_WATCH = ("bcdegpqtvx", "n", ("beep", "color", "exec", "errexit", "no-title"), ("interval",))
+#: Programs that run another command in a way that is not followed here.
+_OPAQUE = frozenset({"parallel", "ssh", "strace", "ltrace", "systemd-run", "unshare", "nsenter", "chroot",
+                     "taskset", "chrt", "busybox", "script", "su", "runuser", "xvfb-run", "dbus-run-session",
+                     "gdb", "valgrind", "perf", "entr", "at", "batch", "pkexec", "uvx", "pipx", "just", "task",
+                     "rake", "tox", "nox", "poetry", "pdm", "hatch", "pipenv", "gradle", "mvn", "ninja"})
+_SHELL_C = re.compile(r"-[a-zA-Z]*c[a-zA-Z]*\Z")
+
+
+def _opts(args: list, spec: tuple, tool: str) -> tuple:
+    """`(words after the options, {option: value})` for `tool`'s options as `spec` lists them.
+    An option `spec` does not list, or a value that is missing, raises `_Unseen`."""
+    short0, short1, long0, long1 = spec
+    given, i = {}, 0
+    while i < len(args):
+        arg = args[i]
+        if arg == "--":
+            i += 1
+            break
+        if not arg.startswith("-") or arg == "-":
+            break
+        if arg.startswith("--"):
+            name, eq, value = arg[2:].partition("=")
+            if name in long1:
+                if not eq:
+                    i += 1
+                    if i >= len(args):
+                        raise _Unseen("%s is missing an option's value" % tool)
+                    value = args[i]
+                given[name] = value
+            elif not (name in long0 and not eq):
+                raise _Unseen("%s is given an option that is not understood: %s" % (tool, arg[:40]))
+        else:
+            for j, ch in enumerate(arg[1:], 1):
+                if ch in short1:
+                    value = arg[j + 1:]
+                    if not value:
+                        i += 1
+                        if i >= len(args):
+                            raise _Unseen("%s is missing an option's value" % tool)
+                        value = args[i]
+                    given[ch] = value
+                    break
+                if ch not in short0:
+                    raise _Unseen("%s is given an option that is not understood: %s" % (tool, arg[:40]))
+        i += 1
+    return args[i:], given
+
+
+def _is_system_program(path: str, cwd: str = "") -> bool:
+    """Whether `path`, with `..` and symlinks resolved (a relative one against `cwd`),
+    is under a trusted system folder."""
+    if not os.path.isabs(path):
+        if not cwd:
+            return False
+        path = os.path.join(cwd, path)
+    return os.path.realpath(path).startswith(_SYSTEM_DIRS)
+
+
+def _peel(argv: list, cwd: str = "") -> tuple:
+    """`(argv, assignments, folders)`: `argv` without leading `VAR=value` words, shell
+    keywords and wrapper programs (`env`, `nice -n 10`, `timeout 5` ...); the
+    assignments seen on the way; the folders an `env -C` names."""
+    argv, assigns, folders = list(argv), [], []
+    while argv:
+        if _VAR_WORD.match(argv[0]):
+            assigns.append(argv.pop(0))
+        elif argv[0] in _KEYWORDS:
+            argv.pop(0)
+        elif os.path.basename(argv[0]) in _WRAPPERS:
+            if "/" in argv[0] and not _is_system_program(argv[0], cwd):
+                raise _Unseen("%s is a program at a path, not the system wrapper of that name" % argv[0][:40])
+            name = os.path.basename(argv.pop(0))
+            argv, given = _opts(argv, _WRAPPERS[name], name)
+            folders += [given[k] for k in ("C", "chdir") if k in given]
+            if name in ("timeout", "flock") and argv:
+                argv.pop(0)                          # the duration, the lock file
+        else:
+            break
+    return argv, assigns, folders
+
+
+def _exec_commands(rest: list) -> list:
+    """The commands a `find` runs with `-exec` and its kin (each up to `;` or `+`)."""
+    out = []
+    for i, arg in enumerate(rest):
+        if arg in _EXEC_FLAGS:
+            cmd = []
+            for word in rest[i + 1:]:
+                if word in (";", "+"):
+                    break
+                cmd.append(word)
+            out.append(cmd)
+    return out
+
+
+def _shell_code(args: list) -> list:
+    """The inline commands a shell is given with `-c` (also bundled: `-xc`, `-ec`)."""
+    return [args[i + 1] for i, arg in enumerate(args[:-1]) if _SHELL_C.match(arg)]
+
+
+def _git_sub(args: list) -> tuple:
+    """`(sub-command, its arguments)` of a `git` call."""
+    i = 0
+    while i < len(args):
+        if args[i] in ("-C", "-c", "--git-dir", "--work-tree", "--namespace"):
+            i += 2
+        elif args[i].startswith("-"):
+            i += 1
+        else:
+            return args[i], args[i + 1:]
+    return "", []
+
+
+def _truncates(command: str) -> bool:
+    """A command that is only a redirection (`> f`, `: > f`, `true > f`, `cat /dev/null > f`) empties the file."""
+    try:
+        lexer = shlex.shlex(command.replace("\n", " ; "), posix=True, punctuation_chars=True)
+        lexer.whitespace_split = True
+        lexer.commenters = ""
+        tokens = list(lexer)
+    except ValueError:
+        return False
+    words, clobbers = [], False
+    for token in tokens + [";"]:
+        if token in _SEPARATORS:
+            if clobbers and words in ([], [":"], ["true"], ["false"], ["cat", "/dev/null"]):
+                return True
+            words, clobbers = [], False
+        elif token in (">", ">|"):
+            clobbers = True
+            words.append(None)
+        elif words and words[-1] is None:
+            words.pop()                              # the redirect's target
+        elif not all(ch in "<>&|" for ch in token):
+            words.append(token)
+    return False
+
+
+def _argv_deletes(argv: list, depth: int) -> bool:
+    try:
+        argv, _, _ = _peel(argv)
+    except _Unseen:
+        return False                                 # `_segment` reports an option it cannot parse
+    if not argv:
+        return False
+    name, rest = os.path.basename(argv[0]), argv[1:]
+    if name in _DELETERS:
+        return True
+    if name == "rsync":
+        return any(re.match(r"--(?:del\b|delete|remove-source-files)", a) for a in rest)
+    if name == "git":
+        sub, args = _git_sub(rest)
+        force = any(a == "--force" or (a.startswith("-") and not a.startswith("--") and "f" in a) for a in args)
+        return force and sub in ("clean", "rm")
+    if name == "find":
+        return "-delete" in rest or any(_argv_deletes(cmd, depth + 1) for cmd in _exec_commands(rest))
+    if name == "xargs":
+        try:
+            return _argv_deletes(_opts(rest, _XARGS, name)[0], depth + 1)
+        except _Unseen:
+            return False
+    if name in ("eval", "watch"):
+        if name == "watch":
+            try:
+                rest = _opts(rest, _WATCH, name)[0]
+            except _Unseen:
+                return False
+        return _deletes(" ".join(rest), depth + 1)
+    if name in _SHELLS:
+        return any(_deletes(code, depth + 1) for code in _shell_code(rest))
+    return False
+
+
+def _deletes(command: str, depth: int = 0) -> bool:
+    """Whether any simple command in `command` removes or empties files: `rm`,
+    `unlink`, `shred`, `truncate`, `find -delete` / `-exec rm`, `xargs rm`,
+    `git clean -f`, `git rm -f`, `rsync --delete`, a bare `> file`, also behind
+    wrappers, shell keywords and inside `bash -c '...'` and `eval`. Text it
+    cannot take apart counts as yes."""
+    if depth > _MAX_DEPTH:
+        return True
+    return _truncates(command) or any(_argv_deletes(argv, depth) for argv in _words(command))
+
+
 def hard_ask(tool: str, tool_input: dict, cwd: str) -> str | None:
     """The reason this call must always get a card, or None. (D1805)"""
     if tool == "Bash":
@@ -134,6 +347,8 @@ def hard_ask(tool: str, tool_input: dict, cwd: str) -> str | None:
                 return why
         if _SECRET_RE.search(command):
             return "touches credentials"
+        if _deletes(command) and not _safe_command(command, cwd):
+            return DELETE_RULE
         return None
     paths = [tool_input[k] for k in _PATH_KEYS if isinstance(tool_input.get(k), str)]
     for path in paths:
@@ -236,9 +451,12 @@ def _clean_tracked_files(files: list, cwd: str) -> bool:
     env = dict(os.environ, GIT_OPTIONAL_LOCKS="0")
     base = ["git", "--literal-pathspecs", "-c", "core.fsmonitor=false", "-C", cwd]
     try:
-        tracked = subprocess.run(base + ["ls-files", "--error-unmatch", "--"] + files,
+        # `-v` tags each file; only `H` (cached, nothing hidden) counts, so a file marked
+        # assume-unchanged (`h`) or skip-worktree (`S`) never passes as clean.
+        tracked = subprocess.run(base + ["ls-files", "-v", "--error-unmatch", "--"] + files,
                                  capture_output=True, timeout=_GIT_TIMEOUT, env=env)
-        if tracked.returncode != 0:
+        lines = tracked.stdout.decode("utf-8", "replace").splitlines()
+        if tracked.returncode != 0 or not lines or any(not line.startswith("H ") for line in lines):
             return False
         status = subprocess.run(base + ["status", "--porcelain", "--"] + files,
                                 capture_output=True, timeout=_GIT_TIMEOUT, env=env)
@@ -341,6 +559,14 @@ class _Unseen(Exception):
     """The code this command runs cannot be shown whole; the message says why."""
 
 
+class _Rule(_Unseen):
+    """Code that is shown but trips a hard rule; `rule` is the rule's reason."""
+
+    def __init__(self, rule: str, message: str):
+        super().__init__(message)
+        self.rule = rule
+
+
 _PY_RE = re.compile(r"(?:python|pypy)[\d.]*\Z")
 _SHELLS = frozenset({"bash", "sh", "zsh", "dash", "ksh"})
 #: Interpreter -> (flags that take the next word, flags whose next word is inline code).
@@ -351,12 +577,35 @@ _INTERPRETERS = {
     "ruby": (("-r", "-I"), ("-e",)),
     "perl": (("-I", "-M"), ("-e", "-E")),
     "python": (("-W", "-X"), ("-c",)),
-    "shell": ((), ("-c", "-lc", "-ic", "-cl")),
+    "shell": (("-o", "+o", "-O", "+O", "--rcfile", "--init-file"), ("-c", "-lc", "-ic", "-cl")),
 }
-_WRAPPERS = frozenset({"env", "time", "nohup", "exec", "command", "nice", "timeout", "stdbuf"})
 _PKG_MANAGERS = frozenset({"npm", "pnpm", "yarn", "bun"})
 _PKG_SHORTHANDS = frozenset({"test", "t", "start", "stop", "restart", "build"})
-_PKG_ELSEWHERE = frozenset({"--prefix", "-C", "--cwd", "--filter", "-F", "--workspace", "-w", "--dir", "--cd"})
+#: Options that run a package manager in a workspace, or in several at once: the
+#: script that runs is not the root one, so it is never read (also `--x=y`, `-xy`).
+_PKG_ELSEWHERE = ("--filter", "-F", "--filter-prod", "--workspace", "-w", "--workspace-root", "-W")
+_PKG_MANY = frozenset({"-r", "--recursive", "--workspaces", "-ws"})
+#: Options that name the folder a command runs in; fine only when it is the working folder itself.
+_MOVE_FLAGS = ("--prefix", "-C", "--cwd", "--dir", "--directory", "--cd", "--project")
+#: Sub-commands that run a package nobody has read, or a workspace's script.
+_PKG_UNSEEN = frozenset({"exec", "dlx", "x", "create", "workspace", "workspaces"})
+_INSTALLS = frozenset({"install", "i", "ci", "add", "install-test", "it", "install-ci-test", "cit", "update", "up",
+                       "upgrade", "remove", "rm", "uninstall", "un", "unlink", "dedupe", "prune", "link", "ln"})
+_LIFECYCLE = ("preinstall", "install", "postinstall", "prepare")
+#: Variables that change what code a program loads.
+_LOAD_ENV = re.compile(
+    r"(?:PYTHON(?:STARTUP|PATH|HOME|USERBASE|INSPECT)|NODE_(?:OPTIONS|PATH)|LD_(?:PRELOAD|LIBRARY_PATH|AUDIT)"
+    r"|DYLD_\w+|RUBY(?:OPT|LIB)|PERL5(?:OPT|LIB)|BASH_ENV|ENV|PATH|IFS"
+    # programs a tool starts for itself
+    r"|MAKEFILES|MAKEFLAGS|MFLAGS|GNUMAKEFLAGS|GIT_(?:EXTERNAL_DIFF|SSH|SSH_COMMAND|ASKPASS|PAGER|EDITOR"
+    r"|SEQUENCE_EDITOR|PROXY_COMMAND|CONFIG_\w+|EXEC_PATH|TEMPLATE_DIR)|SSH_ASKPASS|PAGER|EDITOR|VISUAL"
+    r"|BUN_\w+|(?i:npm_config_\w+|yarn_\w+))\Z")
+#: Interpreter -> flags whose value is a local file the program loads before its own code.
+_PRELOAD = {"node": ("-r", "--require", "--import", "--loader", "--experimental-loader"),
+            "nodejs": ("-r", "--require", "--import", "--loader", "--experimental-loader"),
+            "tsx": ("-r", "--require", "--import"), "ruby": ("-r",)}
+#: Interpreter -> flags that add a folder to the load path.
+_LOADPATH = {"ruby": ("-I",), "perl": ("-I",)}
 _JS_EXT = (".js", ".mjs", ".cjs", ".ts", ".mts", ".cts", ".jsx", ".tsx")
 _SYSTEM_DIRS = ("/bin/", "/sbin/", "/usr/", "/opt/homebrew/", "/System/", "/lib/")
 _SEPARATORS = frozenset({";", ";;", "&&", "||", "|", "&", "|&", "(", ")"})
@@ -390,6 +639,7 @@ class _Seen:
         self.size = 0
         self.files: set = set()
         self._git = None            # (repo toplevel, {real path: state}) once asked
+        self.moved = ""             # why relative paths stop meaning the folder (set by a `cd`)
 
     def add(self, label: str, body: str) -> None:
         self.size += len(label) + len(body)
@@ -398,8 +648,14 @@ class _Seen:
         self.blocks.append("--- %s ---\n%s" % (label, body.rstrip("\n")))
 
     # -- files
+    def guard(self) -> None:
+        """Refuse to resolve code once the command has moved to another folder."""
+        if self.moved:
+            raise _Unseen(self.moved)
+
     def read(self, path: str) -> tuple:
         """`(real path, path relative to the folder, text)` of a text file inside the folder."""
+        self.guard()
         if not path or re.search(r"[$`*?\[\]{}]|://", path):
             raise _Unseen("it runs a file whose path is not literal: %s" % path[:60])
         if _SECRET_RE.search(path):
@@ -426,11 +682,16 @@ class _Seen:
             raise _Unseen("it runs a binary file: %s" % rel[:80]) from None
         return real, rel, text
 
-    def file(self, path: str, role: str = "file") -> str:
+    def file(self, path: str, role: str = "file", shell=None, depth: int = 0) -> str:
+        """Show a file. `shell` says it is run by a shell (None: by its shebang or name);
+        a shell body is a command like any other: the hard rules judge it and what it
+        starts is resolved in turn."""
         real, rel, text = self.read(path)
         if real not in self.files:
             self.files.add(real)
             self.add("%s %s (%s)" % (role, rel, self.state(real)), text)
+            if shell if shell is not None else _looks_shell(rel, text):
+                _command(self, text, depth + 1)
         return text
 
     # -- git
@@ -491,6 +752,50 @@ class _Seen:
         return out
 
 
+_SHELL_SHEBANG = re.compile(r"#!\s*(?:\S*/)?(?:env\s+(?:-\S+\s+)*)?(?:ba|z|da|k)?sh\b")
+
+
+def _looks_shell(rel: str, text: str) -> bool:
+    return bool(_SHELL_SHEBANG.match(text) or rel.endswith((".sh", ".bash", ".zsh", ".ksh")))
+
+
+def _body_rules(seen: _Seen, text: str) -> None:
+    """A shell body the command runs is a command like any other: the same hard
+    rules (credentials, sudo, deletes git cannot restore ...) judge it, in the
+    folder it runs in."""
+    why = hard_ask("Bash", {"command": text}, seen.cwd)
+    if why:
+        raise _Rule(why, "a script it runs trips a rule: %s" % why)
+
+
+def _is_cwd(seen: _Seen, target: str) -> bool:
+    """Whether the literal path `target` is the working folder itself."""
+    if not target or re.search(r"[$`*?\[\]{}~]", target):
+        return False
+    try:
+        return os.path.realpath(os.path.join(seen.cwd, target)) == os.path.realpath(seen.cwd)
+    except (OSError, ValueError):
+        return False
+
+
+def _moves(seen: _Seen, tool: str, args: list) -> None:
+    """Raise when an option makes `tool` run somewhere other than the working folder."""
+    for i, arg in enumerate(args):
+        if arg == "--":
+            return
+        for flag in _MOVE_FLAGS:
+            if arg == flag:
+                value = args[i + 1] if i + 1 < len(args) else ""
+            elif arg.startswith(flag + "="):
+                value = arg.split("=", 1)[1]
+            elif len(flag) == 2 and arg.startswith(flag):
+                value = arg[2:]                      # `-Csub`
+            else:
+                continue
+            if not _is_cwd(seen, value):
+                raise _Unseen("%s runs in another folder" % tool)
+
+
 def _package_scripts(seen: _Seen) -> dict:
     try:
         _, _, text = seen.read("package.json")
@@ -500,15 +805,36 @@ def _package_scripts(seen: _Seen) -> dict:
     return {k: v for k, v in scripts.items() if isinstance(v, str)} if isinstance(scripts, dict) else {}
 
 
-def _package_script(seen: _Seen, name: str, depth: int) -> None:
-    scripts = _package_scripts(seen)
-    if name not in scripts:
-        raise _Unseen("package.json has no script %r" % name)
-    for key in ("pre" + name, name, "post" + name):
+def _show_scripts(seen: _Seen, scripts: dict, keys, depth: int) -> None:
+    for key in keys:
         if key in scripts:
             seen.add("package.json script %s (%s)" % (key, seen.state(os.path.realpath(
                 os.path.join(seen.cwd, "package.json")))), scripts[key])
             _command(seen, scripts[key], depth + 1)
+
+
+def _package_script(seen: _Seen, name: str, depth: int) -> None:
+    scripts = _package_scripts(seen)
+    if name not in scripts:
+        raise _Unseen("package.json has no script %r" % name)
+    _show_scripts(seen, scripts, ("pre" + name, name, "post" + name), depth)
+
+
+def _lifecycle(seen: _Seen, tool: str, depth: int) -> None:
+    """An install runs the project's own lifecycle scripts; show them (a dependency's own are not)."""
+    if not os.path.isfile(os.path.join(seen.cwd, "package.json")):
+        return
+    keys = list(_LIFECYCLE)
+    if tool == "npm":
+        keys += ["prepublish", "preprepare", "postprepare"]
+    _show_scripts(seen, _package_scripts(seen), keys, depth)
+
+
+#: Targets that configure make instead of naming something to build.
+_MAKE_SPECIAL = frozenset({".PHONY", ".SUFFIXES", ".DEFAULT", ".PRECIOUS", ".INTERMEDIATE", ".SECONDARY",
+                           ".SECONDEXPANSION", ".DELETE_ON_ERROR", ".IGNORE", ".LOW_RESOLUTION_TIME", ".SILENT",
+                           ".EXPORT_ALL_VARIABLES", ".NOTPARALLEL", ".ONESHELL", ".POSIX", ".WAIT"})
+_MAKE_IMPLICIT = re.compile(r"%|\.\w+(?:\.\w+)?\Z")
 
 
 def _make_rules(text: str) -> tuple:
@@ -526,30 +852,34 @@ def _make_rules(text: str) -> tuple:
         if not match:
             continue
         targets = match.group(1).split()
-        if all(t.startswith(".") for t in targets):
+        if all(t in _MAKE_SPECIAL for t in targets):
             continue
         for target in targets:
             rules.setdefault(target, ([], []))
             rules[target][0].extend(match.group(2).split())
-        default = default or next((t for t in targets if not t.startswith(".")), "")
+        default = default or next((t for t in targets if not t.startswith(".") and "%" not in t), "")
         current = targets
     return rules, default
 
 
 def _make(seen: _Seen, args: list, depth: int) -> None:
+    seen.guard()
+    _moves(seen, "make", args)
     makefile, targets, skip = "", [], False
     for i, arg in enumerate(args):
         if skip:
             skip = False
-        elif arg in ("-C", "--directory", "--include-dir", "-I") or arg.startswith(("--directory=", "-C")):
-            raise _Unseen("make runs in another folder")
+        elif arg in ("--include-dir", "-I") or arg.startswith(("--include-dir=", "-I")):
+            raise _Unseen("make reads makefiles from another folder")
+        elif _VAR_WORD.match(arg):
+            raise _Unseen("make sets a variable on its command line")
         elif arg in ("-f", "--file", "--makefile"):
             makefile, skip = args[i + 1] if i + 1 < len(args) else "", True
         elif arg.startswith(("--file=", "--makefile=")):
             makefile = arg.split("=", 1)[1]
         elif arg == "-j" and i + 1 < len(args) and args[i + 1].isdigit():
             skip = True
-        elif not arg.startswith("-") and "=" not in arg:
+        elif not arg.startswith("-"):
             targets.append(arg)
     if not makefile:
         makefile = next((n for n in ("GNUmakefile", "makefile", "Makefile")
@@ -557,13 +887,25 @@ def _make(seen: _Seen, args: list, depth: int) -> None:
     if not makefile:
         raise _Unseen("make has no Makefile to read")
     text = seen.read(makefile)[2]
+    if re.search(r"^[ \t]*-?(?:s?include)\b", text, re.M):
+        raise _Unseen("the Makefile includes other makefiles")
+    if re.search(r"^[ \t]*(?:export\s+)?SHELL\s*[:?+]?=", text, re.M):
+        raise _Unseen("the Makefile sets its own SHELL")
     rules, default = _make_rules(text)
     done: set = set()
 
+    implicit = any(_MAKE_IMPLICIT.match(t) for t in rules)      # pattern and suffix rules
+
     def visit(target: str, level: int) -> None:
-        if target in done or target not in rules:
-            if target not in rules and level == 0:
-                raise _Unseen("the Makefile has no target %r" % target)
+        if level and re.search(r"[$%*?\[\]|]", target):
+            raise _Unseen("a Makefile prerequisite is not a literal name: %s" % target[:60])
+        if target not in rules and level == 0:
+            raise _Unseen("the Makefile has no target %r" % target)
+        if target not in rules:
+            if implicit or not os.path.isfile(os.path.join(seen.cwd, target)):
+                raise _Unseen("a Makefile prerequisite has no rule that can be read: %s" % target[:60])
+            return
+        if target in done:
             return
         done.add(target)
         if level > _MAX_DEPTH:
@@ -574,7 +916,10 @@ def _make(seen: _Seen, args: list, depth: int) -> None:
         seen.add("Makefile target %s (%s)" % (target, seen.state(os.path.realpath(
             os.path.join(seen.cwd, makefile)))), "\n".join(recipe) or "(no recipe)")
         for line in recipe:
-            _command(seen, line.lstrip("@-+ "), depth + 1)
+            line = line.lstrip("@-+ ")
+            if re.match(r"\$(?!\(MAKE\)|\{MAKE\})", line):
+                raise _Unseen("a recipe line starts with a variable")
+            _command(seen, line, depth + 1)
 
     for target in targets or [default]:
         if not target:
@@ -598,6 +943,7 @@ def _setup_files(seen: _Seen, config: str) -> None:
 def _tests(seen: _Seen, runner: str) -> None:
     """A test run executes the project's test setup and whatever test files the
     agent has just written (untracked or uncommitted)."""
+    seen.guard()
     if runner == "pytest":
         for conftest in ("conftest.py", "tests/conftest.py", "test/conftest.py"):
             if os.path.isfile(os.path.join(seen.cwd, conftest)):
@@ -622,7 +968,7 @@ def _interpreter(seen: _Seen, kind: str, args: list, depth: int) -> None:
     i = 0
     while i < len(args):
         arg = args[i]
-        if arg in inline:
+        if arg in inline or (kind == "shell" and _SHELL_C.match(arg)):
             if kind == "shell" and i + 1 < len(args):
                 _command(seen, args[i + 1], depth + 1)
             return                                  # inline code is in the command text
@@ -630,34 +976,120 @@ def _interpreter(seen: _Seen, kind: str, args: list, depth: int) -> None:
             module = args[i + 1]
             if module == "pytest":
                 return _tests(seen, "pytest")
-            local = module.replace(".", "/") + ".py"
-            if os.path.isfile(os.path.join(seen.cwd, local)) or os.path.isdir(os.path.join(seen.cwd, module)):
-                seen.file(local if os.path.isfile(os.path.join(seen.cwd, local)) else module, "script")
+            seen.guard()
+            base = module.replace(".", "/")
+            for local in (base + ".py", base + "/__main__.py"):
+                if os.path.isfile(os.path.join(seen.cwd, local)):
+                    seen.file(local, "script", shell=False, depth=depth)
+                    break
             return
+        flag, _, attached = arg.partition("=")
+        if kind == "perl" and arg.startswith(("-M", "-m")) and len(arg) > 2:
+            _perl_module(seen, arg[2:])
+            i += 1
+            continue
+        if kind == "perl" and arg in ("-M", "-m") and i + 1 < len(args):
+            _perl_module(seen, args[i + 1])
+            i += 2
+            continue
+        if arg in _LOADPATH.get(kind, ()) or (arg[:2] in _LOADPATH.get(kind, ()) and not arg.startswith("--")
+                                              and len(arg) > 2):
+            raise _Unseen("%s is given another folder to load code from" % kind)
+        short = next((f for f in _PRELOAD.get(kind, ()) if len(f) == 2 and len(arg) > 2
+                      and arg.startswith(f) and not arg.startswith("--")), "")
+        if short:
+            _preload(seen, kind, arg[2:])
+            i += 1
+            continue
+        if flag in _PRELOAD.get(kind, ()) and (attached or i + 1 < len(args)):
+            _preload(seen, kind, attached or args[i + 1])
+            i += 1 if attached else 2
+            continue
         if arg in takes_value:
             i += 2
             continue
-        if arg == "-":
+        if arg == "-" or (kind == "shell" and arg == "-s"):
+            if kind == "shell":
+                raise _Unseen("a shell is given its commands on stdin")
             return                                  # stdin: a heredoc, in the command text
         if not arg.startswith("-"):
-            seen.file(arg, "script")
+            seen.file(arg, "script", shell=(kind == "shell"), depth=depth)
             return
         i += 1
+    if kind == "shell":
+        raise _Unseen("a shell is given its commands on stdin")
+
+
+def _preload(seen: _Seen, kind: str, name: str) -> None:
+    """A file an interpreter loads before the program's own code. A bare package
+    name resolves from a dependency, not from the folder, so it adds nothing."""
+    candidates = [name] + ([name + ".rb"] if kind == "ruby" else [])
+    pathlike = name.startswith(("./", "../", "/", "~")) or "://" in name or name.startswith("data:")
+    for candidate in candidates:
+        if os.path.isfile(os.path.join(seen.cwd, candidate)):
+            seen.file(candidate, "preloaded file", shell=False)
+            return
+    if pathlike:
+        seen.file(name, "preloaded file", shell=False)      # not there: cannot be shown, so it asks
+
+
+def _perl_module(seen: _Seen, spec: str) -> None:
+    """`-MFoo::Bar` loads `Foo/Bar.pm` when the folder has one."""
+    module = re.match(r"-?([A-Za-z_][\w:]*)", spec)
+    if module:
+        rel = module.group(1).replace("::", "/") + ".pm"
+        for base in ("", "lib/"):
+            if os.path.isfile(os.path.join(seen.cwd, base + rel)):
+                seen.file(base + rel, "preloaded file", shell=False)
+                return
+
+
+#: Options of a package manager that take no value. Any other option before the
+#: sub-command could hide the sub-command behind its value, so it is unseen.
+_PKG_FLAGS = frozenset({
+    "-s", "--silent", "-q", "--quiet", "-d", "-dd", "-ddd", "--verbose", "-v", "--if-present", "--ignore-scripts",
+    "--no-color", "--color", "-f", "--force", "-D", "--save-dev", "-S", "--save", "-E", "--save-exact", "-O",
+    "--save-optional", "-P", "--save-prod", "--no-save", "--production", "--prod", "--frozen-lockfile",
+    "--immutable", "--offline", "--prefer-offline", "--no-audit", "--no-fund", "--legacy-peer-deps", "-y", "--yes",
+    "--no-progress", "--dry-run", "--json", "--watch", "--hot", "--bun", "--bail", "--pure-lockfile", "--exact",
+    "--dev", "--optional"})
+#: After these a package manager's own options sit between its words, so they are checked too.
+_PKG_RUN = frozenset({"run", "run-script"})
+#: Sub-commands that only read.
+_PKG_READONLY = frozenset({"ls", "list", "ll", "la", "view", "v", "info", "show", "outdated", "why", "explain",
+                           "help", "whoami", "ping", "bin", "root", "prefix", "search", "s", "find", "fund", "get",
+                           "repo", "docs", "home", "bugs", "doctor", "pm"})
 
 
 def _package_runner(seen: _Seen, tool: str, args: list, depth: int) -> None:
-    if any(a in _PKG_ELSEWHERE or a.startswith(("--prefix=", "--cwd=", "--filter=")) for a in args):
-        raise _Unseen("%s runs in another folder" % tool)
-    words = _positionals(args)
+    own = args[:args.index("--")] if "--" in args else args      # after `--` the words are the script's
+    for arg in own:
+        if arg in _PKG_MANY or any(arg == f or arg.startswith(f + "=") or (
+                len(f) == 2 and arg.startswith(f) and not arg.startswith("--"))
+                for f in _PKG_ELSEWHERE):
+            raise _Unseen("%s runs in another folder or several workspaces" % tool)
+    words = []
+    for arg in own:
+        if arg.startswith("-") and arg != "-":
+            if arg not in _PKG_FLAGS and (not words or words[0] in _PKG_RUN):
+                raise _Unseen("%s is given an option that is not understood: %s" % (tool, arg[:40]))
+        else:
+            words.append(arg)
     if not words:
+        if tool == "yarn":
+            _lifecycle(seen, tool, depth)               # a bare `yarn` installs
         return
     first, rest = words[0], words[1:]
-    if first in ("run", "run-script"):
+    if first in _PKG_UNSEEN:
+        raise _Unseen("%s %s runs a package or workspace script that is not read" % (tool, first))
+    if first in _INSTALLS:
+        _lifecycle(seen, tool, depth)
+    elif first in _PKG_RUN:
         if not rest:
             return
         name = rest[0]
         if os.path.isfile(os.path.join(seen.cwd, name)) or (tool == "bun" and name.endswith(_JS_EXT)):
-            seen.file(name, "script")
+            seen.file(name, "script", depth=depth)
         else:
             _package_script(seen, name, depth)
     elif first == "test" and tool == "bun":
@@ -668,25 +1100,77 @@ def _package_runner(seen: _Seen, tool: str, args: list, depth: int) -> None:
         _package_script(seen, {"t": "test"}.get(first, first), depth)
     elif tool == "bun" and (first.endswith(_JS_EXT) or "/" in first
                             or os.path.isfile(os.path.join(seen.cwd, first))):
-        seen.file(first, "script")
+        seen.file(first, "script", depth=depth)
     elif (tool != "npm" and os.path.isfile(os.path.join(seen.cwd, "package.json"))
           and first in _package_scripts(seen)):
         _package_script(seen, first, depth)
+    elif first not in _PKG_READONLY:
+        raise _Unseen("%s %s may run code that is not read" % (tool, first))
+
+
+#: `uv` options that take no value, and those that take one.
+_UV_FLAGS = frozenset({"--frozen", "--locked", "--no-sync", "--isolated", "--offline", "--no-project", "-q",
+                       "--quiet", "-v", "--verbose", "--no-dev", "--all-extras", "--active", "--no-cache",
+                       "--exact", "--inexact", "--no-editable", "--reinstall", "--refresh", "--all-groups",
+                       "--no-progress", "--no-env-file"})
+_UV_VALUED = frozenset({"--with", "--with-requirements", "-p", "--python", "--extra", "--group", "--package",
+                        "--env-file", "--index", "--directory", "--project"})
+_MOVING_PROGRAMS = frozenset({"make", "gmake", "uv", "cargo", "go", "deno"})
+
+
+def _load_env(words: list) -> None:
+    """Raise when a `VAR=value` word sets a variable that changes what code a program loads or starts."""
+    for word in words:
+        match = _VAR_WORD.match(word)
+        if match and _LOAD_ENV.match(word[:match.end() - 1]):
+            raise _Unseen("it sets %s, which changes what code is loaded" % word[:match.end() - 1])
+
+
+def _cd(seen: _Seen, args: list) -> None:
+    """A `cd`/`pushd` to somewhere other than the working folder: from here on a
+    relative path does not mean the working folder, so no code is resolved."""
+    words = [a for a in args if not a.startswith("-") or a == "-"]
+    if len(words) == 1 and _is_cwd(seen, words[0]):
+        return
+    seen.moved = "it changes folder first (cd), so the code it runs cannot be located"
 
 
 def _segment(seen: _Seen, argv: list, depth: int) -> None:
-    while argv and ("=" in argv[0] and re.match(r"[A-Za-z_]\w*=", argv[0])):
-        argv = argv[1:]                              # VAR=value prefixes
-    while argv and os.path.basename(argv[0]) in _WRAPPERS:
-        wrapper, argv = os.path.basename(argv[0]), argv[1:]
-        while argv and (argv[0].startswith("-") or re.match(r"[A-Za-z_]\w*=", argv[0])):
-            argv = argv[1:]
-        if wrapper == "timeout" and argv:
-            argv = argv[1:]                          # the duration
+    argv, assigns, folders = _peel(argv, seen.cwd)
+    _load_env(assigns)
+    if any(not _is_cwd(seen, folder) for folder in folders):
+        seen.moved = "it changes folder first (env -C), so the code it runs cannot be located"
     if not argv:
         return
+    if "$" in argv[0]:
+        raise _Unseen("the command it runs is named by a variable")
     name, args = os.path.basename(argv[0]), argv[1:]
-    if _PY_RE.match(name):
+    if name in _OPAQUE:
+        raise _Unseen("%s starts another command that is not read" % name)
+    if ("/" in argv[0] and not _is_system_program(argv[0], seen.cwd) and not _PY_RE.match(name)
+            and name not in _SHELLS and name not in _INTERPRETERS):
+        # A program at a path shares only its name with the builtin or tool of that name.
+        return seen.file(argv[0], "script", depth=depth)
+    if name == "eval":
+        return _command(seen, " ".join(args), depth + 1)
+    if name == "watch":
+        return _command(seen, " ".join(_opts(args, _WATCH, name)[0]), depth + 1)
+    if name == "xargs":
+        rest = _opts(args, _XARGS, name)[0]
+        return _segment(seen, rest, depth) if rest else None
+    if name == "find":
+        if any(flag in args for flag in ("-execdir", "-okdir")):
+            raise _Unseen("find runs the command from each matched file's folder, so the code it starts cannot be located")
+        for cmd in _exec_commands(args):
+            _segment(seen, cmd, depth)
+        return
+    if name in _PKG_MANAGERS or name in _MOVING_PROGRAMS or name in _TEST_RUNNERS:
+        _moves(seen, name, args)
+    if name in ("cd", "pushd", "popd", "chdir"):
+        _cd(seen, args)
+    elif name in ("export", "declare", "typeset", "readonly"):
+        _load_env(args)
+    elif _PY_RE.match(name):
         _interpreter(seen, "python", args, depth)
     elif name in _SHELLS:
         _interpreter(seen, "shell", args, depth)
@@ -694,42 +1178,75 @@ def _segment(seen: _Seen, argv: list, depth: int) -> None:
         _interpreter(seen, name, args, depth)
     elif name in ("source", "."):
         if args:
-            seen.file(args[0], "script")
+            seen.file(args[0], "script", shell=True, depth=depth)
     elif name == "deno":
         words = _positionals(args)
         if words[:1] == ["run"] and len(words) > 1:
-            seen.file(words[1], "script")
+            seen.file(words[1], "script", shell=False, depth=depth)
         elif words[:1] == ["task"]:
             raise _Unseen("deno tasks are not read")
     elif name in _PKG_MANAGERS:
         _package_runner(seen, name, args, depth)
-    elif name in ("npx", "bunx"):
-        rest = [a for a in args if not a.startswith("-")]
-        if rest:
-            _segment(seen, rest, depth)
+    elif name in ("npx", "bunx", "pnpx"):
+        raise _Unseen("%s runs a package that is not read" % name)
     elif name == "uv":
-        words = _positionals(args, ("--with", "--with-requirements", "-p", "--python", "--extra",
-                                    "--group", "--package", "--env-file", "--index", "--directory", "--project"))
+        words, i = [], 0
+        while i < len(args) and len(words) < 2:      # the rest belongs to the program `uv run` starts
+            arg = args[i]
+            if arg.startswith("-") and arg != "-":
+                flag = arg.split("=", 1)[0]
+                if flag not in _UV_FLAGS and flag not in _UV_VALUED:
+                    raise _Unseen("uv is given an option that is not understood: %s" % arg[:40])
+                i += 2 if flag in _UV_VALUED and "=" not in arg else 1
+            else:
+                words.append(arg)
+                i += 1
         if words[:1] == ["run"]:
-            if any(a in ("--directory", "--project") for a in args):
-                raise _Unseen("uv runs in another folder")
             rest = words[1:]
             if rest and (rest[0].endswith(".py") or os.path.isfile(os.path.join(seen.cwd, rest[0]))):
-                seen.file(rest[0], "script")
+                seen.file(rest[0], "script", depth=depth)
             elif rest:
-                _segment(seen, rest, depth)
+                _segment(seen, args[args.index(rest[0]):], depth)
+        elif words[:1] in (["tool"], ["x"]):
+            raise _Unseen("uv tool runs a package that is not read")
     elif name in ("make", "gmake"):
         _make(seen, args, depth)
     elif name in _TEST_RUNNERS:
         _tests(seen, "pytest" if name == "py.test" else name)
     elif name in ("cargo", "go") and args[:1] == ["test"]:
         _tests(seen, name)
-    elif "/" in argv[0] and not argv[0].startswith(_SYSTEM_DIRS):
-        seen.file(argv[0], "script")
+
+
+def _strip_comments(text: str) -> str:
+    """`text` without its shell comments (a `#` that starts a word, outside quotes)."""
+    out, quote, i = [], "", 0
+    while i < len(text):
+        ch = text[i]
+        if quote:
+            if ch == "\\" and quote == '"' and i + 1 < len(text):
+                out.append(ch)
+                i += 1
+                ch = text[i]
+            elif ch == quote:
+                quote = ""
+        elif ch == "\\" and i + 1 < len(text):
+            out.append(ch)
+            i += 1
+            ch = text[i]
+        elif ch in "'\"":
+            quote = ch
+        elif ch == "#" and (not out or out[-1] in " \t\n;&|("):
+            while i < len(text) and text[i] != "\n":
+                i += 1
+            continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
 
 
 def _words(text: str) -> list:
     """The command split into one argv per simple command."""
+    text = _strip_comments(text)
     text = text.replace("$(MAKE)", "make").replace("${MAKE}", "make")
     text = text.replace("$(", " ; ").replace("`", " ; ").replace("\n", " ; ")
     try:
@@ -757,25 +1274,32 @@ def _command(seen: _Seen, text: str, depth: int) -> None:
         raise _Unseen("the commands nest too deeply to read")
     if depth > 0:
         # A package script or recipe line is a command like any other: the same hard rules apply.
-        why = hard_ask("Bash", {"command": text}, seen.cwd)
-        if why:
-            raise _Unseen("a script it runs is %s" % why)
+        _body_rules(seen, text)
     for argv in _words(text):
         _segment(seen, argv, depth)
 
 
-def code_the_command_runs(command: str, cwd: str) -> tuple:
-    """`(code, "")` for a shell command: the text of the script, package script,
-    make recipe or test setup it starts ("" when it starts none). `("", reason)`
-    when it starts code that cannot be shown whole, which the caller treats as an ask."""
+def _resolve(command: str, cwd: str) -> tuple:
+    """`(code, reason, rule)`: see `code_the_command_runs`; `rule` is the hard rule a shown body tripped."""
     seen = _Seen(cwd)
     try:
         _command(seen, command, 0)
+    except _Rule as exc:
+        return "\n\n".join(seen.blocks), str(exc), exc.rule
     except _Unseen as exc:
-        return "", str(exc)
+        return "", str(exc), ""
     except Exception:  # noqa: BLE001 — never fail open
-        return "", "the code it runs could not be read"
-    return "\n\n".join(seen.blocks), ""
+        return "", "the code it runs could not be read", ""
+    return "\n\n".join(seen.blocks), "", ""
+
+
+def code_the_command_runs(command: str, cwd: str) -> tuple:
+    """`(code, "")` for a shell command: the text of the script, package script,
+    make recipe or test setup it starts ("" when it starts none). `(code, reason)`
+    when the code shown trips a hard rule (`reason` says which); `("", reason)`
+    when it starts code that cannot be shown whole. Either reason is an ask."""
+    code, reason, _ = _resolve(command, cwd)
+    return code, reason
 
 
 # --- backends with other tool names --------------------------------------------
@@ -837,7 +1361,9 @@ def decide(tool: str, tool_input, cwd: str = "", severity_fn=None) -> dict:
                 if tool == "Bash" else "Auto-approved · safe"}
     code = ""
     if tool == "Bash":
-        code, unseen = code_the_command_runs(str(tool_input.get("command") or ""), cwd)
+        code, unseen, rule = _resolve(str(tool_input.get("command") or ""), cwd)
+        if rule:
+            return {"action": "ask", "why": "rule", "severity": "", "rule": rule, "unseen": unseen}
         if unseen:
             return {"action": "ask", "why": "unassessed", "severity": "", "unseen": unseen}
     try:
@@ -883,9 +1409,17 @@ def host_verdict(run_dir: str, tool: str, tool_input) -> dict:
         # no mapping this policy understands: they always ask.
         return {"action": "ask", "why": "unassessed", "severity": ""}
     try:
+        where = gate["cwd"]
         if tool == "Bash" and isinstance(tool_input, dict):
+            call_dir = tool_input.get("_cwd")
+            if isinstance(call_dir, str) and call_dir:
+                # The call names the folder it runs in: judge it there, and only inside the gate folder.
+                if not _within(call_dir, where):
+                    return {"action": "ask", "why": "unassessed", "severity": "",
+                            "unseen": "it runs outside the working folder"}
+                where = os.path.realpath(call_dir if os.path.isabs(call_dir) else os.path.join(where, call_dir))
             tool, tool_input = shell_call(tool_input.get("command"))
-        return decide(tool, tool_input, cwd=gate["cwd"])
+        return decide(tool, tool_input, cwd=where)
     except Exception:  # noqa: BLE001 — never fail open
         return {"action": "ask", "why": "unassessed", "severity": ""}
 

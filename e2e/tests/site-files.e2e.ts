@@ -2,6 +2,9 @@
 // are no in-app browser tabs, so the explorer lists a site file by its site
 // name (no extension) and opens it as a site card, never as raw JSON.
 //
+// Site files exist only while the Browser switch is on (D1803), so each test
+// turns it on and puts it back off afterwards.
+//
 // Plain locator calls only: no model, nothing to record. Each test seeds its
 // own `project` folder (the seedFolder fixture in explorer-helpers.ts).
 import { join } from 'node:path';
@@ -30,7 +33,23 @@ const files = {
   'broken.example.fusedsite': 'not json',
 };
 
+async function setBrowserSwitch(baseUrl: string, on: boolean): Promise<void> {
+  const res = await fetch(new URL('/api/prefs', baseUrl), {
+    method: 'PUT',
+    headers: { 'X-Fused': '1', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ browser_enabled: on }),
+  });
+  expect(res.status).toBe(200);
+}
+
 describe('Site files', () => {
+  test.beforeEach(async ({ app }) => {
+    await setBrowserSwitch(app.baseUrl, true);
+  });
+  test.afterEach(async ({ app }) => {
+    await setBrowserSwitch(app.baseUrl, false);
+  });
+
   test('the listing shows site names without the extension', async ({ app, browser, seedFolder }) => {
     const root = seedFolder(files);
     const page = browser.frameLocator(tabFrame(PROJECT));

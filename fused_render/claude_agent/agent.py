@@ -3912,8 +3912,17 @@ def _risk_kwargs(run_dir: str, tool: str, tool_input: dict) -> dict:
     """The `context` and `code` `permission_policy.decide` hands the severity
     read, so a card's badge and summary and a blocked line describe the same
     thing the policy rated (D1808). `code` is left out when the command runs
-    none or it cannot be shown whole."""
+    none or it cannot be shown whole; code that tripped a hard rule is kept,
+    with the rule's reason added to the context."""
     cwd = _run_cwd(run_dir) if run_dir else ""
+    call_dir = tool_input.get("_cwd") if isinstance(tool_input, dict) else None
+    if cwd and isinstance(call_dir, str) and call_dir:
+        # A host's call names the folder it runs in: read the code from there,
+        # and only from inside the run's folder.
+        policy = _policy_module()
+        if not policy._within(call_dir, cwd):
+            return {"context": "working directory: %s" % cwd}
+        cwd = os.path.realpath(call_dir if os.path.isabs(call_dir) else os.path.join(cwd, call_dir))
     kwargs = {"context": "working directory: %s" % cwd} if cwd else {}
     if tool == "Bash" and cwd and isinstance(tool_input, dict):
         try:
@@ -3921,8 +3930,10 @@ def _risk_kwargs(run_dir: str, tool: str, tool_input: dict) -> dict:
                 str(tool_input.get("command") or ""), cwd)
         except Exception:  # noqa: BLE001 — no code is the documented fallback
             return kwargs
-        if code and not unseen:
+        if code:
             kwargs["code"] = code
+            if unseen:
+                kwargs["context"] = "%s\nthe policy asks because: %s" % (kwargs.get("context", ""), unseen)
     return kwargs
 
 
@@ -8180,6 +8191,9 @@ def _spawn_env(chat_id: str = "", backend: str = "", run_dir: str = "") -> dict:
                 env["COPILOT_GITHUB_TOKEN"] = token
         return env
     env.setdefault("CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING", "1")
+    # Every Bash call starts in the project folder, so the policy's reading of
+    # a command (which folder a script or a delete runs in) holds for the call.
+    env["CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR"] = "1"
     # `claude -p` runs as the sdk-cli entrypoint, where the CLI keeps the
     # Artifact tools off unless this is truthy. An explicit value wins.
     env.setdefault("CLAUDE_CODE_ARTIFACT", "1")

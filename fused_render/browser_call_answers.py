@@ -234,14 +234,21 @@ def _me_facts() -> str:
     PRs", "our release": read once, a few seconds at most, never raises."""
     import datetime
 
+    from fused_render.shell import git_tools
+
     if "gh" not in _ME:
         def run(cmd):
             try:
-                return subprocess.run(cmd, capture_output=True, text=True, timeout=4).stdout.strip()
+                # posix-spawn-exempt: argv is one of the two literal lists
+                # below — `gh api ...`, and git via the shared git_tools.git_bin()
+                # resolver (absolute) — and close_fds=False with no cwd= keeps
+                # CPython on the posix_spawn path.
+                return subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8",
+                                      errors="replace", timeout=4, close_fds=False).stdout.strip()
             except Exception:  # noqa: BLE001
                 return ""
         _ME["gh"] = run(["gh", "api", "user", "-q", ".login"])
-        _ME["name"] = run(["git", "config", "--global", "user.name"])
+        _ME["name"] = run([git_tools.git_bin(), "config", "--global", "user.name"])
     now = datetime.datetime.now().astimezone()
     bits = ["Now: %s (%s, UTC%s)." % (now.strftime("%A %Y-%m-%d %H:%M"), now.tzname() or "local time",
                                       now.strftime("%z"))]
