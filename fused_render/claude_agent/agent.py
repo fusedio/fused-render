@@ -3916,6 +3916,14 @@ def _risk_kwargs(run_dir: str, tool: str, tool_input: dict) -> dict:
     none or it cannot be shown whole; code that tripped a hard rule is kept,
     with the rule's reason added to the context."""
     cwd = _run_cwd(run_dir) if run_dir else ""
+    call_dir = tool_input.get("_cwd") if isinstance(tool_input, dict) else None
+    if cwd and isinstance(call_dir, str) and call_dir:
+        # A host's call names the folder it runs in: read the code from there,
+        # and only from inside the run's folder.
+        policy = _policy_module()
+        if not policy._within(call_dir, cwd):
+            return {"context": "working directory: %s" % cwd}
+        cwd = os.path.realpath(call_dir if os.path.isabs(call_dir) else os.path.join(cwd, call_dir))
     kwargs = {"context": "working directory: %s" % cwd} if cwd else {}
     if tool == "Bash" and cwd and isinstance(tool_input, dict):
         try:
