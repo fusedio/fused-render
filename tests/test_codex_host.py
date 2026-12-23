@@ -1484,9 +1484,9 @@ def test_codex_instructions_without_plugin_dirs_have_no_skills_text(agent, host_
     assert " SKILLS:" not in body
 
 
-def _risky_gate(s, threshold="medium"):
+def _risky_gate(s):
     with open(os.path.join(s.run_dir, "risky.json"), "w") as fh:
-        json.dump({"threshold": threshold, "cwd": s.cwd}, fh)
+        json.dump({"cwd": s.cwd}, fh)
 
 
 def test_ask_when_risky_accepts_a_safe_command_without_a_card(start):

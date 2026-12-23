@@ -47,11 +47,13 @@ let recapTitles = true;
 const recapListeners = new Set<(v: boolean) => void>();
 
 /** The Approvals modes, for narrowing a value off the wire or a URL. */
-const PERMISSION_VALUES: readonly PermissionMode[] = ["plan", "prompt", "risky", "riskyStrict", "acceptEdits", "auto"];
+const PERMISSION_VALUES: readonly PermissionMode[] = ["plan", "prompt", "risky", "acceptEdits", "auto"];
 
 /** `v` when it is one of the four modes, else "". The ONE narrowing the chat
  *  uses wherever an Approvals value arrives as text (a param, a record, a pref). */
 export function narrowPermission(v: unknown): PermissionMode | "" {
+  // "riskyStrict" was a second Ask-when-risky mode; a record or pref still holding it reads as the one mode.
+  if (v === "riskyStrict") return "risky";
   return PERMISSION_VALUES.includes(v as PermissionMode) ? (v as PermissionMode) : "";
 }
 

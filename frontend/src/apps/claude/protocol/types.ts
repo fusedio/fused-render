@@ -44,7 +44,7 @@ export type Action =
   | "cards";
 
 /** A permission mode as the CLI spells it (PERMISSION_MODES, agent.py). */
-export type PermissionMode = "plan" | "prompt" | "risky" | "riskyStrict" | "acceptEdits" | "auto";
+export type PermissionMode = "plan" | "prompt" | "risky" | "acceptEdits" | "auto";
 /** The modes a card may switch INTO (SWITCHABLE_MODES, T:13756). */
 export type SwitchableMode = "acceptEdits" | "auto" | "risky";
 export type Decision = "allow" | "deny";

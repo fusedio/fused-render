@@ -1719,9 +1719,9 @@ def test_the_hosts_mode_table_is_agent_pys(host_mod, agent):
     assert set(host_mod._GEMINI_MODES.values()) == {"default", "autoEdit", "yolo"}
 
 
-def _risky_gate(s, threshold="medium"):
+def _risky_gate(s):
     with open(os.path.join(s.run_dir, "risky.json"), "w") as fh:
-        json.dump({"threshold": threshold, "cwd": s.cwd}, fh)
+        json.dump({"cwd": s.cwd}, fh)
 
 
 def test_ask_when_risky_answers_an_in_project_edit_without_a_card(start):

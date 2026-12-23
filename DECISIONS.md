@@ -6510,8 +6510,8 @@ Amends D1801.
 ## D1804: Ask when risky: an approval mode that cards only what the rules or the model call risky (2026-12-23)
 Amends D1409.
 Amended by D1807.
-- **Decision.** Two modes, `risky` (cards only high-severity and hard-rule calls) and `riskyStrict` (cards medium too), offered on every backend. The CLI runs in `default`, so every call reaches one shared policy (`permission_policy.decide`): hard always-ask rules, then a deterministic safe list, then the severity read against the threshold. Anything unreadable, slow or unmapped parks a card, never an allow. Auto-approved calls are filed as an already-decided pair shown as a note on the tool chip, not a card.
-- **Why.** Owner brief: ask when risky, show how risky. A per-call gate file (not a spawn-time env var) because the session host outlives picker changes; two mode ids keep the mode one persisted string.
+- **Decision.** One mode, `risky`, offered on every backend: it cards only high-severity and hard-rule calls; low and medium run on their own (`permission_policy.AUTO_RUN_MAX`). The CLI runs in `default`, so every call reaches one shared policy (`permission_policy.decide`): hard always-ask rules, then a deterministic safe list, then the severity read. Anything unreadable, slow or unmapped parks a card, never an allow. Auto-approved calls are filed as an already-decided pair shown as a note on the tool chip, not a card. A stored `riskyStrict` (a retired stricter second mode) loads as `risky`.
+- **Why.** Owner brief: ask when risky, show how risky; later, one mode, no strict variant. A per-call gate file (not a spawn-time env var) because the session host outlives picker changes.
 
 ## D1805: The risk read is severity first, then summary, and rates by consequence (2026-12-23)
 Amends D1409.

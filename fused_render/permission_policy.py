@@ -13,8 +13,8 @@ Order, first match wins:
 2. SAFE list (`is_safe`): deterministic, no model. Read tools, edits inside the
    working directory, and a handful of read-only shell commands written in a
    shape that cannot chain a second command.
-3. The severity-only model read (`permission_risk.severity`) against the
-   threshold. Anything it cannot answer is "ask": this never fails open. A shell
+3. The severity-only model read (`permission_risk.severity`) against
+   `AUTO_RUN_MAX`. Anything it cannot answer is "ask": this never fails open. A shell
    command that runs a script, a package script, a make target or a test run is
    rated together with the code it starts (`code_the_command_runs`, D1807); when
    that code cannot be shown whole the call asks.
@@ -33,9 +33,8 @@ import shlex
 import subprocess
 import time
 
-#: Highest severity let through without a card. "medium" means low + medium.
-THRESHOLDS = ("low", "medium")
-DEFAULT_THRESHOLD = "medium"
+#: Highest severity let through without a card: low and medium run on their own.
+AUTO_RUN_MAX = "medium"
 _RANK = {"low": 0, "medium": 1, "high": 2}
 
 #: Tools that only read, whatever their input.
@@ -775,8 +774,7 @@ def _risk():
     return _risk_mod
 
 
-def decide(tool: str, tool_input, cwd: str = "", threshold: str = DEFAULT_THRESHOLD,
-           severity_fn=None) -> dict:
+def decide(tool: str, tool_input, cwd: str = "", severity_fn=None) -> dict:
     """`{"action": "allow"|"ask", "why": ..., "severity": ...}`.
 
     `why` is "rule" (hard ask), "safe" (safe list), "model" (the severity read)
@@ -784,7 +782,6 @@ def decide(tool: str, tool_input, cwd: str = "", threshold: str = DEFAULT_THRESH
     asked. `unseen` says why a command that runs code asked without a read. `note` is the short text a tool chip shows for an allow.
     """
     tool_input = tool_input if isinstance(tool_input, dict) else {}
-    threshold = threshold if threshold in THRESHOLDS else DEFAULT_THRESHOLD
     rule = hard_ask(tool, tool_input, cwd)
     if rule:
         return {"action": "ask", "why": "rule", "severity": "", "rule": rule}
@@ -804,7 +801,7 @@ def decide(tool: str, tool_input, cwd: str = "", threshold: str = DEFAULT_THRESH
                                    context="working directory: %s" % cwd if cwd else "")
     except Exception:  # noqa: BLE001 — never fail open
         sev = None
-    if sev in _RANK and _RANK[sev] <= _RANK[threshold]:
+    if sev in _RANK and _RANK[sev] <= _RANK[AUTO_RUN_MAX]:
         return {"action": "allow", "why": "model", "severity": sev,
                 "note": "Auto-approved · %s risk" % sev}
     return {"action": "ask", "why": "model" if sev in _RANK else "unassessed",
@@ -818,7 +815,7 @@ _HOST_TOOLS = READ_TOOLS | frozenset(EDIT_TOOLS) | {"Bash", "WebFetch", "WebSear
 
 
 def read_gate(run_dir: str) -> dict:
-    """`{"threshold", "cwd"}` while the chat in `run_dir` is in Ask-when-risky, else {}."""
+    """`{"cwd"}` while the chat in `run_dir` is in Ask-when-risky, else {}."""
     try:
         with open(os.path.join(run_dir, GATE_FILE), encoding="utf-8") as fh:
             gate = json.load(fh)
@@ -841,7 +838,7 @@ def host_verdict(run_dir: str, tool: str, tool_input) -> dict:
     try:
         if tool == "Bash" and isinstance(tool_input, dict):
             tool, tool_input = shell_call(tool_input.get("command"))
-        return decide(tool, tool_input, cwd=gate["cwd"], threshold=str(gate.get("threshold") or ""))
+        return decide(tool, tool_input, cwd=gate["cwd"])
     except Exception:  # noqa: BLE001 — never fail open
         return {"action": "ask", "why": "unassessed", "severity": ""}
 

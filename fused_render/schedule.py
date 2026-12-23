@@ -199,16 +199,17 @@ _SCHEDULED_PERMISSION_MODE = "auto"
 # scheduled turn MORE auto-approval than the template offers — but it can do the
 # opposite, and did. A composer sitting on `acceptEdits` had its schedule refused
 # with "expected one of (...)", naming a mode the user had never chosen.
-PERMISSION_MODES = ("prompt", "auto", "acceptEdits", "plan", "risky", "riskyStrict")
+PERMISSION_MODES = ("prompt", "auto", "acceptEdits", "plan", "risky")
 # Least permissive first: what an unattended retry may never rise above (D1717).
-_MODE_RANK = ("plan", "prompt", "riskyStrict", "risky", "acceptEdits", "auto")
+_MODE_RANK = ("plan", "prompt", "risky", "acceptEdits", "auto")
 
 
 def least_permissive(*modes: str) -> str:
     """The least permissive of the known modes given ("" when none is known):
     a background retry runs on the chat's own mode, never one above it and
     never above the scheduler's default (D1717)."""
-    known = [m for m in modes if m in _MODE_RANK]
+    from fused_render.agent_backends import roots
+    known = [m for m in map(roots.canonical_permission_mode, modes) if m in _MODE_RANK]
     return min(known, key=_MODE_RANK.index) if known else ""
 
 # ------------------------------------------------------------------ reporting
@@ -1845,7 +1846,8 @@ def create(target: str, message: str, due=None, session_id: str = "",
     if backend and not _registry.is_known(backend):
         raise ValueError("backend: expected one of "
                          + ", ".join(repr(b) for b in _registry.ORDER))
-    mode = permission_mode or _SCHEDULED_PERMISSION_MODE
+    from fused_render.agent_backends import roots as _roots
+    mode = _roots.canonical_permission_mode(permission_mode) or _SCHEDULED_PERMISSION_MODE
     if mode not in PERMISSION_MODES:
         raise ValueError(f"permission_mode: expected one of {PERMISSION_MODES}")
 

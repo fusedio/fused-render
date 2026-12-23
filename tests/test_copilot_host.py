@@ -1600,9 +1600,9 @@ def test_a_browser_call_raises_the_hosts_card(start):
     assert _perm_answers(s, _perm_rpc_id(s))[0]["result"]["outcome"]["optionId"] == "o-no"
 
 
-def _risky_gate(s, threshold="medium"):
+def _risky_gate(s):
     with open(os.path.join(s.run_dir, "risky.json"), "w") as fh:
-        json.dump({"threshold": threshold, "cwd": s.cwd}, fh)
+        json.dump({"cwd": s.cwd}, fh)
 
 
 def test_ask_when_risky_answers_an_in_project_edit_without_a_card(start):

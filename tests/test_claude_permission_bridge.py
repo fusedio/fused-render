@@ -3174,7 +3174,7 @@ def test_timeout_marker_names_the_minutes(monkeypatch):
 
 
 # ------------------------------------------------------- Ask when risky
-def _risky_server(tmp_path, monkeypatch, threshold="medium", severity=None):
+def _risky_server(tmp_path, monkeypatch, severity=None):
     """The permission server, in-process, in a run dir whose gate file says
     Ask-when-risky; `severity` stands in for the model's severity read."""
     srv = _load("permission_server")
@@ -3182,7 +3182,7 @@ def _risky_server(tmp_path, monkeypatch, threshold="medium", severity=None):
     perm_dir.mkdir()
     cwd = tmp_path / "proj"
     cwd.mkdir()
-    (tmp_path / "risky.json").write_text(json.dumps({"threshold": threshold, "cwd": str(cwd)}))
+    (tmp_path / "risky.json").write_text(json.dumps({"cwd": str(cwd)}))
     monkeypatch.setattr(srv, "PERM_DIR", str(perm_dir))
     monkeypatch.setattr(srv, "WAIT_TIMEOUT", 0.3)
     monkeypatch.delenv("FUSED_PERM_ALLOW_FILE", raising=False)
@@ -3261,15 +3261,14 @@ def test_risky_is_a_mode_that_moves_no_cli_mode(agent, tmp_path):
     srv = _load("permission_server")
     allow = srv._permission_result("Bash", {"command": "x"}, {"decision": "allow", "scope": "once", "mode": "risky"})
     assert "updatedPermissions" not in allow
-    assert agent.PERMISSION_MODES["risky"] == "default" == agent.PERMISSION_MODES["riskyStrict"]
+    assert agent.PERMISSION_MODES["risky"] == "default"
+    assert "riskyStrict" not in agent.PERMISSION_MODES
 
 
 def test_the_gate_file_follows_the_mode(agent, tmp_path):
     run_dir = str(tmp_path)
     agent._write_risk_gate(run_dir, "risky", "/work/proj")
-    assert json.load(open(tmp_path / "risky.json")) == {"threshold": "medium", "cwd": "/work/proj"}
-    agent._write_risk_gate(run_dir, "riskyStrict", "/work/proj")
-    assert json.load(open(tmp_path / "risky.json"))["threshold"] == "low"
+    assert json.load(open(tmp_path / "risky.json")) == {"cwd": "/work/proj"}
     agent._write_risk_gate(run_dir, "auto")
     assert not (tmp_path / "risky.json").exists()
     agent._write_risk_gate(run_dir, "risky")          # no cwd to be had: the strict side, no gate... cards for all

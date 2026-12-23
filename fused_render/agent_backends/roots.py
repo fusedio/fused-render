@@ -56,6 +56,7 @@ munge = _shared.munge
 backend_for_transcript = _shared.backend_for_transcript
 find_transcript = _shared.find_transcript
 backend_for_session = _shared.backend_for_session
+canonical_permission_mode = _shared.canonical_permission_mode
 
 
 def projects_roots(claude_projects_dir: str) -> list[tuple[str, str]]:

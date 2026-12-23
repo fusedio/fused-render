@@ -972,7 +972,7 @@ def _policy():
 
 
 def _risk_gate() -> dict:
-    """`{"threshold", "cwd"}` while this chat is in Ask-when-risky, else {}."""
+    """`{"cwd"}` while this chat is in Ask-when-risky, else {}."""
     try:
         with open(os.path.join(os.path.dirname(PERM_DIR), "risky.json"), encoding="utf-8") as fh:
             gate = json.load(fh)
@@ -995,8 +995,7 @@ def _risk_verdict(tool_name: str, tool_input: dict) -> dict:
     if not gate or not _risk_gated(tool_name):
         return {}
     try:
-        return _policy().decide(tool_name, tool_input, cwd=gate["cwd"],
-                                threshold=str(gate.get("threshold") or ""))
+        return _policy().decide(tool_name, tool_input, cwd=gate["cwd"])
     except Exception:  # noqa: BLE001 — never fail open
         return {"action": "ask", "why": "unassessed", "severity": ""}
 

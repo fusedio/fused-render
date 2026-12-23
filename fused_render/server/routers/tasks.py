@@ -9016,7 +9016,7 @@ _VALID_EFFORTS = ("", "low", "medium", "high", "xhigh", "max")
 _MODEL_SHAPE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 
 
-_VALID_PERMISSIONS = ("plan", "prompt", "risky", "riskyStrict", "acceptEdits", "auto")
+_VALID_PERMISSIONS = ("plan", "prompt", "risky", "acceptEdits", "auto")
 
 
 class SettingsPatch(BaseModel):
@@ -9140,7 +9140,7 @@ def api_task_settings(patch: SettingsPatch,
             model)
         if foreign is not None:
             raise HTTPException(status_code=400, detail=foreign["error"])
-    permission = patch.permission.strip()
+    permission = agent_roots.canonical_permission_mode(patch.permission.strip())
     if permission and permission not in _VALID_PERMISSIONS:
         raise HTTPException(
             status_code=400,

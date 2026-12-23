@@ -580,7 +580,7 @@ def _exact_rule_content(tool_name: str, tool_input: dict):
 #               call after the fact, `_allow_denied`). It is a broader opt-in,
 #               NOT a blanket one — bypassPermissions is deliberately not
 #               offered
-#   risky       "Ask when risky" (`riskyStrict`: the stricter threshold). The
+#   risky       "Ask when risky". The
 #               CLI runs in `default` like `prompt`, so every call not already
 #               allowed reaches the approve tool; `_write_risk_gate` tells the
 #               approve tool (and each other agent's host) to decide first
@@ -588,10 +588,8 @@ def _exact_rule_content(tool_name: str, tool_input: dict):
 #               will not let through. The CLI-wire mode is `default`, so a
 #               switch between `prompt` and `risky` sends no control request.
 PERMISSION_MODES = {"plan": "plan", "prompt": "default",
-                    "risky": "default", "riskyStrict": "default",
+                    "risky": "default",
                     "acceptEdits": "acceptEdits", "auto": "auto"}
-#: The Ask-when-risky modes and the highest severity each lets through unasked (D1804).
-RISKY_THRESHOLDS = {"risky": "medium", "riskyStrict": "low"}
 DEFAULT_PERMISSION_MODE = "prompt"
 
 
@@ -1171,6 +1169,7 @@ def _default_permission_pref() -> str:
     except (OSError, ValueError):
         return "auto"
     value = prefs.get("claude_default_permission") if isinstance(prefs, dict) else None
+    value = _agent_roots.canonical_permission_mode(value)
     return value if value in PERMISSION_MODES else "auto"
 
 
@@ -3639,6 +3638,7 @@ def _record_settings(session_id: str, model: str = "", effort: str = "",
     model = (model or "").strip()
     effort = (effort or "").strip()
     backend = backend if backend in BACKENDS else ""
+    permission = _agent_roots.canonical_permission_mode(permission)
     permission = permission if permission in PERMISSION_MODES else ""
     if not session_id or _bad_id(session_id) \
             or not (model or effort or backend or permission):
@@ -4899,7 +4899,7 @@ def _live_mode(meta: dict, permissions: list) -> str:
       ("prompt", the CLI's own default) otherwise. A "keep planning" `deny`
       moves nothing — the session is still planning, which is the point of it.
     """
-    mode = meta.get("mode")
+    mode = _agent_roots.canonical_permission_mode(meta.get("mode"))
     if mode not in PERMISSION_MODES:
         mode = DEFAULT_PERMISSION_MODE
     moves = []
@@ -8646,6 +8646,7 @@ def _start(file: str, message: str, session_id: str, model: str,
         forked_from, fork_parent = session_id, point
         if not fork_parent:
             session_id = ""
+    permission_mode = _agent_roots.canonical_permission_mode(permission_mode)
     named_permission = permission_mode if permission_mode in PERMISSION_MODES else ""
     if not permission_mode:
         # EMPTY = "the page did not say": the user's default pref. Plan is a
@@ -10156,6 +10157,7 @@ def _set_mode(run_id: str, permission_mode: str) -> dict:
     # `set_permission_mode` answers with — map the incoming page value through
     # the exact table `_start` uses so the comparison (and the control request
     # itself, if one is needed) speaks the CLI's spelling and not the page's.
+    permission_mode = _agent_roots.canonical_permission_mode(permission_mode)
     page_mode = permission_mode if permission_mode in PERMISSION_MODES \
         else DEFAULT_PERMISSION_MODE
     if _non_claude(backend) and page_mode == "plan":
@@ -10188,13 +10190,12 @@ RISK_GATE_FILE = "risky.json"
 
 def _write_risk_gate(run_dir: str, page_mode: str, cwd: str = "") -> None:
     """Tell the approval path whether this run is in Ask-when-risky: a
-    `risky.json` of `{"threshold", "cwd"}` in the run dir while it is, absent
+    `risky.json` of `{"cwd"}` in the run dir while it is, absent
     otherwise. permission_server and every other agent's host read it per call
     (the picker can change mid-session), so it is rewritten on every mode
     change. `cwd` defaults to the one already on file / the run's own target."""
     path = os.path.join(run_dir, RISK_GATE_FILE)
-    threshold = RISKY_THRESHOLDS.get(page_mode)
-    if threshold is None:
+    if page_mode != "risky":
         try:
             os.unlink(path)
         except OSError:
@@ -10211,7 +10212,7 @@ def _write_risk_gate(run_dir: str, page_mode: str, cwd: str = "") -> None:
         # gate, so every call cards, which is the strict side.
         _write_risk_gate(run_dir, "")
         return
-    _write_json_atomic(path, {"threshold": threshold, "cwd": cwd})
+    _write_json_atomic(path, {"cwd": cwd})
 
 
 def _record_host_mode(run_dir: str, cli_mode) -> None:
@@ -10438,6 +10439,7 @@ def _send(run_id: str, message: str, read_dirs: str = "", model: str = "",
     # a resume has its id under `resumed_from` instead, which is the same
     # conversation. Whichever is present is the one the record belongs to.
     # (`meta` was read above, for the backend.)
+    permission_mode = _agent_roots.canonical_permission_mode(permission_mode)
     _record_settings(
         _run_own_session(run_dir, meta) or str(meta.get("resumed_from") or ""),
         model, effort, "",

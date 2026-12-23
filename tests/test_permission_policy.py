@@ -90,18 +90,10 @@ def test_unsafe_commands_go_to_the_model(command, cwd):
     assert d["why"] != "safe"
 
 
-def test_threshold(cwd):
+def test_low_and_medium_run_on_their_own(cwd):
     call = ("WebFetch", {"url": "https://x"})
-    for sev, low, medium in (("low", "allow", "allow"), ("medium", "ask", "allow"), ("high", "ask", "ask")):
-        assert pp.decide(*call, cwd=cwd, threshold="low", severity_fn=lambda *a: sev)["action"] == low
-        assert pp.decide(*call, cwd=cwd, threshold="medium", severity_fn=lambda *a: sev)["action"] == medium
-
-
-def test_default_threshold_is_low_plus_medium(cwd):
-    assert pp.DEFAULT_THRESHOLD == "medium"
-    call = ("WebFetch", {"url": "https://x"})
-    assert pp.decide(*call, cwd=cwd, severity_fn=lambda *a: "medium")["action"] == "allow"
-    assert pp.decide(*call, cwd=cwd, threshold="bogus", severity_fn=lambda *a: "high")["action"] == "ask"
+    for sev, action in (("low", "allow"), ("medium", "allow"), ("high", "ask")):
+        assert pp.decide(*call, cwd=cwd, severity_fn=lambda *a: sev)["action"] == action
 
 
 def test_never_fails_open(cwd):
@@ -135,7 +127,7 @@ def test_off_switch_means_ask(cwd, monkeypatch):
 
 def _gate(tmp_path, cwd):
     import json as _json
-    (tmp_path / "risky.json").write_text(_json.dumps({"threshold": "medium", "cwd": str(cwd)}))
+    (tmp_path / "risky.json").write_text(_json.dumps({"cwd": str(cwd)}))
     return str(tmp_path)
 
 

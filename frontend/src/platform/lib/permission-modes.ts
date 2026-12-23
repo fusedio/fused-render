@@ -14,7 +14,6 @@ export const PERMISSION_LABELS: Record<string, string> = {
   plan: "Plan only",
   prompt: "Ask every time",
   risky: "Ask when risky",
-  riskyStrict: "Ask when risky · strict",
 };
 
 /** The one-line meaning of each mode, shown on HOVER of its menu row
@@ -27,7 +26,6 @@ export const PERMISSION_HINTS: Record<string, string> = {
   plan: "Reads and plans only. Changes nothing until you say so.",
   prompt: "Holds every action for your approval.",
   risky: "Runs safe and low-risk actions on its own and holds the rest for you. Risky commands always ask.",
-  riskyStrict: "As Ask when risky, but medium-risk actions ask too. Only low-risk actions run on their own.",
 };
 
 /** A mode this map has never heard of shows its key, which is still better
