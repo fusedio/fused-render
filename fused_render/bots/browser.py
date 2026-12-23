@@ -1329,6 +1329,11 @@ class BrowserProcess:
             "about:blank",
         ]
 
+    def spawn(self, args):
+        """Start Chrome in a session of its own (the browser tabs' process does it without a fork)."""
+        return subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                stderr=subprocess.DEVNULL, start_new_session=True, close_fds=False)
+
     def launched(self, pid):
         """The process exists, its session is not written yet (the browser tabs' process keeps the pid from here)."""
 
@@ -1356,8 +1361,7 @@ class BrowserProcess:
                 pass
             chrome = find_chrome()
             args = self.launch_args(chrome, origin, headed)
-            proc = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                                    stderr=subprocess.DEVNULL, start_new_session=True, close_fds=False)
+            proc = self.spawn(args)
             self._proc = proc
             self.launched(proc.pid)
             sess = {"port": 0, "pid": proc.pid, "started": time.time(), "origin": origin, "headed": headed}

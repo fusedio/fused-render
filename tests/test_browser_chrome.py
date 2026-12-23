@@ -167,6 +167,7 @@ def test_the_launch_is_headless_with_sound_and_closed_to_web_pages(home, monkeyp
     assert "--headless=new" in args and "--mute-audio" not in args
     assert not any(a.startswith(("--remote-allow-origins", "--remote-debugging-address")) for a in args)
     assert f"--user-data-dir={bc.store_dir(PID)}/profile" in args
+    assert any(a.startswith("--disable-features=") and "OnDeviceModel" in a for a in args)
     assert "--deny-permission-prompts" in args and "--auto-reject-capture" in args
     assert bc.TabsProcess.GRANTS == ()
     monkeypatch.setenv(bc.MUTE_ENV, "1")
@@ -808,3 +809,36 @@ def test_a_crash_on_the_way_keeps_the_address_for_the_reload(rig):
     assert {"type": "crash", "id": "w1"} in rig.events and rig.events[-1]["url"] == WEB
     rig.send(op="nav", id="w1", do="reload")
     assert rig.cdp.of("Page.navigate") == [{"url": WEB}] * 3
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="no fork there")
+def test_chrome_is_spawned_never_forked_in_a_session_of_its_own(left, monkeypatch):
+    """R5-2: with libproj loaded a fork dies before it is Chrome."""
+    from test_git_posix_spawn import assert_posix_spawnable
+
+    proc, _run = left
+    real = subprocess.Popen
+    monkeypatch.setattr(subprocess, "Popen", lambda *_a, **_k: pytest.fail("a Popen may fork"))
+    child = proc.spawn([sys.executable, "-c", "import time; time.sleep(60)"])
+    try:
+        assert os.getsid(child.pid) == child.pid != os.getsid(0) and child.poll() is None
+        with pytest.raises(subprocess.TimeoutExpired):
+            child.wait(0.05)
+        os.killpg(child.pid, signal.SIGTERM)
+        assert child.wait(5) == -signal.SIGTERM == child.poll()
+    finally:
+        child.kill()
+    monkeypatch.setattr(subprocess, "Popen", real)
+    # The two other processes of this host, by the rule's own check.
+    ran = []
+
+    def run(argv, **kwargs):
+        ran.append(argv[0])
+        assert_posix_spawnable(argv, kwargs, "browser_chrome")
+        return SimpleNamespace(returncode=0, stdout="")
+
+    monkeypatch.setattr(bc.subprocess, "run", run)
+    bc.user_agent("/some/chrome")
+    monkeypatch.setattr(bc.sys, "platform", "darwin")
+    bc._command_lines()
+    assert ran == ["/some/chrome", "/bin/ps"]

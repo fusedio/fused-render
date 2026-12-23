@@ -323,6 +323,37 @@ def _end(pid: int) -> None:
             time.sleep(0.05)
 
 
+class _Child:
+    """A process `os.posix_spawn` started, as `BrowserProcess` uses a Popen."""
+
+    def __init__(self, pid: int) -> None:
+        self.pid, self.returncode = pid, None
+        self._lock = threading.Lock()
+
+    def poll(self) -> int | None:
+        with self._lock:
+            if self.returncode is None:
+                try:
+                    pid, status = os.waitpid(self.pid, os.WNOHANG)
+                    if pid:
+                        self.returncode = os.waitstatus_to_exitcode(status)
+                except ChildProcessError:  # reaped by somebody else
+                    self.returncode = -1
+            return self.returncode
+
+    def wait(self, timeout: float | None = None) -> int:
+        end = None if timeout is None else time.monotonic() + timeout
+        while self.poll() is None:
+            if end is not None and time.monotonic() >= end:
+                raise subprocess.TimeoutExpired(str(self.pid), timeout or 0)
+            time.sleep(0.02)
+        return self.returncode
+
+    def kill(self) -> None:
+        if self.poll() is None:
+            os.kill(self.pid, signal.SIGKILL)
+
+
 class TabsProcess(bots_browser.BrowserProcess):
     """The bots' Chrome process with a browser tab's command line: always
     headless, nothing granted, DevTools refused to web pages."""
@@ -337,6 +368,22 @@ class TabsProcess(bots_browser.BrowserProcess):
     @property
     def pid_path(self) -> str:
         return os.path.join(self.cache_dir, "chrome.pid")
+
+    def spawn(self, args):
+        """NEVER A FORK: with libproj loaded in this server (any map or raster
+        page) a forked child dies before it is Chrome, and `start_new_session`
+        makes a Popen fork (tests/test_git_posix_spawn.py has the rule). A
+        session of its own all the same: a terminal's Ctrl+C is not Chrome's,
+        and it and its helpers end as one group."""
+        if sys.platform == "win32":
+            return super().spawn(args)
+        actions = [(os.POSIX_SPAWN_OPEN, fd, os.devnull, os.O_RDWR, 0) for fd in (0, 1, 2)]
+        reset = [getattr(signal, n) for n in ("SIGPIPE", "SIGXFSZ") if hasattr(signal, n)]  # as Popen does
+        try:
+            pid = os.posix_spawn(args[0], args, os.environ, file_actions=actions, setsid=True, setsigdef=reset)
+        except NotImplementedError:  # a C library with no such flag: a group of its own, then
+            pid = os.posix_spawn(args[0], args, os.environ, file_actions=actions, setpgroup=0, setsigdef=reset)
+        return _Child(pid)
 
     def launched(self, pid) -> None:
         with open(self.pid_path, "w", encoding="utf-8") as fh:
@@ -394,6 +441,10 @@ class TabsProcess(bots_browser.BrowserProcess):
             f"--user-data-dir={self.profile}", "--no-first-run", "--no-default-browser-check",
             # Not `--disable-background-networking`, as the bots have it: people sign in here, and it
             # stops the Safe Browsing and certificate-revocation lists being kept up to date.
+            # Without it a profile takes in Chrome's components, about 170 MB (measured). Its own AI
+            # models are left out of that: the one a page can ask for is several GB.
+            "--disable-features=OptimizationGuideModelDownloading,OptimizationGuideOnDeviceModel,"
+            "OptimizationHintsFetching,OptimizationTargetPrediction,OptimizationHints",
             "--disable-sync", "--hide-crash-restore-bubble",
             # Headless Chrome has nowhere to draw these: a page is told no at once, never left waiting
             # (a screen-sharing picker nobody sees never answers, measured).
