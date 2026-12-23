@@ -58,6 +58,7 @@ def client(tmp_path):
 
 def _profile():
     prefs.write_pref("browser_enabled", True)
+    prefs.write_pref("browser_assist_enabled", True)
     return bp.ensure_default()
 
 
@@ -262,11 +263,12 @@ def test_off_with_the_browser_switch_off(client):
     assert body["pills"] == [] and body.get("off") is True
 
 
-def test_the_browser_switch_alone_turns_pills_on_and_off(client):
-    # A PUT carrying only the Browser key reaches the disk and carries pills (D1801).
+def test_calls_and_suggestions_turns_pills_on_and_off(client):
+    # A PUT carrying only its key reaches the disk and carries pills (D1815).
+    prefs.write_pref("browser_enabled", True)
     for value in (False, True, False):
-        assert client.put("/api/prefs", json={"browser_enabled": value}, headers=H).status_code == 200
-        assert prefs.read_prefs().get("browser_enabled") is value
+        assert client.put("/api/prefs", json={"browser_assist_enabled": value}, headers=H).status_code == 200
+        assert prefs.read_prefs().get("browser_assist_enabled") is value
         assert prefs.browser_pills_enabled() is value
 
 
@@ -275,12 +277,16 @@ def test_the_local_answer_is_fast_with_many_sites():
     for i in range(300):
         _visit(p, f"https://site{i}.example/page", f"Site {i}", times=3)
     bpl.answer("", None, now=NOW)  # builds the index once
-    t0 = time.perf_counter()
-    for _ in range(10):
-        bpl.answer("", None, now=NOW)
-        bpl.answer("https://site7.example/page", p["id"], now=NOW)
-    per_call = (time.perf_counter() - t0) / 20
-    assert per_call < 0.05, per_call
+    # The fastest of several batches: a batch that lost the CPU to another
+    # worker only slows itself, while a slow answer slows every batch.
+    best = float("inf")
+    for _ in range(5):
+        t0 = time.perf_counter()
+        for _ in range(10):
+            bpl.answer("", None, now=NOW)
+            bpl.answer("https://site7.example/page", p["id"], now=NOW)
+        best = min(best, (time.perf_counter() - t0) / 20)
+    assert best < 0.05, best
 
 
 def test_labels_are_short_and_readable():

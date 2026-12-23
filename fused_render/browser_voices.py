@@ -116,6 +116,30 @@ def enabled() -> bool:
         return False
 
 
+def _parked() -> bool:
+    """Remembering was left on and only "Assisted calls and suggested actions" being off
+    holds it (D1815)."""
+    try:
+        from fused_render.shell import prefs
+
+        return bool(prefs.browser_enabled() and not prefs.browser_assist_enabled()
+                    and prefs.read_prefs().get("browser_listen_voices_enabled") is True)
+    except Exception:  # noqa: BLE001 — unknown is off
+        return False
+
+
+def stored() -> bool:
+    """Whether any profile holds a voices file; nothing in it is read."""
+    try:
+        from fused_render.shell import browser_profiles
+
+        return any(os.path.isfile(voices_path(row["path"]))
+                   for row in browser_profiles._live_rows() if row.get("path"))
+    except Exception:  # noqa: BLE001 — a preferences read never fails on it
+        logger.debug("voices: no profile list", exc_info=True)
+        return False
+
+
 # ---- the signature ------------------------------------------------------------------------
 
 _MEL: dict = {}
@@ -371,8 +395,9 @@ def _profiles() -> list:
 def listing() -> list:
     """Settings' list: [{profile, profile_name, name, last, site}] — names and
     times only, never a vector. Empty while the preference is off (nothing
-    is read)."""
-    if not enabled():
+    is read); parked by "Assisted calls and suggested actions" with it still on, the names
+    are listed so each can be forgotten (D1815)."""
+    if not enabled() and not _parked():
         return []
     out = []
     for pid, pname, folder in _profiles():

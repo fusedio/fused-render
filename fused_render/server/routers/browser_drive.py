@@ -9,9 +9,14 @@ from __future__ import annotations
 from fastapi import APIRouter, Body, Header
 
 from fused_render import browser_drive as drive
+from fused_render.server import browser_gate
 from fused_render.server.common import _error, _require_fused
 
 router = APIRouter()
+#: What belongs to "Assisted calls and suggested actions" refuses while that switch is off
+#: (D1815). Not the saved voices' list and Forget: deleting other people's
+#: voice signatures is always reachable while Browser is on.
+assist = APIRouter(dependencies=browser_gate.ASSIST_GATE)
 
 
 @router.post("/api/browser/drive")
@@ -29,7 +34,7 @@ def api_browser_drive(body: dict = Body(default={}), x_fused: str | None = Heade
 
 
 
-@router.post("/api/browser/listen")
+@assist.post("/api/browser/listen")
 def api_browser_listen(body: dict = Body(default={}), x_fused: str | None = Header(default=None)):
     """`{op: on|off|transcript, since?, chat?}`: the chat's `browser_listen` /
     `browser_transcript` tools (D1781 / SPEC BT-26, `browser_listen.tool`).
@@ -77,7 +82,7 @@ def api_browser_listen_voices_forget(body: dict = Body(default={}), x_fused: str
         return _error("Some remembered voices could not be removed.", 500)
 
 
-@router.post("/api/browser/listen/notes")
+@assist.post("/api/browser/listen/notes")
 def api_browser_listen_notes(body: dict = Body(default={}), x_fused: str | None = Header(default=None)):
     """`{path}`: "Summarise now" for an ended call whose summary is pending
     (D1792, `browser_call_notes.retry`): `{started}`; 409 when that call is
@@ -95,7 +100,7 @@ def api_browser_listen_notes(body: dict = Body(default={}), x_fused: str | None 
     return {"started": True}
 
 
-@router.get("/api/browser/calls")
+@assist.get("/api/browser/calls")
 def api_browser_calls(limit: int = 20, query: str = "", x_fused: str | None = Header(default=None)):
     """The chat's `calls_list` tool (D1794, `browser_call_record.list_calls`):
     recent calls across profiles, paths and facts only. Loopback only, like
@@ -108,7 +113,7 @@ def api_browser_calls(limit: int = 20, query: str = "", x_fused: str | None = He
     return browser_call_record.list_calls(limit, query, live=browser_listen.live_calls())
 
 
-@router.get("/api/browser/actions")
+@assist.get("/api/browser/actions")
 def api_browser_actions():
     """`{kind, actions: [{label, icon, prompt}]}` for the browser tab on screen:
     the panel's quick actions, inferred in the app (`browser_actions`, D1748)."""
@@ -120,7 +125,7 @@ def api_browser_actions():
         return {"kind": "", "actions": []}
 
 
-@router.get("/api/browser/pills")
+@assist.get("/api/browser/pills")
 def api_browser_pills(url: str = "", profile: str = "", start: int = 0, live: int = 0):
     """`{mode, pills: [{label, icon, prompt, source}], kind}`: the panel
     chat's suggestion pills (`browser_pills`, D1780). From local sources only
@@ -134,7 +139,7 @@ def api_browser_pills(url: str = "", profile: str = "", start: int = 0, live: in
         return {"mode": "", "pills": [], "kind": ""}
 
 
-@router.post("/api/browser/call-questions/act")
+@assist.post("/api/browser/call-questions/act")
 def api_call_question_act(body: dict = Body(default={}), x_fused: str | None = Header(default=None)):
     """`{id, op, approach?, text?}`: one button of a call question's block
     (D1793) — `run` a way to answer (cancels the run going), `retry`,
@@ -158,7 +163,7 @@ def api_call_question_act(body: dict = Body(default={}), x_fused: str | None = H
     return job.act(str(body.get("id") or ""), op, approach, str(body.get("text") or "")[:300])
 
 
-@router.post("/api/browser/call-questions/ask")
+@assist.post("/api/browser/call-questions/ask")
 def api_call_question_ask(body: dict = Body(default={}), x_fused: str | None = Header(default=None)):
     """`{site, text}`: the person's own typed question during a call, "Ask
     as breakout" (D1800): a new question block whose breakout looks it up;
@@ -175,7 +180,7 @@ def api_call_question_ask(body: dict = Body(default={}), x_fused: str | None = H
     return job.ask_own(str(body.get("site") or ""), str(body.get("text") or "")[:300])
 
 
-@router.get("/api/browser/call-breakouts")
+@assist.get("/api/browser/call-breakouts")
 def api_call_breakouts(call: str = ""):
     """`{breakouts: [{session, file}]}` of one ended call (the call-end
     line's Open, D1800): ids and folders only."""
@@ -187,7 +192,7 @@ def api_call_breakouts(call: str = ""):
         return {"breakouts": []}
 
 
-@router.post("/api/browser/call-questions/sensitivity")
+@assist.post("/api/browser/call-questions/sensitivity")
 def api_call_question_sensitivity(body: dict = Body(default={}), x_fused: str | None = Header(default=None)):
     """`{site, level}`: Quiet / Normal / Everything for the tab listening on
     `site` (D1800), this call only."""
@@ -203,7 +208,7 @@ def api_call_question_sensitivity(body: dict = Body(default={}), x_fused: str | 
     return {"ok": job.set_site_sensitivity(str(body.get("site") or ""), str(body.get("level") or ""))}
 
 
-@router.post("/api/browser/pills/click")
+@assist.post("/api/browser/pills/click")
 def api_browser_pills_click(body: dict = Body(default={}), x_fused: str | None = Header(default=None)):
     """`{profile?, url?, label, icon?, prompt}`: a pill was clicked; counted
     per site of that profile ("" for a new chat's), so a pill clicked twice
@@ -221,3 +226,6 @@ def api_browser_pills_click(body: dict = Body(default={}), x_fused: str | None =
     except Exception:  # noqa: BLE001 — a lost click is harmless
         return {"ok": False}
     return {"ok": True}
+
+
+router.include_router(assist)

@@ -97,7 +97,7 @@ def listen(monkeypatch, tmp_path):
 def test_off_by_default_and_nothing_starts_while_the_preference_is_off(monkeypatch):
     from fused_render.shell import prefs
 
-    # The one Browser switch carries listening (D1801).
+    # "Assisted calls and suggested actions" under Browser carries listening (D1815).
     monkeypatch.setattr(prefs, "read_prefs", lambda: {})
     assert prefs.browser_listen_enabled() is False
     assert bl.enabled() is False
@@ -105,8 +105,10 @@ def test_off_by_default_and_nothing_starts_while_the_preference_is_off(monkeypat
     out = bl.start(_Owner(), "w1")
     assert out == {"error": bl.NOT_ENABLED} and not bl._SESSIONS
     monkeypatch.setattr(prefs, "read_prefs", lambda: {"browser_enabled": True})
+    assert bl.enabled() is False
+    monkeypatch.setattr(prefs, "read_prefs", lambda: {"browser_enabled": True, "browser_assist_enabled": True})
     assert bl.enabled() is True
-    monkeypatch.setattr(prefs, "read_prefs", lambda: {"browser_enabled": False})
+    monkeypatch.setattr(prefs, "read_prefs", lambda: {"browser_enabled": False, "browser_assist_enabled": True})
     assert bl.enabled() is False
 
 
@@ -539,7 +541,7 @@ def test_the_watchdog_ends_listening_when_the_preferences_change_elsewhere(liste
     assert not bl._SESSIONS and _Rec.made[0].killed
 
 
-@pytest.mark.parametrize("key", ["browser_enabled", "browser_tabs_enabled"])
+@pytest.mark.parametrize("key", ["browser_enabled", "browser_tabs_enabled", "browser_assist_enabled"])
 def test_a_preference_write_turning_browser_off_stops_listening(listen, monkeypatch, tmp_path, key):
     from fastapi.testclient import TestClient
 
@@ -550,6 +552,7 @@ def test_a_preference_write_turning_browser_off_stops_listening(listen, monkeypa
     monkeypatch.setattr(bl, "enabled", lambda: prefs.browser_tabs_enabled() and prefs.browser_listen_enabled())
     monkeypatch.setattr(bl, "WATCH_S", 3600)   # the write itself must stop it
     prefs.write_pref("browser_enabled", True)
+    prefs.write_pref("browser_assist_enabled", True)
     owner = _Owner()
     bl.start(owner, "w1")
     assert bl.session_of(owner, "w1") is not None
@@ -559,8 +562,8 @@ def test_a_preference_write_turning_browser_off_stops_listening(listen, monkeypa
     assert bl.session_of(owner, "w1") is None and _Rec.made[0].killed
 
 
-def test_the_browser_switch_alone_turns_listening_on_and_off(monkeypatch, tmp_path):
-    # A PUT carrying only the Browser key reaches the disk and carries Listen (D1801).
+def test_calls_and_suggestions_turns_listening_on_and_off(monkeypatch, tmp_path):
+    # A PUT carrying only its key reaches the disk and carries Listen (D1815).
     from fastapi.testclient import TestClient
 
     from fused_render.server import create_app
@@ -568,9 +571,10 @@ def test_the_browser_switch_alone_turns_listening_on_and_off(monkeypatch, tmp_pa
 
     monkeypatch.setenv("FUSED_RENDER_HOME", str(tmp_path / "home"))
     client = TestClient(create_app(start_dir=str(tmp_path)))
+    prefs.write_pref("browser_enabled", True)
     for value in (True, False, True):
-        assert client.put("/api/prefs", json={"browser_enabled": value}, headers={"X-Fused": "1"}).status_code == 200
-        assert prefs.read_prefs().get("browser_enabled") is value
+        assert client.put("/api/prefs", json={"browser_assist_enabled": value}, headers={"X-Fused": "1"}).status_code == 200
+        assert prefs.read_prefs().get("browser_assist_enabled") is value
         assert prefs.browser_listen_enabled() is value and bl.enabled() is value
 
 
