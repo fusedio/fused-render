@@ -6474,6 +6474,7 @@ Amends D1792.
 - **Why.** Owner, 2026-12-23: "give the whole transcript … clickable from chat … summarize and show it"; after a real call, "the chat still does not recognize where the transcript is stored".
 ## D1795: A finished chat lets go of its browser tab (2026-12-22)
 Amends D1745.
+Amended by D1818.
 - **Decision.** Another chat drives a tab only while its turn runs or waits on a card, by the task list (`_chat_busy`); a chat the list does not have keeps the tab for 120 s after its last call, as before. So `browser_use_tab` may move a chat, on the person's word, to a tab a finished chat was started on or used; that chat is told on its next call and opens its own. The drive mark always comes off, also when the window did not answer the call that put it on.
 - **Why.** Owner, 2026-12-22: the browser stayed locked after the chat was done, with the highlight stuck. A tab that carried a chat in its address counted as driven for good.
 
@@ -6545,3 +6546,8 @@ Amended by D1810.
 Amends D1808, D1809.
 - **Decision.** `rm`, `unlink`, `shred`, `truncate`, `find -delete`, `git clean -f`, `git rm -f`, `rsync --delete` and a bare `> file` that miss the D1809 safe list ask by rule ("deletes files git can't restore"), never reaching the model, also behind shell keywords, wrappers, `xargs`, `find -exec`, `eval`, `bash -c`. Shell script files, package scripts and make recipe lines get the hard rules and the delete rule, and what they start is followed in turn. Anything the policy cannot see whole asks as unseen: a `cd`, `env -C`, `find -execdir`/`-okdir`, `-C`/`--cwd`/`--prefix`, a wrapper option it does not know, a wrapper name at a local path, an opaque launcher, a package-manager option or sub-command it does not know, a make prerequisite that is not a literal file or rule, a command named by a variable, a shell reading stdin, a load-env or program-starting variable. The Claude CLI keeps each call in the project folder; other hosts forward a call's own folder, which must be inside it. A card decided by a rule still gets the code shown.
 - **Why.** Live runs showed deletes and script bodies reaching the model, and a drifted shell or package hiding the code that would run.
+
+## D1818: The turn's end frees a chat's browser tab at once; closing a tab in use asks; Browser on opens a tab (2026-12-23)
+Amends D1795.
+- **Decision.** When a chat's turn ends, however it ends (done, stopped, failed, a limit), `tasks_watch.mark_turn_ended` calls `browser_drive.turn_over`: the drive mark comes off at once and another chat may take the tab. A chat waiting on a card is still mid-turn and keeps both. The binding stays as memory only, so the next turn finds its tab. Closing a tab that wears the mark asks first ("Claude is working in this tab"); a pinned tab keeps its second press. Switching Browser on adds one web tab to that window's address, unless it has or pins one.
+- **Why.** Owner, 2026-12-23: "release the tab when not needed, no unnecessary hold", "show that warning to user". Dropping the binding would send a chat's next turn to whatever tab is on screen.
