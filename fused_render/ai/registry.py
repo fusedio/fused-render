@@ -144,10 +144,11 @@ VIDEO_GENERATION = "text-to-video"
 #:
 #: * a CACHED snapshot has files, and the FORMAT settles it — one carrying
 #:   `rl_agent_config.json` (Laya's decision-head config, which no other
-#:   layout ships) is claimed by `laya-mlx` in `formats.loaders()`, and
-#:   `laya-mlx` sits in `formats.DECISIVE` for it; any other
-#:   text-classification snapshot reads as "capability known, no engine here
-#:   reads this format", which is true;
+#:   layout ships) is claimed by `laya-mlx`, and one carrying a `laya` section
+#:   in `config.json` beside `onnx/model_fp16.onnx` by `laya-onnx`, in
+#:   `formats.loaders()`; both sit in
+#:   `formats.DECISIVE` for it. Any other text-classification snapshot reads
+#:   as "capability known, no engine here reads this format", which is true;
 #: * a SEARCH hit has only metadata, so `hub_models._passes_format_gate` admits
 #:   it only when the curation names the id or the repo's own `tags` carry the
 #:   runner's family tag (`laya`) — never on the pipeline tag alone, which is
@@ -405,20 +406,6 @@ class Runner:
     #: query see different rows only when they made different, visible engine
     #: choices in Preferences — never for a reason neither could see.
     hub_filter_tags: tuple[str, ...] = ()
-    #: Hub `filter=` tags the CATALOG POOL BUILD pages for this runner — read
-    #: ONLY by `hub_catalog_builder._formats_for_capability`, falling back to
-    #: `hub_filter_tags` when empty. Separate from `hub_filter_tags` because
-    #: that one NARROWS the live search whenever its runner is active (and
-    #: keys the D412/D779 GGUF pick), while a pool question is "which repos
-    #: could this runner load" and must be answerable for a runner that must
-    #: not narrow live search. `mlx-text` is the case: it loads `library_name:
-    #: mlx` repos (tag `mlx`) but also GGUF rows via the sibling runner, and
-    #: giving it `hub_filter_tags=("mlx",)` would have made the live search
-    #: under an active `mlx-text` drop every GGUF and plain-transformers
-    #: row. Before this field a tagless `mlx-text` simply vanished from the
-    #: union, so the text-generation pool was fetched with `filter=gguf` only
-    #: (measured: 5 of 44,941 rows were `mlx-community/*`) (D1304).
-    hub_pool_tags: tuple[str, ...] = ()
     #: The on-disk format this runner reads natively, as `hub_models.
     #: _row_native_format` names it (`"mlx"`, `"gguf"`) — empty when the
     #: runner has no format a search row can be matched against. Read by the
@@ -573,7 +560,7 @@ def _llamacpp_platform() -> Availability:
 
     The maintainer's CPU wheel index (`llamacpp_text/pyproject.toml`, D411)
     publishes `py3-none` wheels for a specific, checked tag set — re-verified
-    directly against the index listing for the pinned `0.3.29` rather than
+    directly against the index listing for the pinned `0.3.38` (same tag set as 0.3.29; 0.3.38 only adds a wasm32 build this app never ships to) rather than
     trusted from an earlier pass: `macosx_11_0_arm64`,
     `manylinux2014_{x86_64,aarch64}.manylinux_2_17_*`,
     `musllinux_1_2_{x86_64,aarch64}`, and `linux_riscv64`. **There is no macOS
@@ -1050,7 +1037,7 @@ def _vulkan() -> Availability:
 
     **The published wheel exists on exactly one platform this app ships to.**
     The vulkan index (`llamacpp_text_vulkan/pyproject.toml`) publishes
-    `manylinux2014_x86_64` for `0.3.29` — no macOS build at all (Apple Silicon
+    `manylinux2014_x86_64` for `0.3.38` (plus `win_amd64`, which this gate does not offer) — no macOS build at all (Apple Silicon
     already gets GPU acceleration through the CPU index's Metal-linked wheel,
     which is the whole reason this variant exists only for NVIDIA/AMD), no
     Linux aarch64. Checked by architecture exactly as `_llamacpp_platform` now
@@ -1061,13 +1048,13 @@ def _vulkan() -> Availability:
     **A wheel existing is not the same question as it being USABLE, and this
     gate answers both because a Vulkan wheel supplies neither the loader nor
     the driver ICD — those come from the GPU driver, not from `pip`.** Two
-    facts, established directly against the downloaded `0.3.29` wheels rather
+    facts, established directly against the downloaded `0.3.38` wheels (they held for 0.3.29 too) rather
     than assumed, decide how strict each half of the check must be:
 
     1. **The loader is a HARD link dependency, not a `dlopen`.** The wheel's
        own `libggml-vulkan.so` declares `DT_NEEDED libvulkan.so.1` (read
        straight out of its ELF `.dynamic` section), and `libggml.so` and
-       `libllama.so` both declare `DT_NEEDED libggml-vulkan.so.0` in turn — so
+       `libllama.so` both declare `DT_NEEDED libggml-vulkan.so.1` in turn — so
        the whole chain fails to load, and `import llama_cpp` raises, the
        moment the loader is missing, regardless of whether a GPU is even
        asked about. This is why a MISSING LOADER is refused here rather
@@ -1079,19 +1066,19 @@ def _vulkan() -> Availability:
        reason string that names the actual cause.
     2. **A missing ICD (no GPU driver registered) is NOT a load failure —
        ggml's backend loader falls back to ITS OWN bundled CPU backend**
-       (`libggml-cpu.so`, present in the wheel alongside the 74MB Vulkan
+       (`libggml-cpu.so`, present in the wheel alongside the 45MB Vulkan
        one) when Vulkan enumerates zero devices, so `import
        llama_cpp` succeeds and inference still runs, just on the CPU. That
        is not a reason to pass the gate anyway: a machine in that state gets
-       every byte of an 8x larger download (182MB vs. the CPU index's
-       22.5MB Linux wheel) for the SAME CPU-only outcome the smaller
+       every byte of a 4x larger download (132MB vs. the CPU index's
+       33MB Linux wheel) for the SAME CPU-only outcome the smaller
        `llamacpp-text` row already offers, which is exactly the "advertising
        a claim that buys nothing" case `_cuda`/`_rocm`'s device checks
        already exist to refuse.
 
-    Both facts were established by parsing the actual `0.3.29` wheels
+    Both facts were established by parsing the actual `0.3.38` wheels
     (`zipfile` for the contents, a small ELF parser for the dependency
-    tables) on 2026-08-21 — not by reading ggml's source or assuming dynamic
+    tables) on 2026-12-20 (first on 0.3.29, 2026-08-21) — not by reading ggml's source or assuming dynamic
     backend loading behaves like a plugin system, which it does NOT here: the
     Vulkan backend is linked in, not `dlopen`ed at runtime.
 
@@ -1104,8 +1091,8 @@ def _vulkan() -> Availability:
     `_RUNNERS`: Mesa's lavapipe registers `lvp_icd.<arch>.json` under
     `mesa-vulkan-drivers`, which stock Ubuntu/Debian desktops ship alongside
     every hardware ICD, so a machine with **no GPU at all** still has a
-    `*.json` here — and `auto` would hand it the 182MB Vulkan wheel for
-    inference on llvmpipe, materially SLOWER than the 22.5MB CPU wheel behind
+    `*.json` here — and `auto` would hand it the 132MB Vulkan wheel for
+    inference on llvmpipe, materially SLOWER than the 33MB CPU wheel behind
     it. So this gate now REFUSES when every ICD manifest
     found is a known software rasterizer (`SOFTWARE_VULKAN_ICD_MARKERS`,
     matched against the manifest FILENAME the same way the loader's own
@@ -1172,7 +1159,8 @@ def _vulkan() -> Availability:
 # three of the four multi-runner capabilities — text generation's non-Apple
 # rows are `llamacpp-text-vulkan` then `llamacpp-text`, image generation's are
 # `diffusers-image-cuda`, `-rocm` then `diffusers-image`, and embeddings' are
-# `onnx-embed-cuda`, `-rocm` then `onnx-embed` — each an
+# `onnx-embed-cuda`, `-rocm` then `onnx-embed`, and typed decisions'
+# are `laya-mlx` then `laya-onnx` — each an
 # accelerated row (or several, ordered by which vendor wins a tie) followed by
 # the CPU/cross-platform fallthrough; speech to text stays MLX-then-CTranslate2,
 # the one capability with no accelerated non-Apple variant. The ordering is
@@ -1240,7 +1228,6 @@ _RUNNERS: tuple[Runner, ...] = (
         note="Generates text on the GPU. Downloads the full checkpoint, "
              "including vision weights it doesn't use.",
         _available=_apple_silicon,
-        hub_pool_tags=("mlx",),
         native_format="mlx",
     ),
     # The Vulkan variant of `llamacpp-text` below — GPU acceleration on NVIDIA
@@ -1310,7 +1297,7 @@ _RUNNERS: tuple[Runner, ...] = (
     # is that the failure is LOUD and at install time: `uv sync`
     # reports a corrupt wheel verbatim through `envinstall` (PY-18), which is a
     # first-run error with a message, not a wrong answer later. The pinned
-    # `0.3.29` Linux wheels were verified intact; macOS arm64 keeps
+    # `0.3.38` Linux wheels were verified intact; macOS arm64 keeps
     # `mlx-text` ahead of this row anyway, which is where the audit's failures
     # were concentrated.
     #
@@ -1659,13 +1646,15 @@ _RUNNERS: tuple[Runner, ...] = (
              "Needs 16 GB+ of RAM.",
         _available=_apple_silicon,
     ),
-    # **Laya — typed decisions on MLX (D887).** The one row for `DECISIONS`,
-    # and like `ltx-video` a capability with no "everywhere" fallback: the
-    # `laya-mlx` package (an independent MLX port of Convai's Laya encoder +
-    # decision heads) is Apple-Silicon only, and no other engine here reads
-    # its `rl_agent_config.json` layout. Not generative — one encoder pass
-    # per question, ~13 ms, so the route is synchronous like embed's rather
-    # than streamed like text's or job-backed like image's.
+    # **Laya — typed decisions (D887, D1804).** Two rows for `DECISIONS`:
+    # `laya-mlx` on Apple Silicon, then `laya-onnx` on any CPU for every other
+    # machine. Apple Silicon keeps MLX because it leads the capability.
+    # The two engines read different files (`rl_agent_config.json` +
+    # `model.safetensors` vs `onnx/model_fp16.onnx`; `formats.loaders()`), so
+    # which one serves a model is a property of the snapshot as well as the
+    # machine. Not generative — one encoder pass per question, so the route is
+    # synchronous like embed's rather than streamed like text's or job-backed
+    # like image's.
     Runner(
         code="laya-mlx",
         capability=DECISIONS,
@@ -1678,6 +1667,17 @@ _RUNNERS: tuple[Runner, ...] = (
         note="Answers typed questions about a state with calibrated "
              "probabilities. Under 1 GB of RAM.",
         _available=_apple_silicon,
+    ),
+    Runner(
+        code="laya-onnx",
+        capability=DECISIONS,
+        folder=os.path.join(RUNNERS_DIR, "laya_onnx"),
+        label="Laya (CPU)",
+        short_label="Laya (CPU)",
+        family_label="Laya",
+        note="Answers typed questions about a state on any machine's CPU, "
+             "with no PyTorch. About 1 GB of RAM.",
+        _available=_onnx_platform,
     ),
     # Image understanding on torch (SPEC AI-33). The CUDA row below is the
     # NVIDIA variant, shipped UNMEASURED (nobody on the team has an NVIDIA box;
@@ -1741,10 +1741,6 @@ _RUNNERS: tuple[Runner, ...] = (
         # No Hub tag: the one repo this loads carries only `onnx`, and a
         # "kokoro" filter would hide it while surfacing repos it cannot open.
         hub_filter_tags=(),
-        # The catalog POOL still pages that tag (D1304): with neither field the
-        # Linux pool would be the whole text-to-speech pipeline tag, and a
-        # Mac's union would stay `("qwen3_tts",)`, leaving Kokoro's repo out.
-        hub_pool_tags=("onnx",),
         _available=_always,
     ),
 )

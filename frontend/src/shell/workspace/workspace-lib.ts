@@ -11,6 +11,7 @@
 // byte-different from the one it was built from and the mirror's "only when
 // changed" guard would write on every sync.
 
+import { isSiteFile, maybeProfileDir, siteLabel } from "@platform/lib/web-chat";
 import { rootedFsPath } from "@platform/lib/path-url";
 import { firstPanelPane } from "@platform/lib/layout-codec";
 import { PENDING_KEY_PREFIX } from "@platform/lib/queue";
@@ -23,12 +24,19 @@ import type { AnnPage } from "@apps/claude/ann/types";
 import { isAbsoluteDir, isTasksUrl, tasksPageUrl, tasksSeedKey } from "@shell/tasks-tab-lib";
 import { BOTS_PREFIX, BOTS_TITLE_MARK, botHref, isBotId } from "@apps/bots/routes";
 import { isAppPath, VIEW_PARAM, viewSurvivesSwitch } from "@apps/explorer/lib/frame-mode-url";
+import { blankLike, browserPageUrl, chatOf, hostOf, profileOf, sameBrowserPage, startPageUrl, tabProfile, webUrlOf } from "./browser/browser-lib";
+import { HISTORY_PAGE, historyProfileOf } from "./browser/history-lib";
+import { browserFeatureOn } from "@platform/lib/browser-flag";
+import { defaultProfileId } from "@platform/lib/browser-profiles";
 
 export const HOME_URL = "/home";
 /** A NEW TAB's page (SPEC §56 WS-44): a search, until something is picked in
  *  it. The strip's + and ⌘T open a menu now (NewTabMenu); the page answers
  *  only its own address. */
 export const NEW_TAB_URL = "/new-tab";
+/** A BROWSER TAB's page (SPEC §58): `/browser?url=<web url>`, its slot
+ *  covered by a native web view. Blank, `/browser` alone. */
+export const BROWSER_URL = "/browser";
 export const TABS_PARAM = "_tabs";
 export const RIGHT_PARAM = "_right";
 /** HOW MANY OF THE STRIP'S FIRST TABS ARE PINNED (Chrome's pinned tabs; owner,
@@ -119,6 +127,8 @@ const SHELL_ROUTES = new Set([
   "/skills",
   "/install",
   "/new-tab",
+  "/browser",
+  "/browser-history",
 ]);
 const SHELL_ROUTE_PREFIXES = [
   "/apps/",
@@ -208,6 +218,19 @@ function isLayoutSentinel(path: string): boolean {
   return /^\/explorer\/(view|embed)\/_(panel|tab)$/.test(path);
 }
 
+/** Is `url` a browser tab's page (`/browser`, any query)? */
+export function isBrowserUrl(url: string): boolean {
+  return splitUrl(url).path === BROWSER_URL;
+}
+
+/** A page of the browser family (a web tab, a profile's History) while the
+ *  Browser switch is off: no page at all, so no tab and no pin (D1803). */
+export function isBrowserPageOff(url: string): boolean {
+  if (browserFeatureOn()) return false;
+  const { path } = splitUrl(url);
+  return path === BROWSER_URL || path === HISTORY_PAGE;
+}
+
 /** `samePage` without the Git half: the same path (and, where the query is
  *  the page, the same query), whatever mode an explorer view is in. A PINNED
  *  tab's own page is this: it switches its modes in place, Git too, and any
@@ -217,6 +240,12 @@ export function samePath(a: string, b: string): boolean {
   const pb = splitUrl(b);
   const norm = (p: string) => (p === "/" || p === "" ? HOME_URL : decodePath(p));
   if (norm(pa.path) !== norm(pb.path)) return false;
+  // …and a browser tab's: its web page AND its profile (D1741, BT-15; a tab
+  // naming none is the default's) — never the chat it is attached to, nor
+  // a view it adopted.
+  if (pa.path === BROWSER_URL) return sameBrowserPage(a, b, defaultProfileId());
+  // …and a profile's History page: one tab per profile (D1743).
+  if (pa.path === HISTORY_PAGE) return historyProfileOf(a) === historyProfileOf(b);
   if (!isSpaUrl(a) || isLayoutSentinel(pa.path)) return pa.query === pb.query;
   return true;
 }
@@ -230,6 +259,9 @@ export function samePath(a: string, b: string): boolean {
  */
 export function samePinnedPage(pinned: string, url: string): boolean {
   if (samePath(pinned, url) || sameTab(pinned, url)) return true;
+  // A pinned BROWSER tab browses freely (SPEC §58): every web page it goes to
+  // is its own page, never one it is sent back from.
+  if (isBrowserUrl(pinned) && isBrowserUrl(url)) return true;
   // A pin restored on the RETIRED split view (`_panel`, removed 2026-12): its
   // frame redirects itself to the split's first pane (App.tsx), and that is
   // still the pin's page — put back, it would redirect again, forever. The
@@ -242,6 +274,13 @@ export function samePinnedPage(pinned: string, url: string): boolean {
   const a = splitUrl(pinned);
   const b = splitUrl(url);
   return a.path === b.path && new URLSearchParams(a.query).get("path") === new URLSearchParams(b.query).get("path");
+}
+
+/** ARE TWO PINS ONE PIN (D1796)? The same page (`samePinnedPage`) — but two
+ *  browser tabs only on the same web page in the same profile (`samePath`):
+ *  each web page is a pin of its own, wherever its tab browses meanwhile. */
+export function samePin(a: string, b: string): boolean {
+  return isBrowserUrl(a) && isBrowserUrl(b) ? samePath(a, b) : samePinnedPage(a, b);
 }
 
 const PANEL_SENTINEL = /^\/explorer\/(view|embed)\/_panel$/;
@@ -367,6 +406,30 @@ export function newTabClickUrl(c: NewTabClick, base: string, here: string): stri
   const { path, query, hash } = splitUrl(url);
   if (hash && joinUrl({ path, query, hash: "" }) === stripHash(here)) return null;
   return url;
+}
+
+/**
+ * A WEB LINK PRESSED IN THE RIGHT PANEL'S CHAT (D1742): the web address it
+ * opens as a browser tab by the host's open rule — in the PROFILE of the web
+ * chat the panel shows (`webLinkProfile`) — else null (left alone). The chat's
+ * links are plain `target=_blank` anchors that would otherwise leave through
+ * the native window's link policy, which knows no profile. A plain click or a
+ * new-tab gesture (⌘/Ctrl, the middle button); never one a component took,
+ * Alt, a `download`, or anything but http(s).
+ */
+export function panelWebLinkUrl(c: Omit<NewTabClick, "target" | "isMac" | "shiftKey">): string | null {
+  if (c.defaultPrevented || c.download || c.altKey || c.href === null) return null;
+  const gesture = c.type === "auxclick" ? c.button === 1 : c.type === "click" && c.button === 0;
+  if (!gesture || !/^https?:\/\//i.test(c.resolved)) return null;
+  return c.resolved;
+}
+
+/** WHICH PROFILE A WEB LINK OPENS IN (D1742): a link from the host's own
+ *  document (the right panel) takes the profile of the web chat the panel
+ *  shows; from a tab's page, or with no web chat there, none — the browser
+ *  host then takes the last used. */
+export function webLinkProfile(fromOwnDocument: boolean, panelChatProfile: string | null): string | null {
+  return fromOwnDocument ? panelChatProfile : null;
 }
 
 /** A url's `_mode`, "" when it names none. */
@@ -495,8 +558,13 @@ export function showNavigates(at: string, url: string): boolean {
  *     D1595), which shows a tab rendering that page whatever its query.
  * The tab on screen is never taken over, so nothing there is left and its
  * leave guard is never asked.
+ * A WEB PAGE (`/browser`, SPEC §58) is always a new tab at the end: it never
+ * reuses another browser tab (the host shows a tab already on that exact web
+ * url before it asks, browser-host), and the + menu's "Browser" is a new
+ * blank one each time.
  */
 export function planOpen(urls: readonly string[], url: string, active = -1): OpenPlan {
+  if (isBrowserUrl(url)) return planWebChatOpen(urls, url, active);
   if (oneTabPerPage(url)) {
     const hit = urls.findIndex((u) => sameTab(u, url));
     return hit === -1 ? { kind: "append" } : { kind: "activate", index: hit, navigate: showNavigates(urls[hit], url) };
@@ -515,6 +583,26 @@ export function planOpen(urls: readonly string[], url: string, active = -1): Ope
     else for (let i = urls.length - 1; i >= 0 && hit === -1; i--) if (sameRenderedPage(urls[i], url)) hit = i;
   }
   return hit === -1 ? { kind: "append" } : { kind: "activate", index: hit, navigate: splitUrl(url).hash !== "" };
+}
+
+/** A `/browser` open (D1741, D1742). One naming a CHAT (a web chat's door,
+ *  claude-rail `webChatHref`): the tab attached to that chat is shown; else
+ *  the active tab when it is a BLANK browser tab of the same profile (an
+ *  untouched start page counts, D1740), not attached to any chat, is moved
+ *  there; else a new tab. Never another tab taken over. Any other `/browser`
+ *  open — the + menu's Browser, whose start pages all read alike — a new tab,
+ *  as before. */
+function planWebChatOpen(urls: readonly string[], url: string, active: number): OpenPlan {
+  const chat = chatOf(url);
+  if (!chat) return { kind: "append" };
+  const hit = urls.findIndex((u) => isBrowserUrl(u) && chatOf(u) === chat);
+  if (hit !== -1) return { kind: "activate", index: hit, navigate: false };
+  const cur = active >= 0 && active < urls.length ? urls[active] : null;
+  const def = defaultProfileId();
+  if (cur && isBrowserUrl(cur) && blankLike(cur) && !chatOf(cur) && tabProfile(cur, def) === tabProfile(url, def)) {
+    return { kind: "activate", index: active, navigate: true };
+  }
+  return { kind: "append" };
 }
 
 /** An explorer view of an `.html` page with no query and no hash: a quick
@@ -623,6 +711,9 @@ export function hopStaysInTab(from: string, to: string, hint?: HopHint, pinned =
  * Back / Forward inside the tab.
  */
 export function tabAlreadyOn(urls: readonly string[], self: number, url: string): number {
+  // Two browser tabs may show one site (SPEC §58): a browser tab going where
+  // another one is never yields to it.
+  if (isBrowserUrl(url)) return -1;
   const own = urls[self];
   // The Bots tab going to another of its own pages is not moving either; any
   // other tab on a Bots page is the ONE Bots tab's place (`sameTab`, WS-50).
@@ -863,10 +954,12 @@ export function parseHostUrl(url: string): ParsedHost {
   }
   // The pins the URL says: its first `said` tabs (absent — Home alone).
   const said = rawPinned !== null && /^\d+$/.test(rawPinned) ? Number(rawPinned) : 0;
-  const activeIsHome = isHomeUrl(tabs[active]);
-  const homeAt = activeIsHome ? active : tabs.findIndex(isHomeUrl);
+  // A web tab left from when the Browser switch was on is dropped (D1803); an
+  // active one lands on Home.
+  const activeIsHome = isHomeUrl(tabs[active]) || isBrowserPageOff(tabs[active]);
+  const homeAt = isHomeUrl(tabs[active]) ? active : tabs.findIndex(isHomeUrl);
   // Every other tab, in the URL's order: the pinned ones stay the first.
-  const rest = tabs.flatMap((u, i) => (isHomeUrl(u) ? [] : [i]));
+  const rest = tabs.flatMap((u, i) => (isHomeUrl(u) || isBrowserPageOff(u) ? [] : [i]));
   // `/` is the front door; Home's own spelling is `/home`.
   const home = homeAt === -1 ? splitUrl(HOME_URL) : splitUrl(tabs[homeAt]);
   const out: ParsedHost = {
@@ -877,6 +970,32 @@ export function parseHostUrl(url: string): ParsedHost {
   };
   if (homeAt !== 0 || rest.length !== tabs.length - 1) out.reordered = true;
   return out;
+}
+
+/** The host url with ONE web tab more, shown, on the start page of the default
+ *  profile: what switching Browser on leaves (D1818). Null when the strip or
+ *  the shared pins (`pins`) have a web tab already. */
+export function hostUrlWithWebTab(hostUrl: string, pins: readonly string[] = []): string | null {
+  const p = parseHostUrl(hostUrl);
+  if ([...p.tabs, ...pins].some(isBrowserUrl)) return null;
+  return buildHostUrl([...p.tabs, startPageUrl()], p.tabs.length, p.right, p.pinned);
+}
+
+/** …and the entry's state for it (WorkspaceHost `HistoryWsState`): each tab's
+ *  id, title, place and pin kept, one seat more for the new tab, shown. Null
+ *  when the state is not of `hostUrl`'s own tabs. */
+export function hostStateWithWebTab(state: unknown, hostUrl: string): Record<string, unknown> | null {
+  const p = parseHostUrl(hostUrl);
+  if (p.reordered || !state || typeof state !== "object") return null;
+  const count = p.tabs.length;
+  const was = state as Record<string, unknown>;
+  const next: Record<string, unknown> = { ...was, wsActive: count };
+  for (const [key, seat] of [["wsIds", `tb${Date.now().toString(36)}`], ["wsTitles", ""], ["wsPlaces", null], ["wsPins", null]] as const) {
+    const list = was[key];
+    if (Array.isArray(list) && list.length === count) next[key] = [...list, seat];
+    else delete next[key];
+  }
+  return next;
 }
 
 /** A desk row as `deskOpenStamp` reads it (the current-apps table's). */
@@ -1025,6 +1144,7 @@ export type TabKind =
   | "settings"
   | "newtab"
   | "git"
+  | "web"
   | "page";
 
 // The shell's own pages, by path: the name the page titles itself with (App's
@@ -1048,6 +1168,10 @@ const ROUTES: readonly (readonly [string, string, TabKind])[] = [
   ["/bots", "Bots", "bots"],
   ["/bots/", "Bots", "bots"],
   [NEW_TAB_URL, "New tab", "newtab"],
+  [BROWSER_URL, "Browser", "web"],
+  // A browser profile's History page (D1743): the app's own page, never a
+  // web tab (`isBrowserUrl`); it titles itself "History · <profile>".
+  [HISTORY_PAGE, "History", "page"],
 ];
 
 function routeOf(path: string): readonly [string, string, TabKind] | undefined {
@@ -1147,6 +1271,8 @@ export function tabLabel(
     // that interim title is no name (D1595 — the strip flashed it).
     if (bare && bare !== brand && !(fallback && bare === urlFileLeaf(url))) return bare;
   }
+  // A browser tab before its page has a title: the site it is on.
+  if (path === BROWSER_URL) return hostOf(webUrlOf(url)) ?? "Browser";
   const route = routeOf(path);
   if (route) return route[1];
   if (fallback) return fallback;
@@ -1157,8 +1283,9 @@ export function tabLabel(
   }
   const last = path.split("/").filter((s) => s.length > 0).pop();
   if (!last) return brand;
+  // A site file's tab says its site key, no extension (D1742).
   try {
-    return decodeURIComponent(last);
+    return siteLabel(decodeURIComponent(last));
   } catch {
     return last;
   }
@@ -1186,6 +1313,17 @@ const PAGE_DOC_PARAMS = ["_mode", "_snapshot"] as const;
  */
 export function annotatePageKey(url: string): string {
   const { path, query } = splitUrl(url);
+  // A browser tab is the web page it shows (D1708): one key per site page,
+  // never the shell route all browser tabs share; the view id is not part of
+  // it, nor the `#hash` (a single-page site rewrites it as it goes: its notes
+  // would move to "another page" mid-round). Its profile counts only when it
+  // is not the default one (D1741): notes made before profiles keep matching.
+  if (path === BROWSER_URL) {
+    const web = webUrlOf(url);
+    const own = profileOf(url);
+    const profile = own && own !== defaultProfileId() ? own : null;
+    return web ? browserPageUrl(web.split("#", 1)[0], { profile }) : BROWSER_URL;
+  }
   const p = path === "/" || path === "" ? HOME_URL : decodePath(path).replace(/[%?]/g, (c) => (c === "%" ? "%25" : "%3F"));
   if (!isSpaUrl(url) || isLayoutSentinel(path)) return p + (query ? "?" + query : "");
   const q = new URLSearchParams(query);
@@ -1227,11 +1365,14 @@ export function annotatePlaceKey(key: string): string {
 export function annotatePageOf(
   url: string,
   label: string,
-  place: RailPlace | null,
+  placeIn: RailPlace | null,
   published: { path?: string | null; mode?: string | null } | null,
 ): AnnPage {
   // The place settles what the url can only guess (`data.v2` is a folder),
   // and a Git view is a page of its own (WS-25), with nothing to mark.
+  // A web tab's place is its profile folder (D1742): the page it shows is
+  // still the web page, never that folder.
+  const place = tabKind(url) === "web" ? null : placeIn;
   const tk = tabKindOf(url, place);
   const kind: AnnPage["kind"] =
     tk === "git"
@@ -1709,7 +1850,13 @@ export function chatHoldKey(
  *  left (the tab rules). */
 export type NavPlace =
   | { side: "left" }
-  | { side: "right"; view: RightView }
+  // `both`: the door asked for its FILE on the left too, not only the chat in
+  // the panel (`_pane=both`; Recent chats' press, Akshil 2026-12-22). An
+  // in-app open of such a door splits like a fresh arrival (`splitArrival`):
+  // the file as a tab, the chat beside it — the two the rail opens by hand
+  // (`showPlaceTab` + `openChat`). Absent on every other chat door, so none of
+  // them moves the left side.
+  | { side: "right"; view: RightView; both?: boolean }
   | { side: "session"; sessionId: string; query: string };
 
 const EXPLORER_VIEW = "/explorer/view";
@@ -1739,6 +1886,8 @@ export function asRailPlace(x: unknown): RailPlace | null {
   const str = (v: unknown): v is string => typeof v === "string" && v.length > 0;
   const optStr = (v: unknown) => v === undefined || v === null || typeof v === "string";
   if (p.kind === "folder" && str(p.dir)) {
+    // A browser tab's place of before D1816, its site a file: the site's folder.
+    if (str(p.file) && maybeProfileDir(p.dir) && isSiteFile(p.file)) return { kind: "folder", dir: siteLabel(p.file) };
     return { kind: "folder", dir: p.dir, ...(str(p.word) ? { word: p.word } : {}), ...(str(p.file) ? { file: p.file } : {}) };
   }
   if (p.kind === "file" && str(p.file) && optStr(p.dir)) {
@@ -1784,6 +1933,13 @@ export function placeOfUrl(url: string): RailPlace | null {
   return { kind: "file", file: fsPath, dir: cut > 0 ? fsPath.slice(0, cut) : null };
 }
 
+/** A BROWSER TAB'S PLACE carries the chat its address is attached to, which
+ *  its rail always lists (D1816). Any other tab's place as it is. */
+export function withTabChat(url: string, place: RailPlace | null): RailPlace | null {
+  const chat = place?.kind === "folder" && isBrowserUrl(url) ? chatOf(url) : null;
+  return chat && place?.kind === "folder" ? { ...place, chat } : place;
+}
+
 /**
  * Where `url` (same-origin path+query) opens in a workspace:
  *   - a chat door (`/explorer/view/<p>?…_side=claude…`, what every taskHref /
@@ -1805,7 +1961,8 @@ export function classifyNav(url: string): NavPlace {
     // With, the install page's "Ask Claude about this file", an old link):
     // in a workspace that chat lives in the panel.
     if (params.get("_side") === "claude" || params.get("_mode") === "claude") {
-      return { side: "right", view: { kind: "chat", file: fsPath, query: chatDoorQuery(query) } };
+      const both = params.get("_pane") === "both";
+      return { side: "right", view: { kind: "chat", file: fsPath, query: chatDoorQuery(query) }, ...(both ? { both: true } : {}) };
     }
     return { side: "left" };
   }
@@ -1983,6 +2140,9 @@ export function splitArrival(url: string): { keep: string; right: RightView | nu
   const drop = (seg: string): boolean => {
     const { name, value } = readSegment(seg);
     if (name === "_side" || name === "_mode") return value === "claude";
+    // `_pane=both` is the door's split intent, spent once it has split; it has
+    // no business on the file tab's own URL (Akshil 2026-12-22).
+    if (name === "_pane") return value === "both";
     return (CHAT_DOOR_PARAMS as readonly string[]).includes(name);
   };
   const query = querySegments(parts.query).filter((s) => !drop(s)).join("&");
@@ -2254,11 +2414,11 @@ export function applyPinOp(cur: readonly string[], op: SharedPinOp): string[] {
   return out;
 }
 
-/** The list's own spelling of the pin on `url`'s page (`samePinnedPage`), else
+/** The list's own spelling of the pin on `url`'s page (`samePin`), else
  *  `url` itself: a pin switched to another mode in place is still that pin,
  *  and the server matches exact strings. */
 export function pinSpelling(list: readonly string[] | null, url: string): string {
-  return list?.find((u) => samePinnedPage(u, url)) ?? url;
+  return list?.find((u) => samePin(u, url)) ?? url;
 }
 
 /** The shared-list ops that MIGRATE a retired `_panel` pin (`from`) to where
@@ -2286,14 +2446,14 @@ export function panelPinMigration(
 }
 
 /** `list` as a shared pin list: pinnable urls only (`isPinnableUrl`), one per
- *  page (`samePinnedPage`, the first kept), in order, capped. */
+ *  page (`samePin`, the first kept), in order, capped. */
 export function cleanPins(list: readonly unknown[]): string[] {
   const out: string[] = [];
   for (const u of list) {
     if (out.length >= MAX_SHARED_PINS) break;
-    if (!isPinnableUrl(u)) continue;
+    if (!isPinnableUrl(u) || isBrowserPageOff(u)) continue;
     const url = stripHash(u);
-    if (out.some((p) => samePinnedPage(p, url))) continue;
+    if (out.some((p) => samePin(p, url))) continue;
     out.push(url);
   }
   return out;
@@ -2301,9 +2461,15 @@ export function cleanPins(list: readonly unknown[]): string[] {
 
 /** THE BOOT MERGE (WS-58): pins named by a window's own URL (`_pinned` of a
  *  restored session, a bookmarked or copied URL) join the shared list — the
- *  shared order kept, the missing ones appended in the URL's order. */
+ *  shared order kept, the missing ones appended in the URL's order. A
+ *  browser pin on a page the list does not name is one of the list's own that
+ *  browsed on (the URL keeps where it is, not which pin it is), as long as the
+ *  list has one no other tab accounts for. */
 export function mergePins(shared: readonly string[], extra: readonly string[]): string[] {
-  return cleanPins([...shared, ...extra]);
+  const free = shared.filter((p) => isBrowserUrl(p) && !extra.some((u) => samePin(p, u))).length;
+  let drifted = 0;
+  const add = extra.filter((u) => !isBrowserUrl(u) || shared.some((p) => samePin(p, u)) || ++drifted > free);
+  return cleanPins([...shared, ...add]);
 }
 
 /** A tab of a strip, as the pin rules read it. */
@@ -2311,6 +2477,14 @@ export interface PinTab {
   id: string;
   url: string;
   pinned: boolean;
+  /** The shared pin a pinned BROWSER tab is (its `url` moves as it browses);
+   *  absent until known, and on every other tab. */
+  pin?: string | null;
+}
+
+/** The address a pinned tab is known by in the shared list. */
+export function pinKey(t: Pick<PinTab, "url" | "pin">): string {
+  return t.pin ?? t.url;
 }
 
 /** A pinned slot after a reconcile: a tab of the strip kept (or promoted
@@ -2331,17 +2505,25 @@ export interface PinReconcile {
 /**
  * A STRIP BROUGHT TO THE SHARED PINS (WS-58). `tabs`: the strip AFTER Home
  * (tab 0 is never a pin of the list). Each shared pin takes the strip's
- * pinned tab on that page (`samePinnedPage`: a pin switching its own modes
- * is still that pin), else the strip's own tab already on that page by the
- * open rules (`planOpen` — one tab per page, the Tasks tab, a canvas…),
+ * pinned tab on that page (`samePin` of its `pinKey`: a pin switching its own
+ * modes is still that pin; a browser pin, wherever it browsed), else — a
+ * browser pin — a pinned browser tab that is no known pin yet (a reload), in
+ * strip order, else the strip's own tab already on that page by the open
+ * rules (`planOpen` — one tab per page, the Tasks tab, a canvas…),
  * which becomes the pin, else a new tab on it. What is left: the pinned ones
  * are orphans, the rest the window's own tabs.
  */
 export function reconcilePins(tabs: readonly PinTab[], shared: readonly string[]): PinReconcile {
   const used = new Set<string>();
   const pins: PinSlot[] = [];
-  for (const url of shared) {
-    let hit = tabs.find((t) => t.pinned && !used.has(t.id) && samePinnedPage(url, t.url));
+  const own = shared.map((url) => {
+    const t = tabs.find((x) => x.pinned && !used.has(x.id) && samePin(url, pinKey(x)));
+    if (t) used.add(t.id);
+    return t;
+  });
+  shared.forEach((url, i) => {
+    let hit = own[i];
+    if (!hit && isBrowserUrl(url)) hit = tabs.find((t) => t.pinned && !t.pin && !used.has(t.id) && isBrowserUrl(t.url));
     if (!hit) {
       const free = tabs.filter((t) => !t.pinned && !used.has(t.id));
       const plan = planOpen(
@@ -2354,7 +2536,7 @@ export function reconcilePins(tabs: readonly PinTab[], shared: readonly string[]
       used.add(hit.id);
       pins.push({ id: hit.id });
     } else pins.push({ url });
-  }
+  });
   return {
     pins,
     normals: tabs.filter((t) => !t.pinned && !used.has(t.id)).map((t) => t.id),
@@ -2515,14 +2697,19 @@ export type ReopenPlan =
  * `pinned` pinned, Home included): back at its old index, clamped into its
  * own group — a pin among the pins, any other among the window's own tabs.
  * A page the strip already shows is never opened twice: a pin that still
- * stands (`samePinnedPage`) or any tab the open rules find (`planOpen`) is
+ * stands (`samePin`) or any tab the open rules find (`planOpen`) is
  * shown instead — but a closed PIN found as a normal tab is pinned again.
+ * `keys`: each tab's `pinKey` (a pinned browser tab's `url` is where it
+ * browsed). A closed browser pin on a page that is another pin's now, which
+ * shows something else, comes back as an ordinary tab: one pin per page.
  */
-export function planReopen(urls: readonly string[], pinned: number, tab: ClosedTab): ReopenPlan {
+export function planReopen(urls: readonly string[], pinned: number, tab: ClosedTab, keys: readonly string[] = urls): ReopenPlan {
   const pins = Math.max(1, Math.min(pinned, urls.length));
   if (isHomeUrl(tab.url)) return { kind: "activate", index: 0 };
   if (tab.pinned) {
-    const pin = urls.findIndex((u, i) => i > 0 && i < pins && samePinnedPage(tab.url, u));
+    const pin = keys.findIndex((u, i) => i > 0 && i < pins && samePin(tab.url, u));
+    if (pin !== -1 && samePin(tab.url, urls[pin])) return { kind: "activate", index: pin };
+    if (pin !== -1 && isBrowserUrl(tab.url)) return { kind: "insert", at: Math.max(pins, Math.min(urls.length, tab.index)), pinned: false };
     if (pin !== -1) return { kind: "activate", index: pin };
     const at = Math.max(1, Math.min(pins, tab.index));
     const plan = planOpen(urls.slice(pins), tab.url);

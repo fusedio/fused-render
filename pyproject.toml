@@ -90,6 +90,9 @@ dependencies = [
 # Test/dev tooling. `pip install -e ".[dev]"` then `pytest`.
 dev = [
     "pytest",
+    # `tests/test_ai_laya_onnx.py` runs `OnnxAgent` on the real laya-mlx host code,
+    # which is numpy-only off Apple Silicon (mlx is darwin-only).
+    "laya-mlx>=0.12,<0.13 ; sys_platform != 'darwin'",
     # Parallel test runs (see [tool.pytest.ini_options] addopts -n auto). The
     # suite is xdist-safe via process isolation: conftest re-points
     # FUSED_RENDER_HOME/DIR per worker, tests use tmp_path + monkeypatch, and
@@ -481,6 +484,8 @@ artifacts = [
     # negated in .gitignore like the templates' own, listed here as well so a
     # change to that negation cannot silently drop them from the wheel.
     "fused_render/bots/starters/**/uv.lock",
+    # Same for the AI runners' locks (D1821).
+    "fused_render/ai/runners/*/uv.lock",
 ]
 
 # Builds frontend/ -> fused_render/static/shell-dist/ at package-build time

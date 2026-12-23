@@ -41,7 +41,6 @@ import sys
 import tempfile
 import threading
 import traceback
-import types
 from pathlib import Path
 
 import pytest
@@ -807,6 +806,16 @@ def _no_schedule_loop_thread(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_auto_retry_thread(monkeypatch):
+    """No test may start the blocked-task retry loop (D1717): it reads the
+    developer's real Claude sign-in and usage, and retries through the
+    scheduler. Its tests call `auto_retry.run_pass()` themselves."""
+    from fused_render.server import auto_retry
+
+    monkeypatch.setattr(auto_retry, "start", lambda: None)
+
+
+@pytest.fixture(autouse=True)
 def _no_tasks_watch_thread(monkeypatch):
     """No test may start the Tasks change-watcher thread.
 
@@ -1206,58 +1215,6 @@ def _no_ai_hub_metadata_refresh_thread(monkeypatch):
     monkeypatch.setattr(supervisor, "start_hub_metadata_refresh", lambda: None)
 
 
-@pytest.fixture(autouse=True)
-def _no_ai_hub_catalog_refresh_thread(monkeypatch):
-    """`create_app` also starts the daily hub-catalog delta-refresh thread
-    (`supervisor.start_hub_catalog_refresh`, SPEC docs/HUB_CATALOG_SPEC.md
-    item 4); no test may let it run.
-
-    Same hazard, same fix, as its two siblings immediately above: the thread
-    fires one sweep immediately, and a sweep can call
-    `hub_catalog_builder.refresh_capability_pool_delta`, which makes REAL
-    `httpx.get` calls against the Hub, under whatever `FUSED_RENDER_HOME`
-    happens to be current when the daemon thread gets scheduled — the same
-    race the hardware/hub-metadata fixtures already guard against.
-
-    No test asserts `start_hub_catalog_refresh` spawns a thread; the test
-    that is ABOUT the sweep (`tests/test_ai_supervisor_hub_catalog_refresh.py`)
-    drives `_hub_catalog_refresh_tick()` directly, never the thread."""
-    from fused_render.ai import supervisor
-
-    monkeypatch.setattr(supervisor, "start_hub_catalog_refresh", lambda: None)
-
-
-@pytest.fixture(autouse=True)
-def _no_hub_catalog_background_build(monkeypatch):
-    """`api_hub_search` (hub_models.py, SPEC docs/HUB_CATALOG_SPEC.md item 3)
-    fires `hub_catalog_builder.ensure_build_started(capability)` on every
-    request that falls back to the live path with a `capability` set — a
-    background daemon thread that pages the REAL Hub via its own `httpx.get`
-    calls (not `hub_models._get`/`_fetch`). Any test that monkeypatches
-    `httpx.get` to assert call counts or URL params on the live path (the
-    large majority of `test_hub_models.py`) would otherwise have its fake
-    invoked a second, racy, unbounded-timing time from a thread the test
-    never asked for and cannot join — the exact hazard the hardware/
-    hub-metadata refresh fixtures above already guard against, here for a
-    build triggered per-REQUEST rather than at startup.
-
-    Tests that are ABOUT the builder (`tests/test_ai_hub_catalog_builder.py`,
-    the catalog-path tests in `test_hub_models.py`) call
-    `hub_catalog_builder.ensure_build_started`/`build_capability_pool`
-    directly, never through a search request — and this patches only the
-    NAME `hub_models` bound at import (`from fused_render.ai import
-    hub_catalog_builder`), not the real module object, so a test calling the
-    real module's `ensure_build_started` directly is untouched by this."""
-    from fused_render.server.routers import hub_models
-
-    monkeypatch.setattr(hub_models, "hub_catalog_builder",
-                        types.SimpleNamespace(
-                            ensure_build_started=lambda *a, **k: False,
-                            build_status=lambda *a, **k: {
-                                "state": "none", "pagesDone": None,
-                                "startedAt": None, "blockedUntil": None}))
-
-
 @pytest.fixture(scope="session", autouse=True)
 def _real_core_templates_stay_untouched():
     """Fail the session loudly if it restaged the developer's REAL core templates.
@@ -1316,3 +1273,14 @@ def _no_cursor_warm_spares(monkeypatch):
     `_defaults`) by accident: it spawns a host process. The spare tests turn
     it back on for themselves (`FUSED_CURSOR_PREWARM=1`)."""
     monkeypatch.setenv("FUSED_CURSOR_PREWARM", "0")
+
+
+@pytest.fixture
+def browser_switch_on(monkeypatch):
+    """The Experimental "Browser" switch on (D1801) with "Assisted calls and suggested actions"
+    under it (D1815), for a test of the browser family itself: off, none of it
+    answers (D1803)."""
+    from fused_render.shell import prefs
+
+    monkeypatch.setattr(prefs, "browser_enabled", lambda: True)
+    monkeypatch.setattr(prefs, "browser_assist_enabled", lambda: True)

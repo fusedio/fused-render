@@ -20,7 +20,7 @@ import {
 import type { QueueOverride, QueueOverrides } from "@shell/tasks-lib";
 import { readListing, refreshListing } from "@shell/tasksPulse";
 import { subscribeTasks } from "../protocol/sessions";
-import { taskInPane } from "./list-rows";
+import { taskBelowPane, taskInPane } from "./list-rows";
 
 /**
  * THE CLAIMS A QUEUE VERB MAKES ON A RECENT ROW, until the server speaks about
@@ -122,10 +122,11 @@ export function useRecentTasks(
    */
   coverWrite = false,
   /**
-   * A SECOND PANE whose rows the list also holds (D1682): the folder of the
-   * file the panel's home is on, the canvas clone of its node — the rows of
-   * the home's second section (claude-rail-lib `homeSplit`). The caller cuts
-   * them apart again. Null: this pane's alone, as before.
+   * THE FOLDER WHOSE PROJECT VIEW THE LIST IS (D1682, D1819): its own rows and
+   * those of every project below it join this pane's — this pane itself, or
+   * the folder of the file the panel's home is on, the canvas clone of its
+   * node (claude-rail-lib `homeSplit`). `recentSections` cuts them apart
+   * again. Null: this pane's alone.
    */
   also: string | null = null,
 ): Task[] | null {
@@ -180,12 +181,14 @@ export function useRecentTasks(
       },
       undefined,
       coverWriteRef.current,
+      null,
+      also,
     );
     // `subscribe` is deliberately NOT a dependency: a caller that passes a fresh
     // closure every render would re-subscribe on every render, and the identity
     // of the transport is not a fact about the target.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [active, file]);
+  }, [active, file, also]);
   /**
    * …AND THE NARROWING IS HERE, not in the subscription (protocol/sessions.ts's
    * header says why): `/api/tasks` is the whole machine's listing, and this list
@@ -232,7 +235,7 @@ export function useRecentTasks(
     // caption on a row still sitting in its old place.
     const painted = applyQueueOverrides(rows, claimed);
     return sortForList(
-      painted.filter((t) => taskInPane(t, file) || (also !== null && taskInPane(t, also))),
+      painted.filter((t) => taskInPane(t, file) || (also !== null && (taskInPane(t, also) || taskBelowPane(t, also)))),
       now,
     );
   }, [rows, claimed, file, also, now]);

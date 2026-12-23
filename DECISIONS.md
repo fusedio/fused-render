@@ -1851,6 +1851,7 @@ Amends D146.
 - **Why.** Without "Other", users had to pick the nearest wrong answer and the model acted on a choice nobody made, the failure D146 prevents. Rejected: accepting any string (deletes the validator, loses authorship). The CLI downgrades answers missing from `options`. Answers are often sentences. Rejected: fitting the box into leftover room (on short windows there is none, giving nested scrollers).
 
 ## D411: `llamacpp-text` loads GGUF via `llama-cpp-python`, pinned by a wheel-integrity audit (2026-08-21)
+Amended by D1732.
 Amended by D412.
 Amended by D416.
 Amended by D418.
@@ -4118,6 +4119,7 @@ Supersedes D741.
 - **Why.** S1-mini's MLX build needed `enable_thinking=False` with no way to ask, and the runners silently disagreed (MLX on by omission, GGUF hardcoded off). Owner chose ON for both, accepting that S1-mini GGUF needs explicit `false` and CPU machines get think tokens unless callers opt out. Rejected: the status quo (one setting meaning opposite things), unify OFF (no way to turn it on), and per-model catalog defaults (possible follow-up).
 
 ## D887: New `fused.ai.decide` verb backed by Laya as a local-tier runner (2026-09-22)
+Amended by D1804.
 - **Decision.** `fused.ai.decide({state, questions})` runs Laya via the local runner `laya-mlx` under `DECISIONS = "text-classification"` (constant equals the Hub tag). `laya-mlx` claims only snapshots with `rl_agent_config.json` plus `encoder/`. `POST /api/ai/decide` is embed-shaped: closed envelope, a cold model returns 409 `model_loading` with a job id, no job or stream. The worker passes `laya_mlx.load()` the snapshot directory, never the repo id. Onboarding excludes it.
 - **Why.** Laya returns calibrated probabilities with zero output tokens; no verb fit (owner: "we can add a new verb"). A tier is an engine family (D700), so local inherits slots, downloads and mirror. Equal constant and tag lets cached repos classify off their card. A repo id would make the library download behind the app's back. Rejected: a `laya` provider, verbs `classify`/`judge`, an invented tag, the bundle repo, a job/stream shape for a ~13ms call.
 
@@ -4950,6 +4952,7 @@ Superseded by D1415 (in part: the engine ships in the DMG and defaults on; on-de
 - **Why.** WKWebView performance on heavy apps (WebGL terminal, maps, three.js) is the owner's complaint, and the experience must stay in our NSWindow, Dock icon and menus. Rejected: Chrome `--app` over CDP (Chrome's window/Dock/menus; owner ruled out), Qt WebEngine (lags Chromium), Electron (moves the native layer out of Python), shutting CEF down when the pref flips off (cannot restart in-process). Apple silicon only (owner).
 
 ## D1409: Approval cards carry a model-written risk pill and summary; Always approve lasts the chat (2026-10-21)
+Amended by D1805, D1806.
 - **Decision.** Every approval card shows a low/medium/high pill and one sentence from `permission_risk.assess` (haiku, 8 s timeout), with no rule-based fallback: a failed read shows no pill. Field is `risk_summary`, never `summary`. Bots computes it inline in `_gate`; the Claude sidebar gets it via a sidecar thread so polls never wait. New Bash-only scope `exact` approves one literal command; commands with `*()\`, newlines or over 1000 chars get no rule. Always-approve grants persist in a per-chat allow store keyed by the chat's session id (`perm-allow/<session_id>.json`), read by `permission_server.py`.
 - **Why.** Tool input goes to the model fenced as untrusted data. `summary` is swapped by channels' `render()`. Patterns are never widened. The CLI `updatedPermissions` session rule died with each reply's new `claude -p --resume` process, so grants promised for "the rest of this chat" lapsed; the per-chat mode store could not hold per-call approvals.
 
@@ -5015,6 +5018,7 @@ Reverts D1408 (the "not bundled, fetched on demand" half).
 - **Why.** A folder, not a flag, per D381: `uv sync` runs bare in the runner folder, so one environment is one manifest. No NVIDIA machine was available.
 
 ## D1413: llama-cpp-python stays at 0.3.29; Ternary-Bonsai-2-27B GGUF gets no row (2026-10-22)
+Amended by D1732.
 - **Decision.** No bump; both pins stay at 0.3.29 and the wheel sweep is recorded in the pyproject comments. No suggestion, recipe or mirror upload for Bonsai 2. A bump is allowed only where every shipped wheel passes `testzip()` (`scripts/llamacpp_wheel_sweep.py`).
 - **Why.** The macOS arm64 wheel is corrupt (upstream's published bytes) in every version 0.3.30-0.3.36 (0.3.31 has no CPU wheels), and macOS is a shipped tag; a Linux-only bump would split the pin. Bonsai 2's PQ2_0 uses PrismML's ggml type 142, unknown to 0.3.29.
 
@@ -5624,6 +5628,7 @@ Amended by D1559.
 Amends D1558.
 Superseded by D1575 ("the last tab never closes").
 Superseded by D1586 ("never shrinks").
+Amended by D1820.
 - **Decision.** Right-click a tab for Pin/Unpin and Close (the app's ContextMenu, rail pin icon outlined/filled). Pinned tabs are an icon-only prefix group, cannot be closed by ×, and keep pages they open in new tabs; Home is pinned by default but unpinnable (no more Home-at-0 special cases; `_pinned=<n>` only when not default). The last tab never closes (no ×; ⌘W falls through to window Close). ⌘W closes the shown tab; a pinned tab needs a second ⌘W within 2.5 s. Scroll arrows float over the strip's ends.
 - **Why.** Owner: "pinned tabs can't be closed and we show only icon"; "by double pressing ⌘W"; "240px is too much ... just have fit name thing and a max width"; menu "consistent with ... the left sidebar"; "for unpin just fill that icon". Existing host URLs keep their meaning. A terminal keeps its own Ctrl+W. Not verified on the packaged app's native Close Window key.
 
@@ -5705,6 +5710,7 @@ Superseded by D1576 ("while the panel is closed" and its Recent/favourite click 
 Superseded by D1586 ("Home is not drawn", the strip's scroll and arrows, pinned bookmarks).
 Superseded by D1588 ("stored false = off" for these flags).
 Superseded by D1589 ("with the flag off ... as on main").
+Amended by D1820.
 - **Decision.** In a host the sidebar is always a rail: Fused mark (Home), page icons, one Recent list of apps and canvases by last open (`railRecents`), every favourite as an icon, Settings. Home is hidden pinned tab 0; every drawn tab can close, landing on Home. + menu: Search, "+ New app", "+ Canvas", then Apps, Canvases, Recent files, Favourites lists, each headed by a search field. While the panel is closed, the right rail's Tasks door becomes "Show the panel". Four feature flags default on unless stored false.
 - **Why.** Owner: "it will always be left rail ... fused icon ... is now our pinned home"; "recency is determined by last open, not switching, not closing tabs"; "it is stable enough".
 
@@ -5779,9 +5785,10 @@ Supersedes D1585 ("a file opened from a listing or a search is cross-page"), D15
 - **Why.** Owner: "Click on top left project folder tag shouldn't close the click/hover preview we have on right rail."
 
 ## D1593: Tabs mode: session saved continuously, shared pins, draggable tabs, reopen closed (2026-12-05)
+Amended by D1720 (reopen is ⌘⇧T, Tasks ⌥⇧T), D1796.
 - **Relation.** Supersedes the one-shot quit-only `last-session-windows.json`, WS-53's per-window pins, and WS-52's "a document / deep-link launch leaves the session recorded".
 - **Decision.** The session is saved atomically on every host address change (debounced) and window close, never empty, and not consumed on read; with no window at quit the last closed window returns; a document/link launch restores the session and opens the link. A global recently-closed list (`~/.fused-render/recently-closed.json`) with ⌥⇧T and Reopen Closed Tab/Window. One shared `pinned_tabs` pref changed only by atomic ops, never by a window writing its copy. Tabs drag-reorder Chrome-style; Back/Forward never undo a drag. Two failed restores in a row skip the restore and park the windows on the recently-closed list.
-- **Why.** A crash, force-quit or SIGKILL must restore the session. ⌥⇧T because ⌘⇧T is Window → Tasks. Whole-list writes from windows would drop each other's pins. The restore counter avoids a crash loop.
+- **Why.** A crash, force-quit or SIGKILL must restore the session. ⌥⇧T because ⌘⇧T is Window → Tasks (D1720 swapped them). Whole-list writes from windows would drop each other's pins. The restore counter avoids a crash loop.
 
 ## D1595: A quick link to an app opens the app's entry page, and an app opened that way joins Recent (2026-12-06)
 - **Decision.** Every quick link to an app (rail Recent, + menu Apps, ⌘K, Dock rows, `shell_path_for`) opens its entry page `/explorer/view/<folder>/<entry>` (`appOpenUrl`), falling back to the app page with no entry, a missing folder, or a UNC path. Opening a rendered `.html` page by the open rules asks `POST /api/current-apps/open-entry`; the server adds/stamps the app on the desk only if the page is its folder's tagged entry. Explicit project-page links stay. Tabs on an entry page wear the app's name and icon until the page titles itself.
@@ -5912,19 +5919,19 @@ Amended by D1624.
 
 ## D1624: The left bar is the + over the rings and Bots at its foot; a new task is the panel's, from the + menu and the tab bar (2026-12-12)
 Amends D1615, D1619, D1620, D1621, D1623.
-Amended by D1625 (the tab bar's button), D1626 (the chevron, Ask AI), D1629 (which + holds which list), D1630, D1632 (the list as an inbox), D1637 (the row brings the folder's tab).
+Amended by D1625 (the tab bar's button), D1626 (the chevron, Ask AI), D1629 (which + holds which list), D1630, D1632 (the list as an inbox), D1637 (the row brings the folder's tab), D1710 (the end box's floor is 100px).
 - **Decision.** With "Tasks on the left" on: the bar has no Tasks door and no New task door; the Bots door stands at the rail's foot, over Settings. The + menu's Tasks list is headed by "+ New task in <folder>" (the shown tab's canvas or folder, else "Fused"), which opens the panel on that folder's new chat, and by "Open all tasks" (the Tasks page in a tab). Its Files list is headed by the user's directory ("~", name, path) and "S3 Buckets" (s3://). The tab bar keeps 80px between its + and its right edge; once the tabs reach that, the chevron moves between the last tab and the +. While the panel is closed, a button at the bar's far right opens it on the same new chat.
 - **Why.** Akshil, 2026-12-12: "the bot icon … goes all the way down above settings"; "we remove the tasks button … 'open all tasks'"; "we remove the new chat/task pen square icon"; "+ new task in <folder tag> … expand sidebar and open the new page"; "a expand sidebar icon … only shown when sidebar is collapsed"; "80px gap. fixed always"; "icon name path".
 
 ## D1625: A tab is 235px wide at most; the tab bar's end says "Ask AI" (2026-12-12)
 Amends D1586, D1624.
-Amended by D1626 (Ask AI stays).
+Amended by D1626 (Ask AI stays), D1710 (it says "New task", outlined).
 - **Decision.** A tab fits its icon and name up to 235px (320px before), for every reader. With "Tasks on the left" on and the panel closed, the 80px after the + holds "Ask AI" under the default agent's mark, in place of D1624's side-panel icon; it opens the panel on the shown tab's new chat, as that icon did, and is gone while the panel is open.
 - **Why.** Akshil, 2026-12-12: "max tab width 235px"; "ask ai in the remaining 80px with the default harness icon. instead of the expand sidebar icon. in tabbar". The mark is the agent a new chat opens on, so the button says what it starts.
 
 ## D1626: The tab bar's chevron shows only at the 80px limit; Ask AI never goes (2026-12-12)
 Amends D1624, D1625.
-Amended by D1627 (Ask AI greyed on the new chat), D1680 (the chevron at 120px, Ask AI its mark alone).
+Amended by D1627 (Ask AI greyed on the new chat), D1680 (the chevron at 120px, Ask AI its mark alone), D1711 (not on the Tasks, Bots or Home page).
 - **Decision.** With "Tasks on the left" on: the chevron (tab search) is not drawn at the bar's start. It shows only once the tabs reach the 80px gap, between the last tab and the +, and stays while its list is open. "Ask AI" stands in the 80px with the panel open or closed; a click opens the shown tab's new chat. With the switch off the chevron stays at the bar's start.
 - **Why.** Akshil, 2026-12-12, on a screenshot with the chevron left of Home: "chevron should be on right end, show up when we hit the 80px gap between the next tab and + icon in between"; "the ask ai button should never go away when click on it, it opens new chat page for the active tab". While every tab fits there is nothing for the list to reach that the bar does not show.
 
@@ -6092,7 +6099,7 @@ Amended by D1688 (the + is named and captioned "New task").
 
 ## D1661: Under the inbox flag the left bar lists the open tabs' tasks and the unread, and one click opens a task (2026-12-14)
 Amends D1632, D1640.
-Amended by D1673, D1684, D1692.
+Amended by D1673, D1684, D1692, D1734 (in progress from anywhere is listed).
 - **Decision.** With "Inbox on the left bar" on, the list under the + is every task of the open tabs, archived aside, as without the flag, plus every unread or blocked task from anywhere; bots are listed as before (waiting, in error, running, unread). The order is status, then recency. A tab's task stays, read or not, until its tab closes; the week's limit is for the tasks from elsewhere. One click on a task's ring shows its place in the left tab and its chat in the right panel, opening the panel when it is closed; resting on a ring shows its title, not a window. A draft's ring, a pinned task's ring, the favourites, the five rings and the count item are unchanged.
 - **Why.** Akshil, 2026-12-14: "one click on them should directly open left side tab and right side chat as well … we had them as inbox, so once unread it goes away. Instead of that … show all tasks of open tabs [like before the flag] … and unread tasks from all tasks as well … order them by status and recency … the task item won't disappear unless we close the tab itself."
 
@@ -6104,6 +6111,7 @@ Amended by D1673, D1684, D1692.
 Amends the panel's home-follows-tab rule (2026-12-07).
 - **Decision.** The open panel's empty chat follows the active tab's folder only while its box is empty. Words, files or pictures (an uploading chip counts), a restored saved draft, or unsent notes keep the panel on its folder across tab switches; once the box is empty the next switch follows. The composer registers a live read of its box under its chat's file (`registerDraftHold`); the host asks it first (`draftWouldHold`). Ask AI and the + menu's New task still open the active tab's folder.
 - **Why.** Akshil, 2026-12-14: "i am in folder a i attached some file photos comments or typed something and i switch tabs then it shouldn't switch the folder a to folder b in sidebar because i am still on draft in empty state."
+- **Also (2026-12-15).** A first send on its way holds the folder the same way: from Enter until its run is live (the send latch), since the words have left the box but `_right` names no session yet. A refused start or a Stop lets go.
 ## D1659: A window's resize border is the move border's line, and the drag caption stands nearer the hand (2026-12-14)
 Amends D1641.
 - **Decision.** The border a rail window or the New task card lights where a resize would move it (an edge or a corner) is the line its head row lights for a move: 1px at a third of the text colour, a half under the drag. It was 2px at 55%, 75% under the drag. The caption on the head row ("Click and drag to pin the chat", "…to move…") stands 8px right of and 12px under the pointer, not 12 and 18: those clear the arrow, which hangs below its hotspot, and the open hand is drawn around its own. Every other caption keeps 12 and 18.
@@ -6119,6 +6127,7 @@ Amends D1626.
 - **Why.** Akshil, 2026-12-14: "the dropdown … shouldn't overlap with right panel … it opens only in left tab … unless there is width issue".
 
 ## D1682: The panel's home on the active tab lists the open file's or selected node's chats first, then the rest of its folder or canvas (2026-12-14)
+Amended by D1819.
 - **Decision.** When the right panel shows the new chat of the active tab's own target, its Recent chats are two sections, the rail's narrowing: on a file (any kind, in an app or a folder), the file's chats under "Recent chats · <file>", five then "See more" (all, in place), then the folder's other chats under "Recent chats · <folder>"; on a canvas with a node selected, the node's chats, then the canvas's rest under its folder's name. An empty section is not drawn; with no first section the rest is the one list as before. A folder, an app page, a whole canvas and any other home keep one list.
 - **Why.** Akshil, 2026-12-14: "we show file associated first with a limit, and see more... and below it we show it of that folder … except the chats included in section above"; "the behaviour should be consistent in APP as well, py files and html files".
 - **Listing selection.** One file selected in a folder's listing splits the same way; the rail and the new chat stay the folder's. Akshil: "it should happen in file selection in listing".
@@ -6160,8 +6169,8 @@ Amends D1642.
 
 ## D1673: Under the inbox flag a pinned bot that calls for the reader is listed too (2026-12-14)
 Amends D1632, D1661.
-Amended by D1685.
 Amended by D1690 (every bot the rule calls for reaches the bar; the exact count).
+Amended by D1719 (a Bots tab lists its own bot alone; read bots go).
 - **Decision.** With "Inbox on the left bar" on, a bot pinned to the foot is also listed under the +, with the tasks, while it is waiting, in error, running or unread (a week's limit included); its foot seat stays. Listed bots behave as tasks: while any Bots tab is open a listed bot stays, read or not, and the bot a Bots tab shows is listed; with no Bots tab open the read ones go. A listed bot's one click opens its Bots tab, no card; a bot with a pinned window raises it; the foot's seat keeps its card.
 - **Why.** Akshil, 2026-12-14: "if i open it and it goes it doesn't show up on left side"; "essentiyally there is no difference between bots and tasks in left side"; "bots should also one click open".
 
@@ -6171,18 +6180,13 @@ Amended by D1692 (a New task draft opens so too).
 - **Decision.** With "Inbox on the left bar" on, a press on a task row of the count item's list (the "9+" list) shows the task's place in the left tab and its chat in the right panel, opening the panel when it is closed, with no card in window A's place: the one click of a listed ring (D1661). A pinned task's row still raises its window, a draft's row still opens its New task card, and a chat the panel cannot take still opens its card. With the flag off D1617 stands.
 - **Why.** Akshil, 2026-12-14: "when i click on these +9 thing, they open the window A, which shouldn't happen, like the rail inbox items they should directly open single click".
 
-## D1685: Under the inbox flag an open Bots tab lists every bot (2026-12-14)
-Amends D1673.
-Amended by D1690 (every bot the rule calls for reaches the bar; the exact count).
-- **Decision.** With "Inbox on the left bar" on, while a Bots tab is open every bot the reader can see (hidden bots and experts aside) is listed under the +, whatever its status or age, as an open tab lists all its tasks; tasks and bots share the one order, status then recency, and the five rings with the count item's list behind them. With no Bots tab open the list keeps the bots that call for the reader (D1673).
-- **Why.** Akshil, 2026-12-14: "the bots should show up here as well if bots page is open right? … i think when tab is open we show all tasks, so by that logic we should show all bots based on status and recency".
-
 ## D1686: "Tasks on the left" and "Inbox on the left bar" are always on; their switches are gone (2026-12-14)
 Amends D1614, D1632.
 - **Decision.** The task rail always stands in the left bar and its list under the + is always the inbox, for every user. The two Experimental flags' switches leave Preferences; the server's `tasks_left_enabled()` and `tasks_inbox_enabled()` answer `true`, the payload keeps both keys for older readers, a stored key is ignored, and a PUT of either key is no known preference. Experimental flags is drawn only when one of its other rows is available.
 - **Why.** Akshil, 2026-12-14: "let's remove these two flags they will be on by default for normal users".
 
 ## D1689: A panel chat on another place than the active tab's says so in its composer; its head place tag turns accent, and the head crumb is one `folder/file` pill (2026-12-15)
+Amended by D1698, D1704.
 - **Decision.** While the right panel's chat belongs to a place other than the active tab's (a file tab stands on its folder), its composer opens with one warning line, full width, a line under it: "This task is for [folder/file]. Create + New Task in <tab's place>" — the pill in the accent and opening the file, the action accent text; a page with no place of its own drops "in …". + New Task opens the panel's new chat there and moves the box's words into it. The head's place tag wears the accent while it is a door; every head draws `folder/file` as one pill. When the line shows is a trial (right-click).
 - **Why.** Akshil, 2026-12-15: "users think another chat is open when they switch tab and talk and then find out they were talking to another session".
 ## D1687: Overflowing tabs scroll sideways and the shown tab is always in view; the narrow panel leaves the strip (2026-12-15)
@@ -6201,7 +6205,8 @@ Amends D1661, D1684.
 - **Why.** Owner (QA triage you-1, tabs2-12, 2026-12-15): "clicking the 9+ items and draft rings should open the item directly (tab on the left, chat panel on the right), not a floating window". The draft's floating card also showed an empty model picker ("Default ⌄ ⌄"); the panel's composer is the chat's own.
 
 ## D1690: Every bot the inbox calls for reaches the left bar, and its count item reads the exact number up to nine (2026-12-15)
-Amends D1640, D1673, D1685.
+Amends D1640, D1673.
+Amended by D1719 (an open Bots tab no longer lists every bot).
 - **Decision.** The inbox's rule stands: unread tasks and bots, the in-progress and blocked included, plus everything of the open tabs. Every bot it calls for is now a ring or a row of the count item's list: a bot that handed its browser to the reader is blocked whatever its status word, and an expert is a bot (at work = in progress; listed with every bot while a Bots tab is open), as on the Bots page and the left + (D1638). Hidden bots stay off. The count item reads its exact number up to nine ("4"), "9+" past it. Marking bots read (the count list's "Mark all as read", a bot opened on the Bots page) tells every other window at once.
 - **Why.** QA (2026-12-15): 14 bots on the Bots page, 12 on Home, 9 reachable on the bar; "4+" with exactly four hidden; a second window kept read bots for up to 30 s. Owner: "why do we have different counts when it is in + or 9+ in left rail?"
 
@@ -6214,3 +6219,367 @@ Amends D1639.
 Amends D1669.
 - **Decision.** A bot in `error` (`platform/lib/bot-status` `botFailed`) gets D1669's banner presses as menu rows: a left-bar face's right-click, after Open in Bots, and the Bots page's row right-click and preview ☰, first after Open live view. Ignore shows whenever the bot is in `error`; Retry only when the banner would offer it (its failed task's typed text known, `botStuck`). In any other state neither row shows. One copy of both presses (`apps/bots/state/stuck-actions`) serves the banner and the menus. A face's right-click on a red bot whose events the bots store does not hold yet polls once (capped at 1.2 s) before the menu opens, so Retry is there from the first paint. The left-bar Retry keeps the failed task's page note; the Bots page's sends none, as its composer does. Home's Bots card has no menu.
 - **Why.** Owner, 2026-12-15, on the QA report (a bot's right-click had no Ignore or Retry): "only add bots right click Ignore / Retry if it is in that state. If not then we don't show those options."
+## D1698: On the tab's own place, a panel chat on another part of it gets the same row, quiet (2026-12-15)
+Amends D1689.
+- **Decision.** When the panel chat's place is the tab's but its task is on another part of it (another node or the whole canvas, another file, the folder's own chat), the composer shows D1689's row quiet: no warning tint, muted smaller words, an info mark; pill and + New Task keep the accent. The tab's own target, or a new chat, shows no row. On a file's tab + New Task names `folder/file`, as a canvas `canvas/node`.
+- **Why.** Akshil, 2026-12-15: "show the same row and accent yellow, just no warning orange … subtler because this could be intentional".
+
+## D1578: A web page is a tab of the window, drawn by a second Chromium view, behind a switch that is off by default (2026-12-03)
+Amended by D1741.
+Amended by D1762.
+Amended by D1801.
+- **Decision.** With "Browser tabs" on (Experimental; the macOS app's Chromium windows only), every external link pressed in the app opens as a tab on the shell page `/browser`; native lays a second Chromium view over its slot and masks it wherever the app paints over it (SPEC §58). A web page gets none of the app's handlers and opens a tab only on a press.
+- **Why.** Akshil, 2026-12-03: "add a browser in the new tab for native window … my dev server urls, github urls", as a new switch, off by default (his ruling). An iframe cannot: most sites refuse framing, and a framed site never gets its sign-in cookie. The engine is unchanged.
+
+## D1704: No place-switch row on the Tasks page (2026-12-15)
+Amends D1689.
+- **Decision.** While the active tab is the Tasks page, the panel chat's composer shows no "This task is for X · + New Task" row, warning or quiet. Every task listed there belongs to that page, so a chat opened from it is not on "another place". The head's place tag stays a door to the task's place.
+- **Why.** Owner, 2026-12-15, on a Tasks-page screenshot: "any task shown in tasks page belongs to task page so i don't think we need to show the warning there".
+
+## D1705: Shared pages load community viewers as `public/<slug>`, not by `UDF_` token (2026-12-15)
+Amended by D1706.
+- **Decision.** The wrapper UDF a shared app or file page runs loads its viewer by the community handle: `fused.load("public/Fused_App_File")` for an app, `public/<slug>` for a community file-preview rule in the `default` collection. A team viewer, a community viewer in another collection, and a rule from a cache that predates this keep their shared token. The rule cache moves to `share_file_rules.v2.json`, because publish serves a cached table for up to a year.
+- **Why.** A deployment mints `UDF_<name>` tokens for community UDFs only when it has a public environment. On one without, `fused.load("UDF_Fused_App_File")` answers 404 and every shared page errored, though the share itself reported success. The community UDFs are synced everywhere with public read, so the handle path reaches them on any deployment.
+
+## D1706: Sharing refuses a viewer UDF the deployment does not serve (2026-12-15)
+Amends D1705.
+- **Decision.** Before uploading or touching a canvas, the share shim asks the server for the viewer the page's wrapper will load, the same lookup `fused.load` makes: by handle and slug for `<handle>/<slug>`, by token for a token. A 403 or 404 refuses the share with a message naming the viewer; nothing is uploaded or created. Other failures (network, a dead sign-in) surface as themselves.
+- **Why.** Without the check, a share on a deployment missing the viewer reported success and handed out a link whose page errored for everyone. A large file's detached upload still runs before publish, so on that path the uploaded copy is left behind; the canvas is not created.
+
+## D1707: Retry now keeps the chat's model, resends a first message, runs a fresh process (2026-12-16)
+- **Decision.** Retry now runs on the chat's model and effort (a key the press sends is kept, "" included; an absent one falls back to the row, then the comeback). If the limit stopped the turn before Claude did anything in it, it resends the reader's words, else "continue". It spawns a new `claude`, ending an idle host first; a busy one (turn open, inbox queued, unechoed follow-up, background tasks) gets the message instead, on the pressed model; never a spawn beside it. Check, kill and spawn hold the session's send lock. A second press, even in the same instant, joins a retry waiting, going out, running, or answered with no newer limit row; a failed, cancelled or re-limited one is over. "Hit your <model> limit" (never a rate limit) is the plan's limit and offers "Switch to <Model>". The continue prompt is a note; a reload shows a resent message once (`_history`, earlier uuids as aliases).
+- **Why.** 2026-12-16, a Fable chat: the retry ran on Haiku, Claude said "nothing in progress to resume", a second press failed, and a running `claude` kept the old account after a switch.
+
+## D1708: A comment round on a web page marks a picture of it, not the live page (2026-12-16)
+Amended by D1763.
+- **Decision.** A browser tab's page keeps a see-through same-origin frame under its native view, marked for the panel chat's tools (SPEC §58 BT-13). Screenshot photographs the screen there: the live page. While a comment round's bar shows, native sends the view's picture (`shot`, DevTools `Page.captureScreenshot`), the page paints it in that frame and hides the view; the round over, the view returns. Notes on it are point notes. Without a picture (none, too big, no answer within 1.5 s) the view hides all the same over a blank stand-in that says so: a live view would cover the round's bar and take its clicks.
+- **Why.** The tools needed a marked frame, and the web view is native: no click in it reaches the app's document, and a site's DOM is not ours to inject into. A picture keeps every note on the app's own document at the cost of a still page during the round.
+
+## D1715: Chat warnings live only at the tail: anything landing below removes them (2026-12-17)
+- **Decision.** A warning (red error row, trouble card, a note reporting a failure or the usage limit) shows only at the end of the transcript. When a user line or a reply lands below it by any road (send, follow-up, reply opening, re-attach, refresh, another window), every warning above goes, the card too; a send, an accepted Retry or an admitted queued line clears them at once (`dismissWarnings`). A refresh keeps the card only while nothing newer landed. A network-dropped poll re-attaches to the same run. `_history` keeps only trailing error rows and adds no crash line under rows newer than the dead run; `_poll` clears a failed result's `error` once a real reply follows. "Stopped.", tool error chips and "This task was deleted" are not warnings. Only a reply cancels the limit's comebacks.
+- **Why.** Akshil, 2026-12-17: "errors and warnings only show if they are at the end of the transcript … No error stays in the transcript." Red rows stayed above good answers on several roads.
+
+## D1716: One Retry: every Retry button runs the same function (2026-12-17)
+- **Decision.** Every Retry now (limit card, comeback banner, waiting row, Switch to <Model>, red-chat banner, Tasks List/Board/peek) runs `performLimitRetry`: a mounted chat's settled model/effort, else the row's; one press in flight per session (all its buttons say "Retrying…", a second press is swallowed); one wording. It sends while the transcript ends on the limit, past the reset too; "already retrying" only while something really runs. A non-limit re-ask keeps the original's model, effort, files and MCP posture; a run held behind a live turn is a note (200 `held`), and a second press joins the waiting re-ask. List and Board re-run what the drag does (`rowRunIntent`). An accepted retry, or a queued typed line, clears the chat's warnings. Breakouts offer no Retry now.
+- **Why.** Akshil, 2026-12-17: "let's have retry same fn do same thing"; "after every message or retry, remove the warnings". Two performers disagreed on model and busy state, and a held run read as failed, so a second press sent it twice.
+## D1709: The composer's place-switch row leads with the chat's place and has one button (2026-12-17)
+- **Decision.** The row above the box reads "Chat in [the chat's place ↗] · not the open tab", then one outlined button, "New task in [the tab's place]". The chat's name is the one bright thing on the row and is the door back; there is no separate "Switch back". The name is on every rung; short of room, "· not the open tab" goes first, then the button's "in [place]". No accent, no amber, no warning icon.
+- **Why.** The owner asked for a quieter row, reversing the 2026-12-15 "warning words" choice under D1689. A first cut said "Viewing [the tab's place]" with two accent verbs: teammates could not tell which project the chat was from, nor that it differed from the tab.
+
+## D1710: The tab bar's "Ask AI" is a "New task" button (2026-12-18)
+Amends D1625, D1624.
+- **Decision.** The button at the tab bar's far end says "New task", with a compose icon in a hairline outline and no fill; it fills only under the pointer. It does what Ask AI did (D1626, D1627, D1680 hold) and names no folder; its hint does. The end box's floor is 100px.
+- **Why.** User: "we just want a simple way for the user to create a new task for what they are seeing"; "more text is not helping us", project names look alike. Seat kept: "don't move the button". A hard outline "looks ugly"; a filled plate: "i don't like the dark shade". Not chosen: the path row (too busy), a floating pill, inside the tab.
+
+## D1711: No "New task" in the tab bar on the Tasks, Bots and Home pages, and no Back beside Tasks and Bots (2026-12-18)
+Amends D1626.
+- **Decision.** With the Tasks, Bots or Home page as the active tab, the tab bar draws no "New task" button. Beside the Tasks or Bots page, a chat in the panel has no Back in its head; the close (×) stays.
+- **Why.** User: "remove the back button when in tasks list page"; "also remove the new task button when in task list page"; "same with bots page"; "same with home page, remove the button there as well". The list Back goes to is the page itself, and these pages have their own way to start a task.
+
+## D1717: Blocked tasks retry themselves — a probe with backoff, the limit's reset, an account change (2026-12-18)
+- **Decision.** A server loop retries blocked tasks (streak at most seven days, by each task's own Retry road, in the chat's own permission mode; on unless switched off). Account/service failures (limit, login, no seat, overload, 429/5xx, network, read off the failed turn's own error row) have no cap; anything else gets one retry per streak. Per agent the OLDEST account task is probed alone: served releases the rest a few at a time; failed waits 2, 5, then 10 minutes per failure; the step resets when served, the probe task leaves, the account changes or a limit resets (those two probe at once). Limit tasks are probed on the same steps. Only the first automatic re-ask says the person's words; later ones say the resume prompt, folded into the question in history. A Cancel of a job's re-ask declines that streak. The usage API is display only.
+- **Why.** Akshil, 2026-12-18: "aggressive auto retry"; "let's retry almost everything once at least"; backoff "2 min, 5min, 10 min 10min". Each failed probe adds a prompt and an error to the resumed context. The usage API 429s for an hour after five reads.
+
+## D1718: The side panel's ← lands on the chat's own home: its folder, its file or its node (2026-12-19)
+Amended by D1797.
+- **Decision.** In the right panel, ← from a chat opens the new chat of the place its head's tag names (`taskHomeTarget`): an app's folder chat lands on the folder, not the entry page it runs on; a canvas node's chat on that node, not the whole canvas; a file chat on its file. The left tab never decides it. When that home is the file the chat runs on, ← works as before; otherwise it is a panel switch, so the chat stays kept behind it and browser Back returns to it.
+- **Why.** Akshil, 2026-12-19: "back button goes to the home of the chat not the left tab"; "if it is on a file it opens on a file, if it is on a folder it open on the folder". ← from an app folder's chat landed on `index.html`, a place neither the tab nor the chat named.
+
+## D1719: An open Bots tab lists its own bot alone; a read bot leaves the left bar (2026-12-19)
+Amends D1673, D1690.
+- **Decision.** In the left bar's inbox a bot is listed only while it calls for the reader (running, waiting, in error or unread, the week's limit included), or while it is the bot a Bots tab shows, its card is open or its window is pinned. An open Bots tab no longer lists every bot (the dropped D1685), experts included, and no longer keeps the other read bots (D1673): they go once read. A pinned bot's foot seat is unchanged.
+- **Why.** Owner, 2026-12-19 (P0): "as soon as you click on one bot all the bots are showing up in the left side which clutter everything. it should only show the selected bot or the ones that have not been read". Bots are closer to projects than tasks and cannot be archived, so a tab's "all its tasks" rule filled the bar for good.
+
+## D1720: Reopen closed tab or window is ⌘⇧T, as in Chrome; Window → Tasks is ⌥⇧T (2026-12-19)
+Amends D1593.
+- **Decision.** ⌘⇧T reopens the newest recently closed tab or window (the page's key listener and File → Reopen Closed Tab); Window → Tasks moves from ⌘⇧T to ⌥⇧T. The two keys swap; nothing else about either action changes.
+- **Why.** Owner, 2026-12-19: asked what Chrome uses, then "swap them". ⌘⇧T is the reopen key people already know from Chrome.
+
+## D1721: Self-update leaves the right status bar; the left Updates chip is its only surface (2026-12-20)
+- **Decision.** The app's own update no longer shows in Activity (`sys:update:*` job rows, terminal rows and popups are excluded like `sys:schedule:*`) nor in Notifications (`UpdateNotifier`, its "Download available" / "Restart ready" cards, deleted). `shell/UpdatesDock.tsx` (left chip) carries every state and action.
+- **Why.** Owner, 2026-12-20: remove all self-update items (available, download, restart to install) from the right side; the left chip already covers them.
+
+## D1722: AI model search goes back to live Hub queries; the on-device Hub catalog is removed (2026-12-20)
+Supersedes D1236, D1237, D1238, D1239, D1241, D1242, D1243, D1247, D1248, D1255 (pool half), D1257, D1258, D1266, D1273, D1276, D1279, D1281, D1284, D1286, D1304, and the undated "Hub catalog builds run in a child process and stream pages to parquet".
+- **Decision.** `api_hub_search` always takes the live per-search path (one overfetched Hub page, then the same drop rules, scoring and facets). The on-device Hub catalog is deleted: the pool builder, its child process, the manifest and parquet pools, the scored-pool cache, the daily delta-refresh thread, `hub_pool_tags`, the `poolState`/`poolPagesDone` response fields and the build card, banner and "local catalog" wait copy. The Hub `config.json` harvest stays, self-contained under the same `<home>/hub_catalog/metadata` directory; on first AI catalog read each process deletes every other entry in `<home>/hub_catalog` (about 230 MB on an existing install).
+- **Why.** Owner: the catalog caused random high CPU while it downloaded model lists, made first use slow, and indexed many models that have no loader, so its ranking was wrong; "we don't have bandwidth to maintain something this complex". The live path already existed as the fallback and ranks what the Hub returns for the query.
+
+## D1730: Whisper runners move to sherpa-onnx 2.x; Kokoro stays on 1.x; int8 Kokoro suggested; Cohere Transcribe nano deferred (2026-12-20)
+- **Decision.** The faster-whisper and mlx-whisper runners pin `sherpa-onnx>=2.0.4,<3` (Parakeet and diarization unchanged on 2.0.4). The sherpa-tts runner stays `>=1.13,<2`. The suggested list gains `csukuangfj/kokoro-int8-multi-lang-v1_1` (0.22 GB, `default_for`; fp32 keeps `recommended`); the loader accepts `model.int8.onnx`. Cohere Transcribe 2.0 nano is NOT added.
+- **Why.** sherpa-onnx 2.0 removed espeak-ng, so Kokoro skips out-of-vocabulary words: "Zyrtec, Kubernetes and Ngozi met in Llanfair." is 2.97 s of audio on 1.13.8 but 0.86 s on 2.0.4. int8 matches fp32 quality, about 2x slower on CPU (still faster than real time). Cohere nano needs runtime support (#4481, #4493, #4535) that no release after 2.0.4 carries; decode fails on 2.0.4.
+- **To revisit.** Once a sherpa-onnx release has those changes: raise the whisper floor, add a Cohere predicate, a `from_cohere_transcribe` loader branch, and a transcribe-only variant that pins a language.
+
+## D1731: Engine pin bumps for the torch/onnx runners; Z-Image Turbo and FLUX 3 klein join diffusers-image (2026-12-21)
+- **Decision.** Bump the pins: `diffusers>=0.43,<0.44`, `sdnq>=0.2.8,<0.4`, `onnxruntime(-gpu)>=1.32,<2`, `transformers>=5.27,<6` (`requires-python >=3.11`), and cap `torch<2.16`. Add two catalog rows: Z-Image Turbo SDNQ loads through the stock AutoPipeline; FLUX 3 klein loads through a Modular pipeline, admitted only by the `formats.MODULAR_LOADABLE` allow-list (other modular repos stay unloadable, D1455). Neither has live preview.
+- **Why.** torch 2.16 removed `torch.jit.script`, which diffusers uses at import, so any fresh env resolving it failed `from diffusers import AutoPipelineForText2Image`; the cap avoids that. Modular pipelines expose no per-step latents, and Z-Image's 16-channel VAE would take the wrong SD1.5 projection, so preview is withheld. The allow-list keeps unvetted modular repos out.
+
+## D1732: llama-cpp-python 0.3.38 for both llama.cpp runners; llamacpp-text list gets LFM3, Gemma 4 12B and Muse Glimmer 1.5 (2026-12-21)
+Amends D411, D1413.
+- **Decision.** `llamacpp_text` and `llamacpp_text_vulkan` pin `llama-cpp-python==0.3.38` (was 0.3.29). The suggestions put LFM3 1.7B at position 0 (replacing LFM2.5 1.2B) and add Gemma 4 12B and Muse Glimmer 1.5 30B; `GGUF_TEXT_ARCHITECTURES` gains only `lfm3` and `muse-glimmer`. `llama_text` renders `{% generation %}` blocks and streams channel special tokens.
+- **Audit.** `zipfile.testzip()` on 2026-12-20 passes every shipped tag for 0.3.38, sha256 matching; no macOS x86_64 wheel, so `registry` needed no change. Load-gated on macOS arm64: each added row answered a chat turn.
+- **Why.** 0.3.30-0.3.36 ship a corrupt macOS arm64 wheel (0.3.31 has no CPU release); 0.3.38 is the first valid bump. Muse runs about 6 tokens/s at Q3 on 32GB.
+
+## D1733: A wide table in a bot reply lifts into its own panel; GitHub refs link with the GitHub mark (2026-12-19)
+- **Decision.** In `bots/lib/md.ts` a message with a 4+ column table is laid out as stacked blocks: each run of other tokens is a `.seg` (the bubble), each wide table a bordered `.tpanel` (class `wide` kept, so Thread.tsx's `closest(".wide")` handlers still serve data-tmore and data-tcsv) with a "N rows" title bar and Copy as CSV; "Show all N rows" sits in a `.tfoot` only past 12 rows. A message holding only a wide code fence keeps the old shape; a fence beside a wide table joins the neighbouring `.seg`. The message drops its own bubble (`:has(> .tpanel)`). github.com links and bare `owner/repo#N` (a marked inline extension, so code and link text are excluded) get the GitHub mark via link-icons.ts; other hosts render as before (no favicon img: the bots page has no favicon-error handler).
+- **Why.** The table sat inside a narrow bubble and looked unlike a Task chat table. Mockup V3 chosen by the owner.
+
+## D1740: A browser tab's address field suggests as Chrome's does; row 1 is what Enter does (2026-12-16)
+Amended by D1743.
+- **Decision.** Editing the field lists up to 8 rows: history, open tabs, desk apps and canvases at once; ⌘K's files (`/api/launcher?view=address`) 80 ms after the last key; rows below row 1 re-rank by name match until the reader is in the list. Rows are ⌘K's rows. Row 1 is Enter: the inline fill, else a typed path that exists, else a visited page spelled exactly, else the typed address, else a row picked twice for that text, else the search. The server keeps visits and picks (D1386), picks including the local paths and names of apps, canvases and files. Every new tab opens Google marked `start=1`, field focused and selected; that load is no visit. A tab coming up blank (restored, reopened) becomes it too, except a popup opened blank for its page. The field clicks, Escapes and blurs as Chrome's omnibox (`omnibox_view_views.cc`).
+- **Why.** The owner asked for Chrome-like suggestions keeping Enter as it was: plain words still search; no file is row 1 by name. Files wait less than D705's 200 ms: the instant rows are already shown. Owner: "by default we should open in google.com", "check chrome we follow that behaviour".
+
+## D1734: The left bar lists every task in progress, from anywhere (2026-12-21)
+Amends D1661.
+- **Decision.** The left bar's list under the + takes every running or queued task from any place, starred or not, read or not, beside the open tabs' tasks and the unread or blocked from anywhere. An in-progress task has no week's limit. It leaves when it stops running, unless it is then unread, blocked or one of an open tab's. Order, the five rings, the count item and the favourites are unchanged; a starred running task shows in both the list and the favourites.
+- **Why.** Akshil, 2026-12-21: "in progress app does not show up in the left rails on the top left. only if I fav it, i can track. all the in progress should always be visible (fav or no fav)". D1661 listed a task from outside the open tabs only once it was unread or blocked.
+
+## D1741: Browser profiles as in Chrome: each profile is a folder with its own sign-ins (2026-12-21)
+Amends D1578.
+- **Decision.** A profile is a folder in `<workspace>/browser/` holding a marker (`.fused/profile.json`: its id and colour); the folder's name is the profile's name, so a rename in Finder keeps it and its sign-ins. Each profile has its own engine store under the app home (`chromium/profile/tab-<id>`), never in the workspace; the app's own pages stay alone on the shared store. A browser tab shows a Chrome-style profile circle (letter and colour) with Chrome's add, rename and delete dialogs. The first profile, "Personal", gets a one-time copy of today's cookies, so nobody is signed out.
+- **Why.** Owner, 2026-12-20: "profiles similar to Chrome inside browsers, same UI", to keep work and personal sign-ins apart. A folder is a place he can see, rename and start a chat in.
+
+## D1742: Each site is a file in its profile; a chat started on a web tab reopens where it left off (2026-12-21)
+Amended by D1816.
+- **Decision.** A profile folder holds one `<site>.fusedsite` file per site (the full host without `www.`), titled with the site's name: its front page's title, else the site key. A chat started on a web tab works in the profile folder and points at its origin site file: the tab's site, or the first real site after a search or sign-in page. It keeps its tab's trail and last page, sign-in pages left out; search results are stored with only their query. It opens as every chat opens: one click shows it in the panel only; a Tasks row's double-click or Open, or its left rail ring, also brings its tab (the one carrying it, else a new one on its last page). A web chat stands on any tab of its profile; elsewhere the place-switch row names the profile.
+- **Why.** Owner, 2026-12-20: each web domain is a file, and a chat on a web page remembers its pages and reopens on the last one. Labels say the profile name, never "Fused". Owner, 2026-12-21: a web chat's row opens "first right side", both sides on double click or Open, like every chat; a sign-in made accounts.google.com a chat's origin.
+
+## D1743: History and address suggestions are per profile, kept in its site files; each profile clears its own (2026-12-21)
+Amends D1740.
+- **Decision.** While profiles are live, a profile's history is the pages its site files already hold, and its learned picks are in `.fused/shortcuts.json` in its folder. A tab's suggestions and its "Switch to tab" rows come only from its own profile; apps, files and canvases stay shared. Each profile has a History page (⌘Y, or History in its menu) to search and delete pages, and Clear browsing data: history by time range, or sign-ins and site data all at once, which closes its tabs and empties its engine store. The old shared history moves into Personal once. Suggestions never offer a sign-in page, which the History page still lists; a search results page is one row per query.
+- **Why.** Owner, 2026-12-20: profiles as in Chrome, each with its own history. The engine cannot clear cookies by date. Owner, 2026-12-21: sign-in and tracked search addresses cluttered his files.
+
+## D1744: A profile can copy the sign-ins of a Chrome profile or a bot browser (2026-12-21)
+- **Decision.** Manage profiles offers "Copy sign-ins from" on each profile: one of the user's Chrome profiles or a bot's browser. Cookies are read through Chrome over DevTools (a bot browser under its own lock, refused while a bot on it works; a Chrome profile from a private temp copy of only its cookie jar) and written through a hidden engine view on the profile's store. It adds sign-ins and never removes any. Cookie values never leave the two stores: not logged, not sent to the page.
+- **Why.** Owner, 2026-12-20: reuse the bots' logins. Chrome and the engine encrypt cookies with different keys, so files cannot be copied; each side is asked through its own browser.
+
+## D1745: The chat can read and drive the browser tab on screen, one approved call at a time (2026-12-21)
+Amended by D1748, D1752, D1765, D1795.
+- **Decision.** With browser tabs on in the macOS app, the Claude chat gets `browser_*` tools to read a page and act in it, each asked on the approval card. They act on the chat's tab: the one it started on or last used, else the one on screen. Each answers a snapshot: address, title, text, element refs. Only http(s) opens, never the app's own; password and card fields are refused. Page text reaches the model only through such a call, as untrusted data. The person may use the tab meanwhile; the next answer says what they clicked, which field they typed in (never the text) and where it went. A tab in the background answers as a shown one: kept awake, unseen, for the chat's calls. Only on the person's word does the chat move to another open tab, in any profile (`browser_use_tab`), never another chat's; it cannot make or switch profiles. The first note names only profile and site (D1742).
+- **Why.** Owner, 2026-12-21: tell the chat to search and it figures it out in the browser. 2026-12-22: calls to a background tab timed out, and "switch to the tab i am looking at" had no tool.
+
+## D1746: A shipped Browser expert learns how sites work from the chat's browser tasks (2026-12-21)
+- **Decision.** With browser tabs on, the app ships a Browser expert (beside Canvas and Data, seeded by the same path). Its memory keeps one fact per line led by a site key: where things are, what worked, where the tools got stuck and the way round, what needs the person. Before a chat's first browser step on a site, and on each move to another, the tool answer starts with that site's lines as the expert's own notes, at most 1,500 characters. Every chat that drives a tab points the expert's inbox at its conversation; the chat is also asked to send a short note. Its charter forbids keeping passwords, card data, codes or anything personal.
+- **Why.** Owner, 2026-12-21: a self-improving experience from earlier visits, built on the expert loop, not a new system.
+
+## D1747: "Learn from my browsing": the Browser expert learns from the person's own browsing, passively (2026-12-21)
+Amended by D1801.
+- **Decision.** A preference under Browser tabs, "Learn from my browsing", on by default and in force only with Browser tabs on. Every browser tab records the person's own actions per site visit, in memory: what they clicked, which field they typed in (never the text; a private field as such), where they went (path and query names, no values; a title loses the query values it repeats); a sign-in host is one step; the chat's tools are not recorded. A visit ends on leaving the site, closing, 5 idle minutes or 60 steps, and becomes one "Watched:" note unless it has fewer than 3 clicks or fields; at most 6 per site a day and 40 waiting. Off drops what is unfiled.
+- **Why.** Owner, 2026-12-21: "this should be passive watch me, not active": no control to click; the expert finds the patterns.
+
+## D1748: A web tab's quick actions are inferred in the app from the page and the person's last actions (2026-12-21)
+Amends D1745.
+Amended by D1780.
+- **Decision.** The fixed quick-action rows are replaced by up to four chips above the composer, on the panel home and in a chat on a web tab. A probe in the page yields only its kind (article, product, results, travel, form, video, sign-in) from counts and booleans, never its text; the person's last clicks, an Enter in a field and their moves add their own; the Browser expert's most confirmed note for the site adds one. No model call; nothing logged or stored; none when nothing fits.
+- **Why.** Owner, 2026-12-21: "this quick actions part should be inferred from every page, every user action, not just fixed, and expect a better ui".
+
+## D1749: Turning Browser tabs on mid-run asks to restart for profiles (2026-12-21)
+- **Decision.** Switching Browser tabs on while this run's engine started without profiles asks at once: "Restart to finish turning on Browser tabs?", Restart now / Later. Restart now is the existing same-version relaunch (`relaunch?reason=browser`, ignored by a process with profiles live): windows come back from the snapshot, running chats continue in their hosts. Later keeps today's state; the settings row and every browser tab's bar then carry the line and a Restart now. Never without the click; turning it off asks nothing.
+- **Why.** Owner, 2026-12-21, after a teammate opened a tab with no profile circle: "when we turn the flag on i think we should restart it as well".
+
+## D1752: One-time code and PIN fields: the chat highlights them; it types a code only when the person asks (2026-12-22)
+Amends D1745.
+- **Decision.** The chat's browser tools treat a one-time code or PIN field as the person's: `browser_type` there is refused with a line telling the model to highlight the field with a short label and ask the person, and to type only when the person explicitly asked it to type that code, then with `user_asked: true`. That flag never opens a password or payment card field. The typed code is never logged or kept, and no answer, snapshot or screenshot shows it.
+- **Why.** Owner, 2026-12-22: instruct the agent to highlight those fields rather than type, unless the person asks it to type.
+## D1750: A browser tab's permission request waits for the answer; a yes is remembered (2026-12-22)
+Amended by D1785, D1788.
+- **Decision.** The engine's media and permission callbacks answer later (`chromiumView:requestPermissions:forOrigin:completion:`), so the page's request waits on one sheet per request (camera and microphone together) instead of being refused with "try again". A yes is kept per profile, site and kind across windows and launches; a no only for the window, since no screen takes one back. After a yes to the camera or microphone the app asks macOS itself (the capture runs in a helper); a macOS refusal is explained once with a way to System Settings.
+- **Why.** Owner, 2026-12-22: "When I am in Google Meet it doesn't open the camera": the first request was refused and the panel said to try again, twice for camera plus microphone.
+
+## D1751: The user-agent names a current Chrome major, not the engine's (2026-12-22)
+- **Decision.** The engine takes a whole product starting "Chrome/" (`+chromeMajorVersion` says it can); the app passes Chrome's release-train major for today, two behind, never below the engine's, then `FusedRender/<version>`. Client hints are unchanged.
+- **Why.** Owner, 2026-12-22: Slack "couldn't open in the browser tab". Slack's sign-in answered "your browser is not supported" for Chrome 142 and below and opened from 143 with or without our token; the engine is 139.
+
+## D1761: Engine on a third-party CEF 150 with the proprietary codecs, pinned by SHA-256 (2026-12-22)
+- **Decision.** The engine builds against CEF 150.0.25 (Chromium 150.0.7871.290) from github.com/KodeinKoders/BoCEFwPC: built from source with `proprietary_codecs=true ffmpeg_branding="Chrome"`, so H.264, AAC and HEVC play. This binary is a third-party build: the manifest names its URL and SHA-256 (`cef_download`), and build.sh refuses any file that differs; arches without it keep the official CDN and its SHA-1. It is an interim step until we build CEF ourselves. Shipping H.264/AAC/HEVC decoders carries patent-licence duties; the owner decides on them. Below its macOS (12.0, the manifest's `min_macos`) every window is WebKit. Helpers run sandboxed when the app bundle contains the engine.
+- **Why.** Owner, 2026-12-22: mp4 and Instagram reels did not play (official CEF has no H.264/AAC). He approved using this release only; our own build (~18 h on CI) comes later.
+
+## D1785: Screen sharing: the app asks and picks every time; the engine opens only the chosen source (2026-12-22)
+Amends D1750.
+- **Decision.** Each getDisplayMedia shows one sheet: screens and other apps' windows to choose from, Share / Don't Allow, never remembered. The engine opens exactly the chosen source, video only, and refuses any desktop capture no pick opened. macOS Screen Recording is read silently, asked only after a yes. A live share outlines its tab in red.
+- **Why.** Owner, 2026-12-22: Meet's Present failed. The embedded engine has no picker and captures the whole first display unasked; the macOS system picker is wired only into Chrome's UI.
+## D1762: Browser tabs on Linux are extra WebKitGTK views over the shell, cut out where the app draws on top (2026-12-21)
+Amends D1578.
+- **Decision.** The Linux window host speaks the macOS `fusedBrowser` protocol, so the frontend is unchanged. Each browser tab is a WebKitWebView in a `Gtk.Overlay` above the shell view; layering (holes, block, dim) is a cairo clip on the view's draw plus an input region, and without pycairo a covered view is hidden. BT-10 is a top-frame user script that prefixes a per-window nonce on `postMessage` (the host drops messages without it), because WebKitGTK shows a handler to every frame. Each profile has its own WebContext and cookie store. The chat's browser tools, the Browser expert, "Learn from my browsing" and quick actions stay macOS-only. A page's permission request waits for the one question, as on macOS (D1750), and the answer is kept for the window. Settings shows the row on Linux when native windows are usable; still off by default.
+- **Why.** Owner, 2026-12-21: "we have a browser integration for macos. lets also add it for linux". The DevTools-driven parts depend on the Chromium engine, so they degrade cleanly (the tools and expert are not seeded, the setting is hidden) rather than half-work.
+
+## D1763: On a browser tab's picture, Element picks the web page's element through the engine (2026-12-22)
+Amends D1708.
+- **Decision.** The round's bar keeps the Element | Point picker over a tab's picture. Element hovers and clicks ask native (`pick`) which element of the live page lies under that spot of the picture; the answer (id or path, tag, text, box) makes an element note, pinned by its box because the picture's own document cannot resolve the web page's path. Point makes a point note. A failed, null or slow (1.5 s) pick falls back to a point note, and an engine that does not report `pick` in `hello` gets the picture's point-only behaviour. Linux evaluates the pick in an isolated world of the top frame; macOS through DevTools `Runtime.evaluate`.
+- **Why.** Owner, 2026-12-22: Element on a browser tab should select a real element of the page, not only drop spots; the picture stays so the round still shows a still page.
+
+## D1765: Copilot and Cursor chats drive the browser tab too, asking as their mode asks (2026-12-22)
+Amends D1745.
+- **Decision.** Copilot and Cursor chats get the `browser_*` tools under Claude's switch, their instructions, and the web tab's chips. Each call asks on the agent's usual approval card in the modes that ask; in Auto nothing asks, as for their shell commands. An expert's unattended run is refused, as is a call whose chat is unknown. For every agent, Claude included: a chat whose tab was closed or taken is refused until it opens a new one or the person points it at another, never the tab the person has in front. Codex, Gemini and OpenCode do not get the tools yet.
+- **Why.** Owner, 2026-12-21: follow the precedent. In Auto these agents run `terminal_send` (D1326) with no card, and a bot set to "Never ask" drives its browser without one. Rejected: a card from the tool server in every mode (stricter than the terminal, and could be approved after the agent gave up). Accepted: neither agent has a safety check of its own in Auto, as Claude has.
+
+## D1781: Claude listens to a browser tab's call, transcribed on this Mac, one switch per tab (2026-12-22)
+Amended by D1786, D1782, D1783, D1792.
+Amended by D1801.
+- **Decision.** Behind `browser_listen_enabled` (off), a tab's Listen switch transcribes the tab's audio ("Others") and the microphone ("You") with Apple's on-device SpeechAnalyzer (the `fused-apple-ai listen` helper). Tab audio is captured by a script in the page that taps its call's audio (D1786), pulled over DevTools; CEF's own audio handler is not used because it mutes playback while it captures (measured on CEF 139). `browser_listen` asks on the card; `browser_transcript` is pre-allowed and refused unless the switch is on. Listen only: no speaking, no posting; no notice to the others yet (one hook). The switch lives in memory and dies with the tab.
+- **Why.** Owner, 2026-12-22: Claude should "sit with me on call", listen and transcribe in real time like an intern; audio stays on the Mac.
+
+## D1786: A tab's call audio is tapped from its WebRTC tracks, by a script registered from document start (2026-12-22)
+Amends D1781.
+Amended by D1787.
+- **Decision.** "Others" comes from a script in the page's main world: remote WebRTC audio tracks of the peer connections the page touches (prototype methods proxied) and of its media elements, tapped through clones into a sink that opens no device; and every node the page wires to an AudioContext's destination also feeds a tap on that context (zero gain; resampled). Per pull: the tracks while they carry sound, else the page's output, never both. It is registered at document start of every tab while listening is offered (DevTools needs `Page.enable`), dormant until the tab listens. Outgoing tracks are never taken; muted in the call, the microphone is not fed. The two channels are independent. The panel's live view replaces the listening row, above the composer.
+- **Why.** Owner's real Meet call, 2026-12-22: 12 "You" lines, 0 "Others". The isolated-world mixer saw only elements in the DOM. Then (2026-12-23) Meet's remote tracks gave digital silence by every route (clone, original, frames, pump element, default-rate context): Meet decodes its own sound into an AudioContext; the output tap heard it. A page can call the hook, but it could equally play fake audio: same trust.
+## D1787: Listen names who speaks from the page, and reads the call's own captions (2026-12-23)
+Amends D1786.
+- **Decision.** Per-site adapter tables (Meet first; ARIA roles and labels, participant-id attributes, visible names; never class names alone). The captions reader (main world, with the capture) makes caption lines the "Others" transcript while the audio gives no words for 20 s. The speaker adapter runs in an ISOLATED world at 4 Hz: tiles' speaking marks or rings or level bars, the People panel, caption blocks; it keeps a timeline of who speaks and who joined or left. Each "Others" line takes whoever was marked speaking for most of its time ("Someone" once the page has named anyone); joins and leaves are "Call" lines. Nothing is ever clicked. The log line and the live view's Details carry per-tap numbers: way, track state, level, receiver packets and energy; counts only.
+- **Why.** Owner, 2026-12-23: "see who is speaking"; his real Meet showed 4 tapped tracks silent while captions worked, a cause visible only in per-tap numbers. Captions and tiles are what Meet transcription extensions read; no screenshots or model needed.
+## D1780: Suggestion pills above the panel chat: local and instant first, a small model refines per site (2026-12-23)
+Amends D1748.
+Amended by D1782, D1784.
+Amended by D1801.
+- **Decision.** One pill row above the panel chat's composer replaces the quick-action chips: a site's pills on a web tab, the person's patterns on a new chat with no site or on a start page. A click sends the pill at once. Pills come first from local sources with no model call, before the page loads: a per-profile cache, the page kind's rules, the person's most used sites, repeated web chats and pills clicked twice; only sites in their own files. Haiku refines once per site and kind in the background and the answer is cached; it sees only site, title (query values and path words cut), kind, path shape (no typed text or numbers) and query names, past clicks and chat titles. Its labels are shown as is; the prompt is built from the label. Held rows only append. "Suggestion pills" switch, on with Browser tabs.
+- **Why.** Owner, 2026-12-22: "proactive suggestions should be pill format shown everywhere", personal, "quick and instant… even before the page loads". Page text reaches a model only through an approved browser call (D1745).
+## D1788: Site permissions in the bar, a remembered Block, and in-use marks from the engine (2026-12-23)
+Amends D1750.
+- **Decision.** A web tab's bar has Chrome's tune square before the address: its popover lists this site's Camera, Microphone (and Location, Clipboard once answered) in this profile as Allowed / Ask / Blocked, each changeable at once for every window and launch, Screen sharing "Ask every time", and Reset. The Don't Allow button is now kept as Blocked; a sheet closed without an answer keeps nothing. Blocking a device in use says "Reload to apply". While a page captures, the tab's icon wears a red corner mark and the square shows the device, from the engine's `OnMediaAccessChange` (while a share is live, the camera counts only with a live camera track, which the engine's shim reports). An unasked yes shows a quiet line once per site per run.
+- **Why.** Owner, 2026-12-23: "permission popups are not shown; I can't see what tab uses which permission": a remembered yes left nothing to see or undo.
+## D1789: Never a second session of a call on one Mac; the listen capture opens no speaker (2026-12-23)
+- **Decision.** The chat's browser paragraph and `browser_listen` say: never join a video call itself (no Join now, Ask to join, "Join here too", no second tab); joining means listening to the tab the person is in. The listen hook's AudioContext uses `sinkId: {type: "none"}`. Screen shares stay video only.
+- **Why.** Owner, 2026-12-23: on a screen share "the client echoes other people's voices to them". The share and the page's getUserMedia were found clean (video only, constraints passed through); the chat had used Meet's "Join here too", and two sessions on one Mac play the call twice, each microphone hearing the other's speaker. The hook's context opened the default output for nothing.
+
+## D1782: A call's questions get suggestions while its tab's Listen switch is on (2026-12-23)
+Amends D1780, D1781.
+Amended by D1791, D1793, D1800.
+Amended by D1801.
+- **Decision.** While a tab listens, each final line from "Others" goes through a local detector (question mark, interrogative or request opening, the person's first name from the Mac account). A hit asks haiku (the pills refine's client) about the last 60 s of lines. One call at a time, at least 8 s apart, 40 an hour; nothing kept once the switch goes off. "Suggestions from calls", on by default, in force with pills and Listen on. Since D1793 the answer is a question block of its own above the pills (restated question, an instant answer only when the transcript states it, up to two lookups), not pills in the row.
+- **Why.** Owner, 2026-12-22: during Meet the pills "update from the live stream (someone asks him a question → suggested action or even the answer)". Turning Listen on is consent for this; nothing is sent while it is off, audio never.
+
+## D1783: A "screen changed" line in the call transcript, from tiny frames sampled in the page (2026-12-23)
+Amends D1781.
+- **Decision.** While a tab listens, the capture script in the page's isolated world draws the largest playing <video> into a 32x18 grayscale canvas that never enters the page, every 2 s, and hands the bytes over with the audio. A big change that then settles is one "[screen changed HH:MM:SS]" line from "Screen" in `browser_transcript` and the call file; the chat may then call `browser_screenshot`. No picture goes to the model on its own. Cross-origin (tainted) video is skipped with one log line, not screenshotted. Nothing runs while listening is off.
+- **Why.** Owner, 2026-12-22: Claude should "see the stream video" like an intern. A marker costs about nothing; sending frames would cost tokens and privacy on every slide.
+
+## D1784: Suggestion pills on the browser tab's page while the panel is closed (2026-12-23)
+Amends D1780.
+- **Decision.** With the right panel closed, a browser tab's page shows the pills its row would (the site's, a call's, or a start page's patterns) as a small stack at the slot's right edge, vertically centred, folding to one handle after 4 s without hover. A press opens the panel on the chat bound to the tab (its `chat=`) and sends the pill there as the next message, or starts a web chat on the tab. Never with the panel open, over the page's own full screen, on a sign-in page, or on a site hidden this window session. The stack is a child of the tab document's <body>, so the host cuts a hole for it (occluders.ts); nothing is injected into the web page.
+- **Why.** Owner, 2026-12-22: pills "shown everywhere … as soon as page loads", unobtrusive on the right during a call; the panel is often closed.
+
+## D1791: A question on a call that the person's files could answer is answered by the tab's chat, shown in a card over the page (2026-12-23)
+Amends D1782.
+Amended by D1793.
+Amended by D1801.
+- **Decision.** After BT-27's detector, haiku says whether it is a real question and whether the person's files could answer it. For yes or maybe a card goes up at once and a tagged turn ("From the call") runs in the tab's bound chat (a new one when none) asking for 3 short lines with the source or "NO ANSWER". One call turn at a time; a person's own turn is never interrupted; 90 s stale limit; 12 turns an hour. The backend drives it through /api/tasks, so it works with the panel closed.
+- **Why.** Owner, 2026-12-22, on a live call: questions "I have knowledge of" shown "in another overlay … and in chat". A chat turn reaches the workspace and past chats; a pill alone cannot.
+
+## D1792: When a call's listening ends, its chat writes meeting notes and the app saves them beside the transcript (2026-12-23)
+Amends D1781.
+Amended by D1794.
+Amended by D1801.
+- **Decision.** Listening ending after 2+ minutes of transcript, for any reason but a preference turning off, writes `<date>-<site>-notes.md` at once (outline, "Summary pending"), then runs one tagged turn in the tab's chat asking for summary, decisions, action items, open questions and Q&A. The app writes the reply into the file; failure leaves the outline and offers Summarise now in the live view.
+- **Why.** Owner, 2026-12-22: "when meeting is done we summarise and show it in points and make sure the meeting notes are saved in a file". The model must not be trusted to write the file.
+
+## D1793: A call's question is its own block that answers itself in a read-only haiku breakout session, never a turn in the tab's chat (2026-12-23)
+Amends D1782, D1791.
+Amended by D1800.
+- **Decision.** A question heard on a call is one object shown at once (panel block above the pills, the same block as a card over the page, ‹ n/m › pager) with ways to answer built from its own words. One small-model call restates it, marks small talk, gives an answer only the transcript states, and ranks the ways (files, past chats); the best runs by itself in the question's own `claude -p` session on the app's haiku id: Read/Grep/Glob scoped to the workspace (browser folder denied) and the chats folder, no MCP/settings/hooks, `dontAsk`. The session is resumed for "instead", Expand, Shorter, Ask; 3 at once, 12 an hour, 20 s slow, 45 s stop. Only "Add to chat" puts it in the chat. Blocks stay until dismissed, added, the call ends or 10 minutes. Lines are timed on receipt.
+- **Why.** Owner, 2026-12-23, on real calls: pills "blend in", the chat turn "not quick" and "blocks others", the block "goes away quick", only "Find this in my files"; asked for a generated answer, "do this instead", breakouts that don't "pollute" the chat. The audio clock lagged, emptying the model's minute.
+## D1794: Every end of listening leaves a line with the call's files in its chat, and every chat knows where call files are (2026-12-23)
+Amends D1792.
+- **Decision.** All ends (Stop, tab closed, left the site or call page, the call ending on its page, a preference off) run one end path: capture stops, the transcript is completed (last words included, except after a preference turned off), then the call is recorded with the tab's chat (paths and facts, no text). That chat shows an app-written line "Call on <site> · <duration> · Transcript · Notes" with links that open the files, and a local outline whenever no summary exists. Summaries need 45 s and 3 lines; long calls are summarised in parts, then merged. Every chat's prompt names the calls folders, and a read-only calls_list tool lists the calls.
+- **Why.** Owner, 2026-12-23: "give the whole transcript … clickable from chat … summarize and show it"; after a real call, "the chat still does not recognize where the transcript is stored".
+## D1795: A finished chat lets go of its browser tab (2026-12-22)
+Amends D1745.
+Amended by D1818.
+- **Decision.** Another chat drives a tab only while its turn runs or waits on a card, by the task list (`_chat_busy`); a chat the list does not have keeps the tab for 120 s after its last call, as before. So `browser_use_tab` may move a chat, on the person's word, to a tab a finished chat was started on or used; that chat is told on its next call and opens its own. The drive mark always comes off, also when the window did not answer the call that put it on.
+- **Why.** Owner, 2026-12-22: the browser stayed locked after the chat was done, with the highlight stuck. A tab that carried a chat in its address counted as driven for good.
+
+## D1796: Any number of browser tabs can be pinned (2026-12-22)
+Amends D1593.
+- **Decision.** In the shared pin list two browser tabs are one pin only on the same web page in the same profile (`samePin`). A pinned browser tab remembers which pin it is while it browses, so unpin, close and drag act on that pin in every window. The window's history entry keeps it across a reload; a restored window without one takes the list's browser pins by page, then in strip order.
+- **Why.** Owner, 2026-12-22: only one browser could be pinned. Every browser tab counted as one page, because a pin's address moves with it.
+
+## D1797: Archiving a web chat lands where its ← does (2026-12-22)
+Amends D1718.
+Amended by D1816.
+- **Decision.** Archive in a web chat opens its own home, as ← does (`onBackPress`): its profile, with all its chats, not the one site file it started on. Every other chat's Archive, and Delete, keep the plain way back.
+- **Why.** Owner, 2026-12-22: archiving a chat of one site landed on a list of that site's chats alone.
+
+## D1800: Call questions are triaged by who they are for; each breakout is a warm, look-only session with a normal chat's knowledge, openable as a window (2026-12-23)
+Amends D1782, D1793.
+Amended by D1801, D1802.
+- **Decision.** A small-model triage over the last minute decides each turn: question or task for the person, their commitment, a mention, or nothing (thinking aloud, questions to others, rhetorical, self-answered), with sensitivity, a one-turn wait and rules for the person's own words and "Claude, …". It routes to the source the question is about. Breakouts get the person's instructions and memory, no settings sources, `dontAsk` and a fixed look-only allow-list (SPEC BT-34), start warm per tab, run Sonnet by default, and label answers from the evidence read. They open as the breakout card; tasks only plan, and "Do it" starts a normal chat.
+- **Why.** Owner, 2026-12-23, on calls: "not smart enough to use the tools", "a bit slow", "not good second options", a time sum said aloud became a file lookup, "focuses on my notes"; wanted tasks, a window to add to chat, confidence, own questions, the screen.
+## D1798: Listen learns voice signatures on the Mac; remembering them across calls is its own switch, off (2026-12-23)
+- **Decision.** A final "Others" line the page marks one person speaking throughout teaches their signature: pooled MFCC and delta statistics of voiced frames, numpy only, never audio; 20 s to enrol, refreshed every 20 s more. Unnamed lines take the closest known voice ("Name (by voice)", cosine 0.97 and a 0.005 lead), else a per-call "Speaker N". Voice surely someone else's (cosine 0.975, stricter than the naming bar): the page's name, nothing learnt. Saving is `browser_listen_voices_enabled`, default off; off, no file I/O. On: `<Profile>/calls/voices.json`, 180-day retention, Forget all or one, gone with the profile and Clear browsing data, never shared or exported.
+- **Why.** Owner, 2026-12-23: "build the voice fingerprint"; signatures are other people's biometric data. Offline on 21 macOS voices: 77% of 3 s lines named clean, 67% with noise and codec, none wrongly.
+## D1801: One Experimental switch, "Browser", turns every browser and call feature on and off together (2026-12-23)
+Amends D1578, D1747, D1780, D1781, D1782, D1791, D1792, D1800.
+Amended by D1803, D1815.
+- **Decision.** `browser_enabled` replaces the per-feature switches: browser tabs, the Chromium engine for new windows, learning from browsing, suggestion pills and every call feature (Listen in a tab's bar, live view, call pills, answers and breakouts, screen reads, "Claude, …", notes at the end). Off stops and purges all of it at once. Listening still starts per tab, by the person. Only "Remember voices across calls" (off) and "Call lookups" stay, as ordinary rows under it. Migration, once on first read: Browser = old `browser_tabs_enabled`; every other old key is dropped, so an individual "off" of pills, learning or a call feature, and Listen's own value, are lost. `chromium_windows_enabled` keeps no row: with Browser off its stored value (default on) is still honoured.
+- **Why.** Owner, 2026-12-23: "we have so many flags under browser tab, why should all of them be on a flag"; "all of them should be under the same browser flag".
+## D1802: A typed question about a call is asked in the call's card, never the composer; an instant fact the app computes is Solid (2026-12-23)
+Amends D1800.
+- **Decision.** The composer's "Ask as breakout" toggle is gone. While a tab listens the card is the one place to ask: "+ New question" in a block's head, or with no block one "Ask about this call…" row under the live view; it becomes a quiet "You asked:" block under the spoken rules. An instant fact the app works out itself (its clock, arithmetic, known zones or units) is "Solid" with the source "computed"; the model's own quick take, or a "computed" source it claims, keeps the lower label.
+- **Why.** Owner, 2026-12-23: "it shouldn't be in composer it should be in questions card"; a current-time answer the app could compute read "Likely".
+## D1803: Browser off means absent (2026-12-23)
+Amends D1801.
+Amended by D1815.
+- **Decision.** With `browser_enabled` off the app is as if the family were never built. One gate per layer: every `/api/browser/*` route answers 409 with one sentence (`server/browser_gate.py`); the shell asks `browserFeatureOn()` (`browser-flag.ts`, read once per document); native refuses a page's hello. What is left on disk stays and is plain: folders without avatars, `.fusedsite` as text, transcripts as markdown, still never shared. An old chat's call line keeps its file links and loses Open. Web tabs, pins and closed tabs are not shown. The shipped Browser expert is in no list and learns nothing until the switch is back. Settings search finds only the switch. Turning it off closes every window's web tabs, stops listening, pills and notes, and reloads the windows; no restart. New windows keep the engine `chromium_windows_enabled` says (D1801).
+- **Why.** Owner, 2026-12-23: "hide all the issues that happen when we turn off the browser flag". Each feature gated its own drawing, so reads, history writes, search and the expert leaked.
+
+## D1804: Typed decisions on Linux and Windows through ONNX Runtime, without PyTorch (2026-12-23)
+Amends D887.
+- **Decision.** `fused.ai.decide` also runs on `laya-onnx` (CPU), after `laya-mlx`. It reuses `laya_mlx`'s numpy host (installed without `mlx`, pinned `<0.13`) and swaps only `forward` for an ONNX session, so answers match. Weights: `onnx-community/laya-ONNX` and `laya-multilingual-ONNX`, fp16 graph.
+- **Why.** PyTorch is gigabytes of wheels for a 0.4B encoder; onnxruntime is tens of megabytes. CPU: ~0.15 s per three-question call. No AMD GPU row: on an RX 9060 XT, MIGraphX took 245 ms against 136 ms on CPU and used as much CPU; `onnxruntime-rocm` is stuck at 1.22. Owner left out CUDA and WebGPU/Vulkan. GLiNER2, GLiClass and zero-shot NLI lack choice/score/noul.
+## D1805: Ask when risky: an approval mode that cards only what the rules or the model call risky (2026-12-23)
+Amends D1409.
+Amended by D1808, D1809.
+- **Decision.** One mode, `risky`, offered on every backend: it cards only high-severity and hard-rule calls; low and medium run on their own (`permission_policy.AUTO_RUN_MAX`). The CLI runs in `default`, so every call reaches one shared policy (`permission_policy.decide`): hard always-ask rules, then a deterministic safe list, then the severity read. Anything unreadable, slow or unmapped parks a card, never an allow. Auto-approved calls are filed as an already-decided pair shown as a note on the tool chip, not a card. A stored `riskyStrict` (a retired stricter second mode) loads as `risky`.
+- **Why.** Owner brief: ask when risky, show how risky; later, one mode, no strict variant. A per-call gate file (not a spawn-time env var) because the session host outlives picker changes.
+
+## D1806: The risk read is severity first, then summary, and rates by consequence (2026-12-23)
+Amends D1409.
+Amended by D1808.
+- **Decision.** Severity and summary are two model calls with separate caches, so the card shows severity as soon as it is known. Low is reversible and project-local; medium is a new dependency, arbitrary download, background process or outside write; high is unchanged. A call too long to read whole is refused (asks).
+- **Why.** The pill gated on the slower summary, and an unread tail of a long input could hold the dangerous part.
+
+## D1807: The "Blocked by auto mode" line carries the same risk read (2026-12-23)
+- **Decision.** The blocked line in Auto fetches the severity and summary lazily and shows the pill as a card does; Allow retries the call itself.
+- **Why.** Owner brief: make the auto-mode refusal as informative as the approval card.
+
+## D1808: Ask when risky rates the code a command runs; startup files always ask (2026-12-23)
+Amends D1805, D1806.
+Amended by D1810.
+- **Decision.** A shell command that starts a script (`python x.py`, `./x`), a package script, a make target or a test run is rated with the code it starts, shown to the model in its own untrusted block that is part of the cache key. Test runs show setup files and untracked or uncommitted test files; every file is marked with its git state. Only files inside the folder are read, never credentials. A file that is missing, outside, binary or over 6000 characters asks; so does a script entry that trips a hard rule. Low means the code shown is reversible and project-local. Editing shell startup, autostart, `.local/bin`, git config, `.pth` and cron files always asks (`permission_policy.code_the_command_runs`). A card's badge and summary and the blocked-by-auto line are read with the same code and working folder (`agent._risk_kwargs`).
+- **Why.** Owner: rate what code runs, not the command name. The permission server runs from the host code copy so its policy loads.
+
+## D1809: A plain `rm` of clean, git-tracked project files is on the safe list (2026-12-23)
+Amends D1805.
+Amended by D1810.
+- **Decision.** `rm` with only `-f`, `-v` or `--` and no other flag skips the model when every operand is a literal path (no glob, `$` or `~`), a regular non-link file inside the folder that git tracks with no staged or unstaged change (`permission_policy._safe_rm`). It must be the whole command, not a chain stage. Recursive `rm` and credential paths still ask by rule; untracked, modified, outside, missing or any git error or timeout falls to the model.
+- **Why.** Deleting a clean tracked file is one `git checkout` from undone, so a model read for it only adds latency.
+
+## D1810: A delete outside the safe list always asks; shell bodies get the rules; a moved shell is not read (2026-12-23)
+Amends D1808, D1809.
+- **Decision.** `rm`, `unlink`, `shred`, `truncate`, `find -delete`, `git clean -f`, `git rm -f`, `rsync --delete` and a bare `> file` that miss the D1809 safe list ask by rule ("deletes files git can't restore"), never reaching the model, also behind shell keywords, wrappers, `xargs`, `find -exec`, `eval`, `bash -c`. Shell script files, package scripts and make recipe lines get the hard rules and the delete rule, and what they start is followed in turn. Anything the policy cannot see whole asks as unseen: a `cd`, `env -C`, `find -execdir`/`-okdir`, `-C`/`--cwd`/`--prefix`, a wrapper option it does not know, a wrapper name at a local path, an opaque launcher, a package-manager option or sub-command it does not know, a make prerequisite that is not a literal file or rule, a command named by a variable, a shell reading stdin, a load-env or program-starting variable. The Claude CLI keeps each call in the project folder; other hosts forward a call's own folder, which must be inside it. A card decided by a rule still gets the code shown.
+- **Why.** Live runs showed deletes and script bodies reaching the model, and a drifted shell or package hiding the code that would run.
+
+## D1815: Assisted calls and suggested actions wait behind their own switch under Browser, off (2026-12-23)
+Amends D1801, D1803.
+- **Decision.** `browser_assist_enabled`, default off and counted only while Browser is on, parks learning from browsing, suggestion pills and every call feature (Listen, live view, cards, answers, breakouts, notes, voices). Browser alone is tabs, profiles, chats bound to a tab and chats driving one. Nobody is carried over: whoever had Browser on gets it off. Off means absent for these parts as D1803 says, through one gate per layer: `ASSIST_GATE` on their routes, `useBrowserAssist()` in the shell, `_listen_pref` for a chat's tools and prompt. It moves live, with no reload, so web tabs stay. Files and stored values are kept; saved voices can always be deleted while Browser is on, and are listed by name if remembering was left on.
+- **Why.** Owner, 2026-12-23: "de-prioritize, the suggestion and google meet recordings", "park that call and suggestions behind a flag"; make the first browser useful with its chats.
+
+## D1818: The turn's end frees a chat's browser tab at once; closing a tab in use asks; Browser on opens a tab (2026-12-23)
+Amends D1795.
+- **Decision.** When a chat's turn ends, however it ends (done, stopped, failed, a limit), `tasks_watch.mark_turn_ended` calls `browser_drive.turn_over`: the drive mark comes off at once and another chat may take the tab. A chat waiting on a card is still mid-turn and keeps both. The binding stays as memory only, so the next turn finds its tab. Closing a tab that wears the mark asks first ("Claude is working in this tab"), a pinned one after its second press. A call made after the turn ended (a background agent) marks and holds the tab while it works. Switching Browser on adds one web tab to that window's address, unless it has or pins one.
+- **Why.** Owner, 2026-12-23: "release the tab when not needed, no unnecessary hold", "show that warning to user". Dropping the binding would send a chat's next turn to whatever tab is on screen.
+
+## D1819: Recent chats is a project view: the folder's own chats, then a section per project below it (2026-12-23)
+Amends D1682.
+- **Decision.** On every folder, Recent chats lists the folder's own chats, then one section per folder below it, at any depth, that is some chat's project, under the Tasks page's folding group heading: name, its parent's path from here ("app2 /Fused/apps"), count, a door to the folder (a browser profile's opens its start page in a tab, a site's the site). A web chat's project is its site, unless it is still on its search page. A file's or node's section stays first. A project idle for a week, with nothing running or waiting, starts folded. An open section shows five chats, then "See more"; the place's own section alone shows all. Order is the Tasks page's; projects follow their top rows. Archived chats are listed last and counted, but do not open a section. The rail is unchanged.
+- **Why.** Akshil, 2026-12-23: "sort order would be status then recency"; "accordion just like in list view … only show last week open". It reuses the Tasks page's grouping and the listing already read: no request per section (`apps/claude/ui/recent-sections.ts`).
+## D1816: A web site is a real folder in its profile, and a chat started on it works there (2026-12-23)
+Amends D1742, D1797.
+- **Decision.** `<Profile>/<site>/` holds the site's record in `.fused/site.json`. A chat's home is fixed when it starts: the site's folder, or the profile's on a start, search or sign-in page or before the site's first visit is recorded; no chat moves later. A browser tab's place is that folder, so the rail, Recent chats, tags, Tasks filter, ← and Archive follow the plain folder rules; a tab also lists its attached chat. In the file list it is a folder, opened by a click; "Open site" is in its menu, and links that mean the site say `?_site=1`. Old `.fusedsite` files become folders by themselves; their chats' transcripts follow once not running, listed first in `.fused/migration-<date>.json`, each moved, absent, or waiting and asked again (`claude_session_move.move_session`). A person's own folder is never taken.
+- **Why.** Owner, 2026-12-23: "make the .fusedsite rather a folder than a file, so we can make it consistent"; "the domain would be folder". One tab listed every site's chats.
+## D1820: ⌘W is File → Close Tab, never the window while tabs stand; ⌘⇧W closes the window (2026-12-23)
+Amends D1559, D1575.
+- **Decision.** The File menu's ⌘W is Close Tab, sent to the key window's host page (`window_policy.host_close_script`), which presses its own ⌘W; Close Window moves to ⌘⇧W. The page hands the press back only on Home alone, and never while the address lists more than one tab. Repeats of a held ⌘W do nothing. Windows with no strip (an app's run window, a popup, a panel) close as before.
+- **Why.** Owner: "cmd+w should never close a multi tab render app similar to chrome". Only the shell's own documents heard ⌘W; with the keyboard in an app's page nested in a tab, or on a repeat, it fell to the menu's Close Window and took every tab. Rejected: a key hook in `runtime.js`, which misses plain HTML pages and a window with nothing focused.
+## D1821: AI runners ship a `uv.lock`; versions move only in a PR (2026-12-23)
+- **Decision.** Every `fused_render/ai/runners/*/` commits its `uv.lock`, shipped in the wheel. Tests check offline that each lock matches its manifest and that no locked package needs a macOS newer than 14. `mlx` is held at 0.32.5 and `mlx_embed`'s `transformers` at 5.24.0 by the locks, not the manifests: a manifest's bytes key the venv, so an edit rebuilds that engine for everyone. To move a version, `uv lock --python 3.12 --upgrade-package '<name><=<version>'` in the folder, install from it, run the engine, commit. `mlx_audio_tts` accepts `mlx` from 0.32.5 for the same macOS.
+- **Why.** Engines install on first use, and uv took PyPI's newest that day. `mlx` 0.33.0 dropped macOS 14, so voice input stopped there with no change of ours; `transformers` 5.26 broke fresh EmbeddingGemma installs. Version caps cover only the packages someone thought to name. Rejected: `--frozen`, which turns a user's manifest edit into an error.

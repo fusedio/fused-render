@@ -63,7 +63,10 @@ export function canRenameBase(dir: string, guard: RenameBaseGuard): boolean {
 //   file    any file
 //   appFile an app's entry page: its folder's app menu
 //   canvasFile a canvas folder's canvas.toml: its folder's canvas menu
-export type EntryKind = "plain" | "app" | "canvas" | "file" | "appFile" | "canvasFile";
+//   profile a browser profile's folder (lib/browser-entries, D1742)
+//   site    an old site file, `<site key>.fusedsite` (D1742); a site's folder is
+//           plain, with the site's own rows first (D1816, `siteFolderRows`)
+export type EntryKind = "plain" | "app" | "canvas" | "file" | "appFile" | "canvasFile" | "profile" | "site";
 
 // The rows a surface hands `entryMenu`, by role. Every one optional: a surface
 // fills what it may offer and the arrangement is the builder's.
@@ -79,6 +82,7 @@ export type EntryKind = "plain" | "app" | "canvas" | "file" | "appFile" | "canva
 //   create     New Folder…, New File…
 //   clipboard  Cut, Copy, Paste
 //   copyPath, refresh, compress
+//   link       Copy link (a site file)
 //   remove     Delete
 //   settings   App settings (with the App Doctor dot) — always LAST
 export interface EntryMenuRows {
@@ -92,6 +96,7 @@ export interface EntryMenuRows {
   create?: MenuEntry[];
   clipboard?: MenuEntry[];
   copyPath?: MenuEntry[];
+  link?: MenuEntry[];
   refresh?: MenuEntry[];
   compress?: MenuEntry[];
   remove?: MenuEntry[];
@@ -152,7 +157,17 @@ function relabel(rows: MenuEntry[] | undefined, label: string): MenuEntry[] | un
 // the folder's Canvas | Listing switch (both its modes), the folder's own
 // menus leave out "Open as Canvas" — the switch is it — so "Open in
 // Workbench" leads there; its rows elsewhere keep it.
+//
+// BROWSER PROFILES AND SITES (D1742, SPEC BT-16; lib/browser-rows fills them):
+//   site    Open · Open in New Tab · Open in default browser · New task here |
+//           Copy link | Delete
+//   profile Open · New browser tab · Edit profile · Reveal in Finder |
+//           Delete profile…
+// No Rename, Duplicate, Share, Send to bot or Compress on either (D9: a site
+// is the site's record; a profile is renamed in its own dialog).
 export function entryMenu(kind: EntryKind, rows: EntryMenuRows): MenuEntry[] {
+  if (kind === "site") return grouped([[rows.open], [rows.link], [rows.remove]]);
+  if (kind === "profile") return grouped([[rows.open, rows.reveal], [rows.remove]]);
   if (kind === "canvas" || kind === "canvasFile") {
     return grouped([
       [rows.open],

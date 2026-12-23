@@ -650,6 +650,34 @@ button.tasks-caret,
   background: rgba(var(--tint), 0.08);
   color: var(--fg);
 }
+/* A WEB CHAT'S PILL (hints.ts, D1742): the profile, then `/ site`, on one
+   line. Each part at least its least width (a long name cut in its middle,
+   a short one whole); the room left goes to the site first, up to its whole
+   width; a site that cannot stand wraps out of the line and is dropped
+   (`cutRowSite`). Wider than a folder's pill: it says two names. */
+.place-tag.hint-row-place.is-web {
+  flex-wrap: wrap;
+  align-content: flex-start;
+  box-sizing: border-box;
+  height: 20px;
+  max-width: 260px;
+}
+.hint-row-place-name,
+.hint-row-place-site {
+  display: inline-flex;
+  align-items: center;
+  flex: 1 1 0;
+  min-width: min-content;
+  max-width: max-content;
+}
+.hint-row-place-site:not(:has(.mid-name-tail)) {
+  flex-grow: 1000;
+}
+.hint-row-place-slash {
+  flex: 0 0 auto;
+  margin: 0 4px;
+  opacity: 0.6;
+}
 .hint-row-count,
 .hint-row-time {
   flex: 0 0 auto;
@@ -1317,6 +1345,19 @@ button.tasks-caret,
 .task-card-head-row .schedule-tv-id,
 .tasks-row .schedule-tv-id {
   flex: 0 0 auto;
+}
+
+/* A web chat's `Profile / site` (D1816) is up to 260px: in a narrow row it
+   takes at most half, so the title keeps the rest. Each row's own width. */
+.task-card-head-row > .schedule-tv-id-shield:has(.schedule-tv-id-name.is-joined),
+.tasks-row > .schedule-tv-id-shield:has(.schedule-tv-id-name.is-joined) {
+  max-width: 50%;
+}
+.ws-card .schedule-tv-id:has(> .schedule-tv-id-name.is-joined),
+.task-card-head-row .schedule-tv-id:has(> .schedule-tv-id-name.is-joined),
+.tasks-row .schedule-tv-id:has(> .schedule-tv-id-name.is-joined) {
+  min-width: 0;
+  max-width: 100%;
 }
 
 /* And on a ROW the folder's NAME reads at title strength (Akshil, 2026-08-18).
@@ -3646,6 +3687,10 @@ button.tasks-draft-pill.is-on:focus-visible {
 .tasks-group-count {
   font-weight: 500;
   opacity: 0.8;
+}
+/* Where the folder is, beside its name (the chat home's project sections). */
+.tasks-group-path {
+  font-weight: 400;
 }
 /* The Project view's heading is the folder's NAME in the page's own ink
    (Akshil, 2026-10-19: "the dir name in white"); the count stays muted. */

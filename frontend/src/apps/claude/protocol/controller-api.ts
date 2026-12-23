@@ -45,6 +45,9 @@ export interface UserTurn {
    */
   appState?: true;
   uuid?: string;
+  /** Earlier copies' uuids, folded into this bubble (`HistoryUserTurn.aliases`,
+   *  D1707): an anchor naming one lands here. */
+  aliases?: string[];
   /**
    * `SendOptions.clientId` of the send that drew this bubble — the same id the
    * server stamps on the run's inbox entry (`InboxMessage.uuid`). It is how the
@@ -144,7 +147,15 @@ export interface NoteTurn {
    *  message, which is PR4's own row: "Your scheduled message is running now."
    *  and its foreign-session twin (T:17427-17434). Added to the union rather
    *  than spelled at the call site so a renderer's glyph switch stays total. */
-  glyph: "\u23f9" | "\u25cd" | "\u25c6" | "\u25f7";
+  glyph: "\u23f9" | "\u25cd" | "\u25c6" | "\u25f7" | "\u260e";
+  /** `text` is markdown (☎ an ended call's line, from history `role: "call"`). */
+  md?: true;
+  /** A NOTE ABOUT THE USAGE LIMIT (`"limit"`): the comeback's wait line, a
+   *  Retry now's answer, "Could not retry: …", "Your scheduled message is
+   *  running now." for a comeback. A warning, like a failure note ("Could not
+   *  …"): it lives only at the tail and goes the moment a turn lands below it
+   *  (D1715, run-controller `isWarning`). Any other note stays. */
+  retire?: "limit";
 }
 
 /**
@@ -170,11 +181,9 @@ export interface ErrorTurn {
   quota?: import("./types").Quota;
   /** A RESTORED failure's instant, epoch seconds (agent.py `_history`). */
   at?: number;
-  /** The failure that ENDED a run (the CLI's own error result), as opposed to
-   *  a refusal reported while a run was going ("Could not send"). Only such a
-   *  failure is resolved by a reply that comes after it with no new user line
-   *  in between: a background task's wake, the CLI carrying on by itself. */
-  runEnd?: boolean;
+  /** A fact about the chat rather than a failure ("This task was deleted…"):
+   *  not a warning, so nothing landing below it takes it away (D1715). */
+  keep?: true;
 }
 
 /** A context compaction: drawn as a divider with the summary folded away. Not
@@ -297,6 +306,8 @@ export interface ChatState {
   turns: Turn[];
   /** Open + parked permission/question/plan cards, in arrival order (T:14659-14781). */
   permissions: PermissionRow[];
+  /** tool_use_id -> the chip note for a call Ask when risky ran without a card. */
+  autoApproved: Record<string, string>;
   /** Unanswered app-state requests the pane must answer (T:15758-15869). */
   appState: AppStateRow[];
   skills: SkillRow[];
@@ -651,8 +662,16 @@ export interface ChatController {
   /** The Allow button on a tool auto mode refused: record the approval of that
    *  one call on the run, then ask the agent to run it again. */
   allowDenied(toolUseId: string): Promise<void>;
+  /** The risk read on a call auto mode refused (severity, then summary),
+   *  fetched once per tool_use_id and replayed from the cache after. */
+  deniedRisk(toolUseId: string, onRead: (read: { severity: string; summary: string; failed?: boolean }) => void): () => void;
   /** Question card (T:14056 buildQuestionCard → decide with answers/custom). */
   answerQuestion(id: string, answers: Record<string, string[]>, custom?: Record<string, string>): Promise<void>;
+  /** Secret card: `value` is saved to a private file (`secret_save`), `null`
+   *  declines. Resolves true when the server latched a decision (the card then shows its receipt), false when the request failed. The value
+   *  goes straight to the agent's decide door: never through the project queue,
+   *  never into chat state. */
+  answerSecret(id: string, value: string | null): Promise<boolean>;
   /** Plan card (T:14476 buildPlanCard). `note` ADDED: the free text beside
    *  "Keep planning", <= PLAN_NOTE_LIMIT (2000) chars (T:14601, D146). */
   decidePlan(id: string, decision: Decision, mode?: SwitchableMode, note?: string): Promise<void>;
@@ -719,7 +738,15 @@ export interface ChatController {
 
   /** A ◷ / ⏹ / ◍ / ◆ row in the transcript (T:13722 `addNote`). ADDED so the
    *  scheduled-run poller can say what it just attached to. */
-  addNote(text: string, glyph?: NoteTurn["glyph"]): void;
+  addNote(text: string, glyph?: NoteTurn["glyph"], opts?: { retire?: NoteTurn["retire"] }): void;
+
+  /**
+   * TAKE EVERY WARNING DOWN NOW (D1715): every red error row, every failure or
+   * limit note, and the trouble card. For a gesture that answers them without
+   * a turn landing yet — a Retry accepted, a queued line admitted with no
+   * bubble. Comebacks are not touched: only a reply cancels those.
+   */
+  dismissWarnings(): void;
 
   /**
    * Put a failure in the chat's own error slot — `ChatState.trouble`, the card
@@ -784,6 +811,10 @@ export interface ControllerDeps {
   breakout?: boolean;
   /** With `breakout`: the `<breakout-context>` block the first send carries. */
   breakoutContext?: string;
+  /** With `breakout`: the breakout ALREADY EXISTS (a call question's, opened
+   *  from its block or the call-end line). Its session is the store's
+   *  `session_id`; no context is sent and every start is `breakout: "resume"`. */
+  breakoutResume?: boolean;
   /** Extra fields merged into every `start` / `send` body (an expert
    *  session's `{expert: "<id>:main"}`, docs/experts.md). */
   extraStartParams?: Record<string, string>;
@@ -868,7 +899,7 @@ export interface ControllerDeps {
    *  lists as pending on this session was booked (epoch ms, 0 none). A reply
    *  NEWER than it cancels it even when no limit row of this frame's went with
    *  it (a reload already dropped them, another window drew them) —
-   *  `retireErrors`; an older run's reply (a reload re-attaching to the run
+   *  `replyLanded`; an older run's reply (a reload re-attaching to the run
    *  before the limit) does not. Absent: only a retired limit row sends the
    *  cancel. */
   comebackBookedAt?: () => number;

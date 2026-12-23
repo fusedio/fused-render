@@ -84,6 +84,11 @@
 .gate-sum {
   margin: 0;
 }
+.gate-sum.is-pending {
+  color: var(--gate-muted);
+  font-size: 12px;
+  opacity: 0.8;
+}
 .gate-sub {
   margin: 2px 0 0;
   font-size: 12px;
@@ -104,7 +109,7 @@
   border-radius: 10px;
   background: var(--gate-pre-bg);
   color: var(--gate-pre-fg);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--app-font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
   font-size: 12px;
   line-height: 1.5;
   overflow-x: auto;

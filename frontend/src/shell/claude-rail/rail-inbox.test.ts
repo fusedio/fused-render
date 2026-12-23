@@ -17,11 +17,24 @@ describe("unreadAnywhere (D1661)", () => {
     expect(unreadAnywhere(task({ status: "in_progress", unread: 1 }))).toBe(true);
   });
 
-  test("a read one does not, in progress or finished; nor an archived one, nor a row with no chat", () => {
-    expect(unreadAnywhere(task({ status: "in_progress" }))).toBe(false);
+  test("a read finished one does not; nor an archived one, nor a row with no chat", () => {
     expect(unreadAnywhere(task({ status: "done", unread: 0 }))).toBe(false);
     expect(unreadAnywhere(task({ status: "archived", unread: 3 }))).toBe(false);
     expect(unreadAnywhere(task({ status: "done", unread: 2, session_id: "" }))).toBe(false);
+  });
+});
+
+describe("unreadAnywhere: in progress from anywhere (D1734)", () => {
+  const now = 1_000_000_000_000; // ms
+  const longAgo = now / 1000 - 30 * 24 * 60 * 60;
+  test("a running or queued task joins the list read, unstarred, and with no week's limit", () => {
+    expect(unreadAnywhere(task({ status: "in_progress" }))).toBe(true);
+    expect(unreadAnywhere(task({ status: "queued" }))).toBe(true);
+    expect(unreadAnywhere(task({ status: "in_progress", starred: false }))).toBe(true);
+    expect(unreadAnywhere(task({ status: "in_progress", happened_at: longAgo }), now)).toBe(true);
+  });
+  test("a running row with no chat yet does not", () => {
+    expect(unreadAnywhere(task({ status: "in_progress", session_id: "" }))).toBe(false);
   });
 });
 
@@ -190,27 +203,27 @@ describe("the inbox's list (inboxSeatOrder, inboxItems)", () => {
   });
 });
 
-describe("the Bots tabs keep the inbox's bots (D1673)", () => {
-  test("botsTabsOf reads the Bots page and the bot each tab names", () => {
+describe("a Bots tab lists its own bot alone (D1719)", () => {
+  test("botsTabsOf reads the bot each Bots tab names", () => {
     expect(botsTabsOf(["/home", "/tasks"])).toEqual(NO_BOTS_TABS);
-    expect(botsTabsOf(["/home", "/bots"])).toEqual({ open: true, ids: [] });
-    expect(botsTabsOf(["/bots/b%202?x=1", "/bots/b1#top", "/bots/b1"])).toEqual({ open: true, ids: ["b 2", "b1"] });
+    expect(botsTabsOf(["/home", "/bots"])).toEqual(NO_BOTS_TABS);
+    expect(botsTabsOf(["/bots/b%202?x=1", "/bots/b1#top", "/bots/b1"])).toEqual({ ids: ["b 2", "b1"] });
     expect(botsTabsOf(["/botsy", "/folder/bots/b1"])).toEqual(NO_BOTS_TABS);
   });
 
   const was = new Set(["read", "card"]);
   const keep = (tabs: typeof NO_BOTS_TABS, card: string | null = null) => {
-    const o = inboxBotKeep(was, tabs, card, []);
+    const o = inboxBotKeep(tabs, card, []);
     return inboxKeep(["read", "card", "tab", "other"], (k) => k, () => false, { was, ...o });
   };
 
-  test("while a Bots tab is open a listed bot stays, read or not; the tab's bot is listed", () => {
-    expect(keep({ open: true, ids: [] })).toEqual(["read", "card"]);
-    expect(keep({ open: true, ids: ["tab"] })).toEqual(["read", "card", "tab"]);
+  test("an open Bots tab lists the bot it shows and keeps no other read bot", () => {
+    expect(keep({ ids: [] })).toEqual([]);
+    expect(keep({ ids: ["tab"] })).toEqual(["tab"]);
   });
 
-  test("with no Bots tab the read ones go, bar the one whose card is open", () => {
-    expect(keep(NO_BOTS_TABS)).toEqual([]);
+  test("a read bot stays under its open card, with or without a Bots tab", () => {
     expect(keep(NO_BOTS_TABS, "card")).toEqual(["card"]);
+    expect(keep({ ids: ["tab"] }, "card")).toEqual(["card", "tab"]);
   });
 });

@@ -247,6 +247,15 @@ export function jobsAfterClear(jobs: Job[]): Job[] {
 // A scheduled message's job row, by id (fused_render/schedule.py `_JOB_PREFIX`).
 export const SCHEDULE_JOB_PREFIX = "sys:schedule:";
 
+// The app's own self-update job (fused_render/update/_manager.py,
+// "sys:update:<version>"). Never an Activity row, Notification or popup: the
+// self-update lives only in the left Updates chip (shell/UpdatesDock.tsx), D1721.
+export const UPDATE_JOB_PREFIX = "sys:update:";
+
+function isHiddenSystemJob(j: Job): boolean {
+  return j.id.startsWith(SCHEDULE_JOB_PREFIX) || j.id.startsWith(UPDATE_JOB_PREFIX);
+}
+
 // A model load's own row, by id (fused_render/ai/supervisor.py `job_id_for`).
 export const AI_MODEL_JOB_PREFIX = "sys:ai-model:";
 
@@ -528,7 +537,7 @@ function indexGroups(jobs: readonly Job[]): Map<string, JobGroup> {
 export function jobRows(jobs: Job[], isOpenAnywhere?: (source: string) => boolean): Job[] {
   void isOpenAnywhere;
   return jobs.filter((j) => {
-    if (j.id.startsWith(SCHEDULE_JOB_PREFIX)) return false;
+    if (isHiddenSystemJob(j)) return false;
     if (!isTerminal(j)) return true;
     if (effectiveTier(j) === "transient" || effectiveTier(j) === "silent") return false;
     return true;
@@ -589,7 +598,7 @@ export function terminalNotifications(
  *  runs it first: a render waiting on a shared model load must not pop the
  *  load's own id as a second card the instant it goes terminal, one poll
  *  ahead of the waiter noticing and clearing its own `waiting_for`. The
- *  `sys:schedule:*` exclusion (D661) is independent of tier and applies here
+ *  `sys:schedule:*` (D661) and `sys:update:*` exclusions are independent of tier and applies here
  *  exactly as it does in `jobRows` — a scheduled message's run is not a job
  *  anyone asked to watch.
  *
@@ -602,7 +611,7 @@ export function terminalNotifications(
 export function popupJobs(jobs: Job[]): Job[] {
   const groupById = indexGroups(jobs);
   return terminalJobs(mergedRows(jobs))
-    .filter((j) => !j.id.startsWith(SCHEDULE_JOB_PREFIX))
+    .filter((j) => !isHiddenSystemJob(j))
     .filter((j) => j.state !== "done")
     .filter((j) => {
       const g = groupById.get(j.id);

@@ -3,6 +3,7 @@
 //   2. else                      -> fallback metadata card
 // No file-type checks live in the shell — html arrives through stat.templates
 // like everything else, via the "_render" sentinel (SPEC PT-12).
+import { useWebPlaceWords } from "@platform/lib/web-chat";
 import { canonFsPath } from "@platform/lib/path-url";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -99,6 +100,9 @@ const SAVE_ON_FLAG =
 import { subscribeTopbarSlot, topbarSlot } from "@apps/explorer/topbar-slot";
 import ContextMenu, { type MenuEntry } from "@platform/ui/ContextMenu";
 import { MenuIcons } from "@platform/ui/MenuIcons";
+import { SiteCard } from "@apps/explorer/SiteCard";
+import { isSiteName, siteLabel } from "@apps/explorer/lib/browser-entries";
+import { askSiteDelete, openSiteInTab, siteMenuRows } from "@apps/explorer/lib/browser-rows";
 import { ErrorBanner } from "@platform/ui/ErrorBanner";
 import { Button } from "@platform/shadcn/ui/button";
 import { PromptDialog, ConfirmDialog, nameError } from "@apps/explorer/FsDialogs";
@@ -132,10 +136,11 @@ interface HeaderProps {
 }
 
 function Header({ fsPath, stat, children, afterName, onContextMenu }: HeaderProps) {
+  const webWords = useWebPlaceWords(fsPath);
   return (
     <div className="preview-header" onContextMenu={onContextMenu}>
       <div className="preview-title">
-        <h1 title={fsPath}>{stat.name}</h1>
+        <h1 title={webWords ?? fsPath}>{siteLabel(stat.name)}</h1>
         {afterName}
       </div>
       <div className="preview-actions">{children}</div>
@@ -349,7 +354,16 @@ function usePreviewFileMenu(
       },
     });
 
-  const doTrash = () => {
+  // `asked`: a site's own question was answered yes (as in the listing).
+  const doTrash = (asked = false) => {
+    const asking = asked ? null : askSiteDelete([{ path: fsPath, name: stat.name, isDir: stat.is_dir }]);
+    if (asking) {
+      void asking.then((ask) => {
+        if (ask) setDialog({ kind: "confirm", ...ask, confirmLabel: "Delete", danger: true, onConfirm: () => doTrash(true) });
+        else doTrash(true);
+      });
+      return;
+    }
     trashEntry(fsPath, stat.is_dir).then((r) => {
       if (r.status === "trashed") {
         // Undoable, exactly as the rename below is and for the same reason: the
@@ -442,7 +456,7 @@ function usePreviewFileMenu(
         { label: "Cut", icon: MenuIcons.cut, onClick: () => setClipboard({ paths: [fsPath], op: "cut" }) },
         { label: "Copy", icon: MenuIcons.copy, onClick: () => setClipboard({ paths: [fsPath], op: "copy" }) },
       ],
-      remove: [{ label: "Delete", icon: MenuIcons.trash, onClick: doTrash }],
+      remove: [{ label: "Delete", icon: MenuIcons.trash, onClick: () => doTrash() }],
     });
   };
 
@@ -651,7 +665,7 @@ function usePreviewFileMenu(
     </>
   );
 
-  return { onContextMenu, overlays, barRows, appDirRows, isAppEntry };
+  return { onContextMenu, overlays, barRows, appDirRows, isAppEntry, doTrash };
 }
 
 // `_mode` (shell URL) selects among stat.templates by name (SPEC PT-9): absent
@@ -2170,7 +2184,54 @@ interface PreviewProps {
   remoteContent?: RemoteContent;
 }
 
-export default function Preview({
+// AN OLD SITE FILE (`<site>.fusedsite`, D1742, SPEC BT-16): the site card in
+// place of any template, under the site's own menu (bar-
+// menus "site": the kebab and the crumb bar's right-click alike). Its title
+// is the site key, so the tab, the crumb and Recents print no extension.
+function SitePreview({ fsPath, stat, actionsInTopbar, onRenderedTitle }: PreviewProps) {
+  const fileMenuRef = useRef<(() => MenuEntry[]) | null>(null);
+  const fileOps = usePreviewFileMenu(fsPath, stat, actionsInTopbar, fileMenuRef);
+  const label = siteLabel(stat.name);
+  useEffect(() => {
+    onRenderedTitle?.(label);
+  }, [label, onRenderedTitle]);
+  const buildMenu = (): MenuEntry[] =>
+    entryMenu("site", {
+      ...siteMenuRows(fsPath),
+      remove: [{ label: "Delete", icon: MenuIcons.trash, onClick: () => fileOps.doTrash() }],
+    });
+  fileMenuRef.current = buildMenu;
+  const ownsBar = !!actionsInTopbar;
+  const actions = <OverflowMenu items={buildMenu()} title="File actions" />;
+  return (
+    <>
+      <FileSearchField active={ownsBar} fsPath={fsPath} />
+      {ownsBar ? (
+        <TopbarActions>{actions}</TopbarActions>
+      ) : (
+        <Header fsPath={fsPath} stat={stat} onContextMenu={fileOps.onContextMenu}>
+          {actions}
+        </Header>
+      )}
+      <div className="preview-body">
+        <SiteCard
+          path={fsPath}
+          compact={IS_PREVIEW}
+          epoch={stat.mtime ?? 0}
+          onOpen={(url, data) => openSiteInTab(url, data.profile?.id ?? null)}
+        />
+      </div>
+      {fileOps.overlays}
+    </>
+  );
+}
+
+export default function Preview(props: PreviewProps) {
+  if (!props.remoteUrl && !props.stat.is_dir && isSiteName(props.fsPath)) return <SitePreview {...props} />;
+  return <FilePreview {...props} />;
+}
+
+function FilePreview({
   fsPath,
   stat,
   onRenderedTitle,

@@ -801,43 +801,75 @@ function taskRows(r: ReturnType<typeof create>) {
   );
 }
 
-test("A CHAT ABOUT THIS PANE opens in place; one about another file hops", () => {
-  // `RecentRow`'s own split, kept (T:18183-18197): same file ⇒ `onOpen`, other
-  // file ⇒ the host is sent to that file with the session attached.
-  const opened: string[] = [];
+test("a recent chat opens as a tab (both panes), like the rail — this pane or another", () => {
+  // Akshil, 2026-12-22: a recent chat used to open in place when it was about
+  // THIS pane's own file (T:18183-18197). Now it navigates both panes whichever
+  // file it is about, so the panel's Recent chats match the left rail. Both rows
+  // therefore wear a real stretched link (⌘-click / middle click are the
+  // browser's own).
   const hops: string[] = [];
   const r = mount(
     <Lists
       {...TABBED}
-      recent={[chat("s1"), chat("s2", { key: "s2", target: "/repo/other.py" })]}
-      onOpen={(id) => opened.push(id)}
+      recent={[chat("s1"), chat("s2", { key: "s2", session_id: "s2", target: "/repo/other.py" })]}
+      onOpen={() => {}}
       onNavigate={(u) => hops.push(u)}
     />,
   );
+  const links = r.root.findAll((n) => n.type === "a");
+  expect(links.length).toBe(2);
+  const press = (id: string) => {
+    const link = links.find((l) => String((l.props as { href: string }).href).includes(`session_id=${id}`))!;
+    act(() =>
+      (link.props as { onClick(e: unknown): void }).onClick({ preventDefault() {}, button: 0 }),
+    );
+  };
+  press("s1"); // the chat about this pane still navigates (both sides)
+  expect(hops.length).toBe(1);
+  expect(hops[0]).toContain("session_id=s1");
+  // `_pane=both` is the ask that makes the host open the file too, not only the
+  // panel — the whole point of this press (WorkspaceHost openHref `both`).
+  expect(hops[0]).toContain("_pane=both");
+  expect(hops[0]).toContain("/explorer/view/repo/x.py");
+  press("s2"); // one about another file hops to that file
+  expect(hops.length).toBe(2);
+  expect(hops[1]).toContain("/explorer/view/repo/other.py");
+  expect(hops[1]).toContain("_pane=both");
+});
+
+test("a folder chat opens its folder on the left, not nothing", () => {
+  // A chat whose target IS its project (taskPane answers "" for it): the place
+  // the press carries is that folder, so the left side lands on the folder and
+  // the ask to open both panes still rides (Akshil 2026-12-22).
+  const hops: string[] = [];
+  const r = mount(
+    <Lists
+      {...TABBED}
+      recent={[chat("s3", { key: "s3", session_id: "s3", target: "/repo", project: "/repo" })]}
+      onOpen={() => {}}
+      onNavigate={(u) => hops.push(u)}
+    />,
+  );
+  const link = r.root.findAll((n) => n.type === "a").find((l) => String((l.props as { href: string }).href).includes("session_id=s3"))!;
+  act(() => (link.props as { onClick(e: unknown): void }).onClick({ preventDefault() {}, button: 0 }));
+  expect(hops.length).toBe(1);
+  expect(hops[0]).toContain("/explorer/view/repo?");
+  expect(hops[0]).toContain("_pane=both");
+});
+
+test("without a navigator, a recent chat about this pane opens in place", () => {
+  // The bare-panel fallback: no host to drive the main pane, so the session is
+  // swapped in place as before.
+  const opened: string[] = [];
+  const r = mount(<Lists {...TABBED} recent={[chat("s1")]} onOpen={(id) => opened.push(id)} />);
   const rows = r.root.findAll(
     (n) =>
       typeof n.type === "string" &&
-      /(^| )tasks-row( |$)/.test(
-        String((n.props as { className?: string }).className || ""),
-      ),
+      /(^| )tasks-row( |$)/.test(String((n.props as { className?: string }).className || "")),
   );
-  expect(rows.length).toBe(2);
-  // The in-place row is the button; the hopping one wears a real stretched link
-  // so ⌘-click and middle click are the browser's own.
   act(() => (rows[0].props as { onClick(): void }).onClick());
   expect(opened).toEqual(["s1"]);
-  const link = r.root.find((n) => n.type === "a");
-  expect(String((link.props as { href: string }).href)).toContain(
-    "session_id=s2",
-  );
-  act(() =>
-    (link.props as { onClick(e: unknown): void }).onClick({
-      preventDefault() {},
-      button: 0,
-    }),
-  );
-  expect(hops.length).toBe(1);
-  expect(hops[0]).toContain("other.py");
+  expect(r.root.findAll((n) => n.type === "a").length).toBe(0);
 });
 
 test("OPENING A CHAT CLEARS ITS RING, and says so to the server", async () => {
@@ -948,6 +980,10 @@ test("THE PANE'S OWN FILTER: folder panes match by project, file panes by target
   const folder = chat("s2", { target: "/repo" });
   expect(taskInPane(folder, "/repo")).toBe(true);
   expect(taskInPane(folder, "/repo/x.py")).toBe(false);
+  // A project below the folder is listed there but is not its own: what keeps
+  // such a draft off the folder's composer (ClaudeChat `onFillDraft`).
+  const nested = chat("s3", { project: "/repo/app", target: "/repo/app" });
+  expect(taskInPane(nested, "/repo")).toBe(false);
   // `taskPane` is "" for this pane's own chat and for a folder-scoped task,
   // which is what makes the press an in-place open rather than a hop.
   expect(taskPane(here, "/repo/x.py")).toBe("");
@@ -1035,12 +1071,62 @@ test("TWO SECTIONS: five or fewer file chats draw no See more; an empty section 
   const fewRoot = few.toJSON() as unknown as Json;
   expect(all(fewRoot, "c-head").map((n) => text(n))).toEqual(["Recent chats · x.py"]);
   expect(all(fewRoot, "tasks-group-more")).toEqual([]);
-  // No chat on the file: the folder's, as one list under Recent's heading.
+  // No chat on the file: the folder's section alone.
   const none = mount(
     <Lists file="/repo/x.py" recent={[chat("o1", { target: "/repo/y.py" })]} split={SPLIT} artifacts={[]} onOpen={() => {}} />,
   );
-  expect(all(none.toJSON() as unknown as Json, "c-head").map((n) => text(n))).toEqual(["Recent chats"]);
+  expect(all(none.toJSON() as unknown as Json, "c-head").map((n) => text(n))).toEqual(["Recent chats · repo"]);
   expect(rowsOf(none).map((x) => x.key)).toEqual(["o1"]);
+});
+
+test("PROJECT VIEW (D1819): a folder's own chats, then its projects as the Tasks page's folding groups", () => {
+  const now = Date.now() / 1000;
+  const at = (id: string, project: string, ago = 10) => chat(id, { project, target: project, last_active: now - ago });
+  const own = ["a", "b", "c", "d", "e", "f"].map((id) => at(id, "/repo"));
+  const app = ["p1", "p2", "p3", "p4", "p5", "p6"].map((id) => at(id, "/repo/apps/pin"));
+  const recent = [...own, ...app, at("q", "/repo/lib", 30 * 86400)];
+  const went: string[] = [];
+  const list = (file: string, rows: Task[]) => (
+    <Lists file={file} recent={rows} artifacts={[]} onOpen={() => {}} onNavigate={(url) => went.push(url)} />
+  );
+  const r = mount(list("/repo", recent));
+  const json = () => r.toJSON() as unknown as Json;
+  const heads = () => all(json(), "tasks-group-toggle");
+  const press = (n: Json) => act(() => (n.props as { onClick: (e: unknown) => void }).onClick({ button: 0, preventDefault: () => {} }));
+  const keys = () => rowsOf(r).map((x) => x.key);
+  expect(all(json(), "c-head").map((n) => text(n))).toEqual(["Recent chats · repo"]);
+  expect(heads().map((n) => text(n))).toEqual(["pin/apps(6)", "lib(1)"]);
+  expect(heads().map((n) => n.props["aria-expanded"])).toEqual([true, false]);
+  expect(heads()[0]!.props["data-hint"]).toBe("/repo/apps/pin");
+  expect(keys()).toEqual(["a", "b", "c", "d", "e", "p1", "p2", "p3", "p4", "p5"]);
+
+  // See more opens its own section, a heading folds its own; both hold
+  // through a refresh.
+  press(all(json(), "tasks-group-more")[1]!);
+  press(heads()[1]!);
+  act(() => r.update(list("/repo", [...recent])));
+  expect(keys()).toEqual(["a", "b", "c", "d", "e", "p1", "p2", "p3", "p4", "p5", "p6", "q"]);
+  press(heads()[0]!);
+  expect(keys()).toEqual(["a", "b", "c", "d", "e", "q"]);
+
+  // The door beside the heading opens the folder.
+  const door = all(json(), "tasks-group-add")[0]!;
+  press(door);
+  expect(went).toEqual([String(door.props.href)]);
+
+  // Another place starts afresh; with no project below, nothing is capped.
+  act(() => r.update(list("/repo/apps/pin", app)));
+  expect(all(json(), "c-head").map((n) => text(n))).toEqual(["Recent chats · pin"]);
+  expect(keys()).toEqual(["p1", "p2", "p3", "p4", "p5", "p6"]);
+  expect(all(json(), "tasks-group-more")).toEqual([]);
+});
+
+test("PROJECT VIEW: a folder whose chats are all archived lists them", () => {
+  const r = mount(
+    <Lists file="/repo" recent={[chat("z", { target: "/repo", status: "archived" })]} artifacts={[]} onOpen={() => {}} />,
+  );
+  expect(all(r.toJSON() as unknown as Json, "c-head").map((n) => text(n))).toEqual(["Recent chats · repo"]);
+  expect(rowsOf(r).map((x) => x.key)).toEqual(["z"]);
 });
 
 test("only starred rows on the pane: Recent lists them, no Favourites heading", () => {
@@ -1472,22 +1558,23 @@ test("EVERY press seeds the header's identity — the hop as much as the in-plac
       onNavigate={(u) => hops.push(u)}
     />,
   );
-  const link = r.root.find((n) => n.type === "a");
-  act(() =>
-    (link.props as { onClick(e: unknown): void }).onClick({
-      preventDefault() {},
-      button: 0,
-    }),
-  );
-  expect(hops.length).toBe(1);
-  expect(sessionSeed("s2")?.key).toBe("s2");
-  // …and the in-place arm still does too.
-  const rows = r.root.findAll(
+  // Both rows navigate now, so both seed on the way out (not only the hop).
+  const links = r.root.findAll((n) => n.type === "a");
+  for (const id of ["s1", "s2"]) {
+    const link = links.find((l) => String((l.props as { href: string }).href).includes(`session_id=${id}`))!;
+    act(() =>
+      (link.props as { onClick(e: unknown): void }).onClick({ preventDefault() {}, button: 0 }),
+    );
+    expect(sessionSeed(id)?.key).toBe(id);
+  }
+  expect(hops.length).toBe(2);
+  resetSessionSeeds();
+  // …and the in-place fallback (no navigator) seeds too.
+  const bare = mount(<Lists {...TABBED} recent={[here]} onOpen={() => {}} />);
+  const rows = bare.root.findAll(
     (n) =>
       typeof n.type === "string" &&
-      /(^| )tasks-row( |$)/.test(
-        String((n.props as { className?: string }).className || ""),
-      ),
+      /(^| )tasks-row( |$)/.test(String((n.props as { className?: string }).className || "")),
   );
   act(() => (rows[0].props as { onClick(): void }).onClick());
   expect(sessionSeed("s1")?.key).toBe("s1");

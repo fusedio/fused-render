@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import { TroubleCard } from "@platform/ui/TroubleCard";
 import { ShellErrorBoundary } from "@platform/ui/ShellErrorBoundary";
 import { installShellErrorReporter, reportShellError } from "@platform/lib/shell-errors";
+import { applyPreset, loadThemePreset } from "@platform/lib/theme";
 import { IS_EMBED, IS_SNAPSHOT, NO_SHELL_CHROME, navigateUrl } from "@platform/lib/router";
 import {
   adoptWorkspaceArrival,
@@ -14,18 +15,23 @@ import {
   installWorkspaceReopenKey,
   installWorkspaceNewTabKey,
   installWorkspaceSearchKey,
+  onBrowserNativeEvent,
   onNativeWorkspaceOpen,
+  onNativeWorkspaceClose,
   onNativeWorkspaceReopen,
   onWorkspaceBookmarks,
   openPageWhenReady,
   shouldHostWorkspace,
   WS_NATIVE_OPEN_EVENT,
+  WS_NATIVE_CLOSE_EVENT,
   WS_NATIVE_REOPEN_EVENT,
 } from "@platform/lib/workspace-bridge";
 import { ONBOARDING_PATH } from "@shell/onboarding/state";
 import { installSettingsFrame } from "@platform/lib/settings-modal";
 import { installNetTiming, shellPageIdentity } from "@platform/lib/netTiming";
-import { clearListPrefetch, getConfig } from "@platform/lib/api";
+import { clearListPrefetch, getConfig, getPrefsShared, onPrefsWrittenElsewhere, prefsSuperseded, type Prefs } from "@platform/lib/api";
+import { BROWSER_NATIVE_EVENT, browserNativePort, startBrowserTabs } from "@platform/lib/browser-native";
+import { onPrefsReread } from "@platform/lib/prefs-reread";
 import { pauseWhileHidden } from "@platform/lib/pause-while-hidden";
 import { notifyFsChanged } from "@apps/explorer/listing/fsChangeBus";
 import { hydrateBookmarks, refreshBookmarks } from "@platform/lib/bookmarks";
@@ -35,10 +41,12 @@ import { hydrateRecents } from "@apps/explorer/lib/recents";
 import { hydrateNotificationsState } from "@shell/notifications-seen-store";
 import { loadTaskSprite } from "@shell/task-sprite";
 import { notifyBookmarksChanged } from "@platform/lib/hooks";
+import { browserFeatureOn, followBrowserSwitch, publishBrowserAssist, seedBrowserOn } from "@platform/lib/browser-flag";
 import { displayName, seedFlavor } from "@platform/lib/flavor";
 import { openTerminal, type TerminalRequest } from "@platform/lib/terminalDockStore";
 import App from "@shell/App";
 import { BOTS_OPEN_EVENT } from "@apps/bots/routes";
+import { listenOffered } from "@shell/workspace/browser/browser-lib";
 import { botsOpenListener } from "@shell/workspace/workspace-lib";
 import { installWorkspaceNewTabClicks } from "@shell/workspace/new-tab-clicks";
 import { hydrateSharedPins } from "@shell/workspace/shared-pins";
@@ -139,6 +147,10 @@ if (IS_EMBED) document.body.classList.add("embed");
 // drives is chrome, and chrome is what stylesheets already own.
 if (IS_SNAPSHOT) document.body.classList.add("snapshot");
 
+// A bundled palette preset (Nord, Gruvbox) paints its tokens before the first
+// render; index.html's bootstrap already stamped its attributes.
+applyPreset(loadThemePreset());
+
 const root = createRoot(document.getElementById("root")!);
 
 // THE PAGE INSIDE THE SETTINGS MODAL (D1582): its hops to another settings
@@ -190,19 +202,37 @@ installWorkspaceFrameSink(ONBOARDING_PATH);
 // host's right panel before the page reads its URL.
 adoptWorkspaceArrival();
 
+// "Assisted calls and suggested actions" moves live, in every document
+// (D1815): by the prefs channel, heard from here on so a flip made while the
+// config read is out is not lost, and by the re-read (a window coming back, the
+// settings modal's writes) where there is no channel.
+let assistHeard: boolean | null = null;
+const followAssist = (p: Prefs) => {
+  assistHeard = listenOffered(p);
+  publishBrowserAssist(assistHeard);
+};
+onPrefsWrittenElsewhere(followAssist);
+onPrefsReread((read) => void read.then((p) => { if (!prefsSuperseded(p)) followAssist(p); }, () => undefined));
+
 Promise.all([getConfig({ signal: AbortSignal.timeout(CONFIG_TIMEOUT_MS) }), uiState]).then(
   ([config]) => {
     // Names first: the title and copy read them synchronously in this very
     // render, and a seed a tick later is a flash of the wrong name.
     seedFlavor(config);
+    seedBrowserOn(config);
+    if (assistHeard !== null) publishBrowserAssist(assistHeard);
+    if (window.top === window) followBrowserSwitch(() => location.reload());
     document.title = displayName();
     // A WORKSPACE HOST (D1514) is marked now, before the first render and so
     // before any frame mounts: its frames read the mark at their module init.
     // While no host layout is mounted (the setup wizard owns the window) a
     // page request is an ordinary hop.
     const hosting = shouldHostWorkspace();
+    // BROWSER TABS (SPEC §58): a host, the flag, and the desktop app's handler
+    // — decided once, here, as hosting is. Off anywhere, nothing changes.
+    const browserTabs = hosting && browserFeatureOn() && browserNativePort() !== null;
     if (hosting) {
-      bootWorkspaceHost((url) => void navigateUrl(url));
+      bootWorkspaceHost((url) => void navigateUrl(url), { browser: browserTabs });
       // THE NATIVE BOT TILE (SPEC §56 WS-50) lands in this, the window's top
       // document, which has no Bots page to hear it: taken here, before the
       // first render, so the native side never rewrites the host's address
@@ -212,11 +242,21 @@ Promise.all([getConfig({ signal: AbortSignal.timeout(CONFIG_TIMEOUT_MS) }), uiSt
       // …and every native new-window open the native side turns into a tab
       // of this window (§56 WS-52), the same way.
       window.addEventListener(WS_NATIVE_OPEN_EVENT, onNativeWorkspaceOpen);
+      // …and native's word on the web views, from boot on: one that arrives
+      // while the layout mounts waits for it.
+      if (browserTabs) window.addEventListener(BROWSER_NATIVE_EVENT, onBrowserNativeEvent);
       // …and File → Reopen Closed Tab (§56 WS-61), the same way.
       window.addEventListener(WS_NATIVE_REOPEN_EVENT, onNativeWorkspaceReopen);
+      // …and File → Close Tab, a ⌘W no document of the page took (§56 WS-6).
+      window.addEventListener(WS_NATIVE_CLOSE_EVENT, onNativeWorkspaceClose);
     }
     // The native window learns whether its top document is a host (§56 WS-52).
     announceWorkspaceRole(hosting);
+    // …and then, in that order (native takes a hello only from a window whose
+    // page said it is a host), whether this window's links open as tabs: a
+    // hello with the keys a web view hands back (the search's own once read),
+    // else a bye.
+    startBrowserTabs(browserTabs, () => getPrefsShared().then((p) => p.search?.hotkey));
     // ⌘T: a new tab, from the host or any of its frames (none outside one).
     installWorkspaceNewTabKey();
     // ⌘K (Settings › Keyboard): the window's in-app search, the same way
@@ -225,7 +265,7 @@ Promise.all([getConfig({ signal: AbortSignal.timeout(CONFIG_TIMEOUT_MS) }), uiSt
     // ⌘ / middle click on an in-app link: a tab of the host (§56 WS-51).
     installWorkspaceNewTabClicks();
     installWorkspaceCloseTabKey();
-    // ⌥⇧T: reopen the newest closed tab or window (§56 WS-61).
+    // ⌘⇧T: reopen the newest closed tab or window (§56 WS-61).
     installWorkspaceReopenKey();
     // ⌘+ / ⌘− / ⌘0 in a chat, and the saved chat text size — after the layout
     // hydrate (or its bound), so the first paint is already at that size.

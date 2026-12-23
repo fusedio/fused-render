@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<!-- The .fusedsite site-file template (D1742, SPEC BT-16): one web site a
+     browser profile has loaded. The SITE CARD is the shell's React card
+     (frontend apps/explorer SiteCard), which the explorer renders IN PLACE of
+     this template at /explorer/view|embed/<path>.fusedsite (Preview.tsx
+     SitePreview); a tab where browser tabs are live turns into a browser tab
+     instead (shell SiteFileGate). This template exists so the file is never
+     shown as raw JSON anywhere else:
+
+     - Framed (a /render peek): the site's letter tile and its name, from
+       GET /api/browser/site-file. Strings from the file came from web pages:
+       set as text, never as markup.
+     - A bare load as the WHOLE WINDOW (a /render URL typed by hand): hands
+       the window to the card at the file's own embed URL. Framed, or already
+       at an /explorer/ URL, it never redirects.
+
+     Nothing in the file runs here, and this page must not import
+     fused_render (SPEC PY-15). -->
+<html data-fused-theme="shell">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Site</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --fg: #e8eaed; --fg-muted: #9aa0a6; --bg: #131417; --error: #ff6b6b; --tile: #24272d;
+  }
+  :root[data-theme="light"] {
+    color-scheme: light;
+    --fg: #1f2023; --fg-muted: #61656c; --bg: #ffffff; --error: #c62828; --tile: #eceef1;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    font: 14px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    color: var(--fg); background: var(--bg); overflow: auto;
+  }
+  .page { max-width: 720px; margin: 0 auto; padding: 48px 24px 96px; }
+  .hero { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 12px; }
+  /* The mark is the site's first letter on a neutral tile (SiteTile). */
+  .mark { width: 72px; height: 72px; border-radius: 16px; object-fit: contain; background: var(--tile); }
+  .mark.ph { display: flex; align-items: center; justify-content: center; color: var(--fg-muted);
+             font-size: 22px; font-weight: 700; letter-spacing: .01em; }
+  .mark.ph.face { color: var(--bg); }
+  h1 { font-size: 28px; font-weight: 700; letter-spacing: -.022em; margin: 0; line-height: 1.15; }
+  .meta { color: var(--fg-muted); font-size: .9em; margin: -4px 0 2px; }
+  .sub { color: var(--fg-muted); font-size: .85em; }
+  .error { color: var(--error); white-space: pre-wrap; }
+  .preview .page { padding: 16px; }
+  .preview .hero { gap: 10px; }
+  .preview .mark { width: 56px; height: 56px; border-radius: 13px; }
+  .preview .mark.ph { font-size: 18px; }
+  .preview h1 { font-size: 17px; font-weight: 650; letter-spacing: -.01em; }
+  .preview .meta { font-size: 12px; margin: -2px 0 0; }
+</style>
+</head>
+<body>
+<div class="page" id="page"><div class="sub">Reading site…</div></div>
+<script>
+  const page = document.getElementById("page");
+  const FILE = fused.params.get("_file");
+  const isPreview = new URLSearchParams(location.search).get("_preview") === "1";
+  if (isPreview) document.body.classList.add("preview");
+
+  const stem = (p) => String(p || "").split("/").pop().replace(/\.fusedsite$/i, "");
+
+  function render(site, title) {
+    page.innerHTML = "";
+    const hero = document.createElement("div"); hero.className = "hero";
+    const mark = document.createElement("div"); mark.className = "mark ph";
+    const m = /[\p{L}\p{N}]/u.exec(site);
+    mark.textContent = m ? m[0].toUpperCase() : "?";
+    hero.appendChild(mark);
+    const h1 = document.createElement("h1"); h1.textContent = site; hero.appendChild(h1);
+    if (title) {
+      const meta = document.createElement("div"); meta.className = "meta"; meta.textContent = title;
+      hero.appendChild(meta);
+    }
+    page.appendChild(hero);
+  }
+
+  // The file's own embed URL, built the way the shell codec does (router.ts
+  // urlForFsPath): only a drive-letter path is normalized.
+  function embedHref(path) {
+    const norm = /^[A-Za-z]:[\\/]/.test(path) ? String(path).replace(/\\/g, "/") : String(path);
+    const segs = norm.replace(/^\/+/, "").split("/").filter(Boolean).map(encodeURIComponent);
+    return "/explorer/embed/" + segs.join("/");
+  }
+
+  function handOffToCard() {
+    if (isPreview || !FILE || window.top !== window) return false;
+    if (location.pathname.startsWith("/explorer/")) return false;
+    location.replace(embedHref(FILE));
+    return true;
+  }
+
+  async function load() {
+    if (!FILE) return render("Site", "");
+    if (handOffToCard()) return;
+    try {
+      const resp = await fetch("/api/browser/site-file?path=" + encodeURIComponent(FILE));
+      const data = await resp.json();
+      if (!resp.ok) return render(stem(FILE), "");
+      render(typeof data.site === "string" && data.site ? data.site : stem(FILE), typeof data.title === "string" ? data.title : "");
+    } catch (e) {
+      render(stem(FILE), "");
+    }
+  }
+  load();
+</script>
+</body>
+</html>

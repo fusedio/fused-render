@@ -278,10 +278,67 @@ def test_script_messages_reach_the_delegate_only_from_the_main_frame():
     assert at < guard < deliver
 
 
+def test_a_view_outlives_its_browsers_creation():
+    """CEF parents a browser it creates asynchronously under the view through
+    a raw pointer (SetAsChild): a tab closed before its browser existed freed
+    the view, and CEF's CreateHostWindow then retained the dead view and the
+    app crashed (2026-12-22, after a call's tabs were closed). The view holds
+    itself from CreateBrowser / OnBeforePopup until the browser exists, or is
+    gone again when it was closed meanwhile, or its creation failed — pinned
+    here against its source (the engine needs a real CEF to run)."""
+    import inspect
+    import pathlib
+    import re
+
+    src = (pathlib.Path(inspect.getsourcefile(window_policy)).parent
+           / "chromium" / "native" / "FRChromiumView.mm").read_text()
+
+    def body(signature: str) -> str:
+        # The definition, never a forward declaration (`…;`).
+        at = re.search(re.escape(signature) + r"[^;{]*\{", src).start()
+        return src[at:src.index("\n}\n", at)]
+
+    create = body("- (void)createBrowserWithURL:")
+    assert create.index("[self holdUntilCreated]") < create.index("CefBrowserHost::CreateBrowser(")
+    failed = create[create.index("CefBrowserHost::CreateBrowser("):]
+    assert "[self releaseCreationHold]" in failed
+    assert "[self holdUntilCreated]" in body("- (void)popupCreationStarted")
+    assert "[self releaseCreationHold]" in body("- (void)popupAborted")
+    assert "[self releaseCreationHold]" in body("- (void)browserClosed")
+    created = body("- (void)browserCreated:")
+    # Closed before it existed: the hold stays until browserClosed.
+    assert created.index("[self closeBrowser]") < created.index("return;") < created.index("[self releaseCreationHold]")
+    release = body("- (void)releaseCreationHold")
+    # Never the view's last release inside a CEF callback.
+    assert re.search(r"dispatch_async\(dispatch_get_main_queue\(\), \^\{\s*\(void\)held;", release)
+
+
 def test_renderer_crash_reloads_once(mac):
     d, manager, window, *_ = _delegate(mac)
     d.chromiumViewRenderProcessDidTerminate_(None)
     d.chromiumViewRenderProcessDidTerminate_(None)
+    assert window.loads == ["http://127.0.0.1:1777/x"]
+
+
+def test_a_host_that_died_takes_its_browser_views_with_it(mac):
+    """SPEC §58: left over a dead host page the views would cover it and keep
+    the window's Reload — after the second crash (no automatic reload) ⌘R
+    could never bring the host back. Both crashes drop them; the reloaded
+    host's hello builds them again."""
+    d, manager, window, *_ = _delegate(mac, host=True)
+    closed = []
+    window.browser = types.SimpleNamespace(close_all=lambda: closed.append("first"))
+    d.chromiumViewRenderProcessDidTerminate_(None)
+    assert closed == ["first"] and window.browser is None
+    assert window.loads == ["http://127.0.0.1:1777/x"]
+
+    def boom():
+        closed.append("second")
+        raise RuntimeError("view already gone")
+
+    window.browser = types.SimpleNamespace(close_all=boom)   # the reloaded host's views
+    d.chromiumViewRenderProcessDidTerminate_(None)            # no reload this time…
+    assert closed == ["first", "second"] and window.browser is None   # …and still dropped
     assert window.loads == ["http://127.0.0.1:1777/x"]
 
 
@@ -343,3 +400,126 @@ def test_loading_the_framework_does_not_scan_every_class(mac, monkeypatch, tmp_p
     (args, kwargs), = calls
     assert kwargs.get("scan_classes") is False
     assert looked_up == ["FRChromiumEngine"]
+
+
+def test_the_start_log_says_whether_the_helpers_are_sandboxed(mac):
+    """D1761: one line at engine start: on, OFF with the engine's reason, or
+    unknown for an engine that predates the report."""
+    def eng(sandboxed, note=None):
+        return types.SimpleNamespace(respondsToSelector_=lambda sel: sel == mac.SANDBOX_SEL,
+                                     sandboxed=lambda: sandboxed, sandboxNote=lambda: note)
+
+    assert mac.sandbox_line(eng(True)) == "sandbox on"
+    assert mac.sandbox_line(eng(False, "the engine /x is not inside the main bundle /y")) == \
+        "sandbox OFF (the engine /x is not inside the main bundle /y)"
+    assert mac.sandbox_line(types.SimpleNamespace(respondsToSelector_=lambda sel: False)).startswith("sandbox unknown")
+    assert mac.sandbox_line(types.SimpleNamespace()).startswith("sandbox unknown")
+
+
+def test_an_older_mac_never_loads_the_framework(mac, monkeypatch):
+    """D1761: below the engine's macOS the framework is not even dlopen'd;
+    windows stay WebKit and the reason is kept."""
+    from fused_render import chromium
+
+    loads = []
+    monkeypatch.setattr(chromium, "macos_supported", lambda *a, **k: False)
+    monkeypatch.setattr(chromium, "min_macos", lambda: "13.0")
+    monkeypatch.setattr(mac.objc, "loadBundle", lambda *a, **k: loads.append(a))
+    assert mac.available() is False
+    assert mac.load_error() == "engine needs macOS 13.0"
+    assert loads == []
+
+
+# ---- browser tabs (SPEC §58) ------------------------------------------------------
+
+def test_an_external_link_is_a_browser_tab_while_the_window_has_them(mac):
+    """A window whose host turned browser tabs on (`BrowserViews.open_tab`
+    answers True) keeps its external links; one that has not, or whose
+    views say no, sends them to the default browser as ever."""
+    d, _manager, window, *_ = _delegate(mac)
+    tabs = []
+    window.browser = types.SimpleNamespace(open_tab=lambda url: tabs.append(url) or True)
+    assert d.chromiumView_decidePolicyForNavigationAction_(
+        None, _action("https://github.com/x")) == mac.POLICY_CANCEL
+    assert d.chromiumView_createViewForPopupWithURL_(None, _url("https://example.com/")) is None
+    assert tabs == ["https://github.com/x", "https://example.com/"]
+    assert mac._mw.opened_external == []
+    # A deep link is another app's, never a tab.
+    d.chromiumView_decidePolicyForNavigationAction_(None, _action("fused-render://relaunch"))
+    assert tabs == ["https://github.com/x", "https://example.com/"]
+    assert mac._mw.opened_external == ["fused-render://relaunch"]
+    # Browser tabs off in that window: the default browser.
+    window.browser = types.SimpleNamespace(open_tab=lambda url: False)
+    d.chromiumView_decidePolicyForNavigationAction_(None, _action("https://github.com/y"))
+    assert mac._mw.opened_external[-1] == "https://github.com/y"
+    # A tab that could not be asked for must not cost the link.
+    def boom(url):
+        raise RuntimeError("host gone")
+    window.browser = types.SimpleNamespace(open_tab=boom)
+    d.chromiumView_decidePolicyForNavigationAction_(None, _action("https://github.com/z"))
+    assert mac._mw.opened_external[-1] == "https://github.com/z"
+
+
+def test_the_browser_channel_goes_to_the_manager(mac):
+    from fused_render import browser_policy
+
+    d, manager, window, *_ = _delegate(mac)
+    got = []
+    manager.browser_message = lambda w, body: got.append((w, body))
+    d.chromiumView_didReceiveScriptMessage_body_(None, browser_policy.HANDLER_NAME, '{"op":"hello"}')
+    assert got == [(window, '{"op":"hello"}')]
+    assert manager.messages == [] and window.themes == []
+
+
+def test_every_page_gets_the_browser_channel(mac, monkeypatch, tmp_path):
+    from fused_render import browser_policy, chromium
+
+    started = []
+    engine = types.SimpleNamespace(cefVersion=lambda: "139")
+    engine_cls = types.SimpleNamespace(
+        startWithEngineDirectory_cachePath_userAgentProduct_scriptMessageHandlerNames_=(
+            lambda *a: started.append(a) or engine),
+        lastError=lambda: None)
+    monkeypatch.setattr(chromium, "is_ready", lambda *a, **k: True)
+    monkeypatch.setattr(chromium, "engine_dir", lambda *a, **k: str(tmp_path))
+    monkeypatch.setattr(chromium, "framework_path", lambda *a, **k: str(tmp_path / "FusedChromium.framework"))
+    monkeypatch.setattr(chromium, "profile_dir", lambda *a, **k: str(tmp_path / "profile"))
+    monkeypatch.setattr(mac.objc, "lookUpClass", lambda name: engine_cls)
+    assert mac.available() is True
+    assert browser_policy.HANDLER_NAME in started[0][3]
+
+
+def test_the_user_agent_names_a_current_chrome_when_the_engine_lets_it(mac, monkeypatch):
+    """D1751: an engine that says its Chromium major takes the whole product
+    (a current Chrome token, then the marker); an older one gets the marker
+    alone and adds its own token, as before."""
+    from fused_render import browser_policy
+
+    monkeypatch.setattr(browser_policy, "user_agent_chrome_major", lambda major, today=None: max(major, 155))
+    new = types.SimpleNamespace(respondsToSelector_=lambda sel: sel == b"chromeMajorVersion",
+                                chromeMajorVersion=lambda: 139)
+    assert mac._user_agent_product(new, "FusedRender/1") == "Chrome/155.0.0.0 FusedRender/1"
+    old = types.SimpleNamespace(respondsToSelector_=lambda sel: False)
+    assert mac._user_agent_product(old, "FusedRender/1") == "FusedRender/1"
+    assert mac._user_agent_product(types.SimpleNamespace(), "FusedRender/1") == "FusedRender/1"
+
+
+def test_the_sandbox_is_on_only_when_the_hosts_own_bundle_holds_the_engine():
+    """D1761: a sandboxed helper may read only the BROWSER PROCESS's own
+    bundle (`[NSBundle mainBundle]`), whatever `main_bundle_path` says. A
+    non-.app host (a dev venv's python) whose engine sits in some other .app
+    borrows that .app as `main_bundle_path`; checking the engine against the
+    borrowed path turned the sandbox on, the helpers could not open the
+    framework and the GPU process failing took the whole process down
+    (engine-by-os layout L4, 2026-12-22). The containment check must use the
+    host's real bundle — pinned here against the source."""
+    import inspect
+    import pathlib
+
+    src = (pathlib.Path(inspect.getsourcefile(window_policy)).parent
+           / "chromium" / "native" / "FRChromiumEngine.mm").read_text()
+    at = src.index("if (!settings.no_sandbox) {")
+    end = src.index("settings.no_sandbox = 1;", at)
+    check = src[at:end]
+    assert "FRRealPath([[NSBundle mainBundle] bundlePath])" in check
+    assert "FRRealPath(mainBundle)" not in check

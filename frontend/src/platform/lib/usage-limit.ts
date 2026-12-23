@@ -82,6 +82,17 @@ function resumesClause(facts: UsageLimitFacts): string {
   return clock ? ` · resumes ${clock}` : "";
 }
 
+/** What a row's caption adds for a blocked task the server's background job
+ *  will retry by itself (D1717, `Task.auto_retry`). */
+export const AUTO_RETRY_CLAUSE = " · retries automatically";
+
+/** A blocked task's caption — usage limit or failed, every surface — with
+ *  `AUTO_RETRY_CLAUSE` when the job will retry it, and as given otherwise.
+ *  The one place the suffix is added (D1717). */
+export function withAutoRetry(caption: string, facts: { auto_retry?: boolean } | null | undefined): string {
+  return caption && facts?.auto_retry ? caption + AUTO_RETRY_CLAUSE : caption;
+}
+
 /**
  * THE ROW'S CAPTION — "Usage limit · resumes 4:00 AM".
  *

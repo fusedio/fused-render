@@ -80,6 +80,7 @@ ACTIONS: dict[str, str] = {
     "poll": "_poll",
     "decide": "_decide",
     "allow_denied": "_allow_denied",
+    "denied_risk": "_denied_risk",
     "app_state": "_answer_app_state",
     "canvas_shot": "_answer_canvas_shot",
     "canvas_shot_inbox": "_canvas_shot_inbox",
@@ -524,10 +525,12 @@ async def agent_dispatch(body: dict, call: dict | None) -> Response:
     # params and — on failure — the error a user has since clicked away from.
     # A record exists only when the page sent `X-Fused-Page`
     # (`claude_agent.CLAUDE_PAGE_ID`), which `calls.is_first_party` files as
-    # first-party.
+    # first-party. `secret` (the value on a `request_secret` card) is the one
+    # param that is never filed.
     shell_calls.enrich_run(
         call,
-        resolved=claude_agent.AGENT_PATH, params=params, engine=ENGINE,
+        resolved=claude_agent.AGENT_PATH,
+        params={k: v for k, v in params.items() if k != "secret"}, engine=ENGINE,
         result=envelope,
     )
     # THE HANDLER'S OWN AGENT REFUSAL IS A 400 TOO. `_start`/`_send` gate on

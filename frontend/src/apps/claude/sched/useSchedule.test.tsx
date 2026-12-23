@@ -122,6 +122,8 @@ async function mount(
   /** The entry a session-less chat's messages are grouped under
    *  (`sched/queue-leader`) — "" for every chat that has a session. */
   leader = "",
+  /** A Retry now press watching its entry (`watchRows`, D1716). */
+  watchRows?: boolean,
 ): Promise<Harness> {
   let served = initial;
   let servedTasks: SchedTask[] = tasks;
@@ -193,6 +195,7 @@ async function mount(
       subscribeRows,
       now: () => clock,
       ...(queueEnabled === undefined ? {} : { queueEnabled }),
+      ...(watchRows === undefined ? {} : { watchRows }),
     });
     return null;
   }
@@ -445,6 +448,16 @@ test("a claimed entry stays in the list, and in the live ids behind the seeds", 
   await h.poll();
   expect(h.state().waitingHere.map((e) => e.id)).toEqual(["a"]);
   expect([...(h.state().pendingIds ?? [])]).toEqual(["a"]);
+});
+
+test("with the queue off, a Retry now watching its entry still gets the pending ids (D1716)", async () => {
+  // Without them a queued retry held its press until the session changed.
+  const watched = await mount([pending("r", "2026-09-09T14:00:00+00:00")], "s1", [], false, "", true);
+  await watched.poll();
+  expect([...(watched.state().pendingIds ?? [])]).toEqual(["r"]);
+  const idle = await mount([pending("r", "2026-09-09T14:00:00+00:00")], "s1", [], false);
+  await idle.poll();
+  expect(idle.state().pendingIds).toBe(null);
 });
 
 test("the row is re-read on a CLOCK under the queue, because its fields move", async () => {

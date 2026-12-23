@@ -5,6 +5,8 @@ import DOMPurify from "dompurify";
 import hljs from "highlight.js/lib/common";
 import { Marked, type Tokenizer, type Tokens } from "marked";
 
+import { browserAssistOn } from "@platform/lib/browser-flag";
+import { callIdFromHref } from "@platform/lib/call-breakouts";
 import { canRunInTerminal, openTerminal } from "@platform/lib/terminalDockStore";
 
 import { appRouteFromHref, localPathFromHref } from "./filePaths";
@@ -93,6 +95,14 @@ function mdSetup(): (t: string) => string {
         // click handler. Left alone, `file:` fails DOMPurify's URI allow-list
         // (the href is dropped and the click does nothing) and a bare `/x`
         // opens a 404 under the shell's origin.
+        // THE CALL-END LINE'S OPEN (D1800): `fused:call-breakouts/<call id>`
+        // is no URL a browser can follow (DOMPurify would drop it): an in-app
+        // link tagged `data-call-breakouts`, which MarkdownView opens as the
+        // call's breakout windows.
+        const callId = callIdFromHref(href);
+        // The Browser switch off: the words, no dead control (D1803).
+        if (callId && !browserAssistOn()) return text;
+        if (callId) return `<a class="c-call-breakouts" href="#" role="button" data-call-breakouts="${attr(callId)}">${text}</a>`;
         const local = localPathFromHref(href);
         const cls = textIsUrl(text, href || "") ? ` class="c-link-url"` : "";
         if (local) {

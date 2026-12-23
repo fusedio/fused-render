@@ -66,6 +66,10 @@ export interface SchedEntry {
    *  ran ahead of, "" when none was booked. Present means "a person pressed
    *  for this", never a booked comeback. */
   retry_of?: string;
+  /** A typed message said again by Retry (`schedule.resay`, D1717). */
+  resay_of?: string;
+  /** The auto-retry job's own re-ask (D1717). */
+  auto_retry?: boolean;
   /** An "Ask again" copy of the entry named. */
   resent_from?: string;
 }
@@ -464,6 +468,9 @@ export function schedSameRow(a: SchedEntry, b: SchedEntry): boolean {
     a.id === b.id &&
     a.due === b.due &&
     a.state === b.state &&
+    // The verdict a `sent` entry gains later (`turn`) is read too: a Retry's
+    // entry is spent once it has one (`retryEntrySpent`, CodeRabbit #3062).
+    a.turn === b.turn &&
     a.message === b.message &&
     a.template_id === b.template_id &&
     a.repeats === b.repeats &&
@@ -851,8 +858,9 @@ export interface ScheduleWatcherDeps {
    * run", or a chat would adopt nothing on a blip and then never look again.
    */
   onSessions?(sessions: Map<string, string>): void;
-  /** A ◷ row in the transcript. */
-  addNote(text: string): void;
+  /** A ◷ row in the transcript; `retire: "limit"` for one a reply after the
+   *  usage limit makes stale (`NoteTurn.retire`). */
+  addNote(text: string, opts?: { retire?: "limit" }): void;
   /** `params.set("run", id, {history:"replace"})` — a reload, or a mode switch
    *  that remounts this frame, re-attaches from the param (T:17437). */
   setRunParam(runId: string): void;
@@ -1020,7 +1028,12 @@ export function createScheduleWatcher(deps: ScheduleWatcherDeps): ScheduleWatche
       // message is running now" is a sentence about the calendar, and it
       // read as noise above a turn they had just pressed for. `schedIsCalendar`
       // is the same classifier the composer lock uses.
-      if (schedIsCalendar(entry)) deps.addNote(NOTE_OURS);
+      // …NOR FOR A RETRY'S (`retry_of`): Retry now is a press, not a calendar
+      // entry. The comeback's note is the limit's and goes with it.
+      // …NOR FOR ANY RETRY (`resay_of`, the job's `auto_retry`, D1717): the
+      // sentence stayed in the chat after every automatic retry.
+      if (schedIsCalendar(entry) && entry.retry_of === undefined && !entry.resay_of && !entry.auto_retry)
+        deps.addNote(NOTE_OURS, schedIsComeback(entry) ? { retire: "limit" } : undefined);
       attached.add(runId);
       deps.setRunParam(runId);
       await deps.resumeRun(runId);

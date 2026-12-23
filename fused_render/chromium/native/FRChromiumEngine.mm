@@ -7,7 +7,11 @@
 #import <objc/message.h>
 #import <objc/runtime.h>
 
+#include <limits.h>
+#include <stdlib.h>
+
 #include <atomic>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -77,6 +81,12 @@ static BOOL FRPatchNSApplication(void) {
 
 // ---- the engine ------------------------------------------------------------------
 
+// One browser profile's request context and how many views hold it.
+struct FRProfileContext {
+  CefRefPtr<CefRequestContext> context;
+  int users = 0;
+};
+
 // Maximum delay between pump runs while work is pending (cefclient's value).
 static const int64_t kMaxTimerDelayMs = 1000 / 30;
 
@@ -88,8 +98,15 @@ static const int64_t kMaxTimerDelayMs = 1000 / 30;
   BOOL _shutDown;
   NSMutableArray<NSString *> *_handlerNames;
   NSString *_cefVersion;
+  BOOL _sandboxed;           // helpers run in Chromium's macOS sandbox (D1761)
+  NSString *_sandboxNote;    // why not, when not
   NSHashTable<FRChromiumView *> *_views;
   std::vector<CefRefPtr<CefBrowser>> _auxBrowsers;  // DevTools windows
+  NSString *_rootCachePath;  // root_cache_path, exactly as CEF got it
+  NSString *_rootRealPath;   // the same, symlinks resolved (validProfilePath:)
+  // Browser profiles: store folder -> its request context and how many
+  // views hold it (acquire/releaseRequestContextForProfilePath:).
+  std::map<std::string, FRProfileContext> _profiles;
   // Signalled (from any thread) whenever CEF asks for a pump run: what
   // pumpUntil:timeoutMilliseconds: sleeps on between runs.
   dispatch_semaphore_t _wake;
@@ -107,6 +124,14 @@ static const int64_t kMaxTimerDelayMs = 1000 / 30;
   return _cefVersion;
 }
 
+- (BOOL)sandboxed {
+  return _sandboxed;
+}
+
+- (nullable NSString *)sandboxNote {
+  return _sandboxNote;
+}
+
 - (NSUInteger)browserCount {
   NSUInteger n = 0;
   for (FRChromiumView *view in _views) {
@@ -117,6 +142,88 @@ static const int64_t kMaxTimerDelayMs = 1000 / 30;
 
 - (NSArray<NSString *> *)scriptMessageHandlerNames {
   return [_handlerNames copy];
+}
+
+- (NSString *)rootCachePath {
+  return _rootCachePath;
+}
+
+// ---- browser profiles: one request context per store folder ----
+//
+// D1741 / SPEC BT-15. A browser profile's cookies and site data live in a
+// CefRequestContext whose cache_path is a DIRECT child of root_cache_path
+// (CEF refuses a path outside it and would run the context in memory). Every
+// view of the profile — and every popup its pages open, which CEF puts in
+// the opener's context — shares it; the engine holds it while any such view
+// does and drops it when the last one lets go, after which Chromium closes
+// the store's files and the folder may be deleted. The app's own windows
+// stay on the global context (nullptr below). Browsers are never created
+// synchronously on a fresh context (CreateBrowserSync right after
+// CreateContext crashed the browser process in #3018's spike): the
+// asynchronous CreateBrowser waits for the context itself.
+
+/// `path` with every symlink resolved (realpath(3)); nil when it does not exist.
+static NSString *_Nullable FRRealPath(NSString *path) {
+  char buf[PATH_MAX];
+  if (!realpath(path.fileSystemRepresentation, buf)) return nil;
+  return [NSString stringWithUTF8String:buf];
+}
+
+- (nullable NSString *)validProfilePath:(nullable NSString *)path {
+  if (![path isKindOfClass:[NSString class]] || !path.length || !path.isAbsolutePath) return nil;
+  if (!_rootRealPath.length) return nil;
+  NSString *p = path.stringByStandardizingPath;
+  NSString *name = p.lastPathComponent;
+  if (!name.length || [name isEqualToString:@"/"] || [name hasPrefix:@"."]) return nil;
+  // The global context's own folder (Chromium's profile under the root).
+  if ([name caseInsensitiveCompare:@"Default"] == NSOrderedSame) return nil;
+  // Its parent must BE the root, however either is spelt (/tmp is
+  // /private/tmp; Foundation's standardising drops /private only from a
+  // path that exists, so the store, not made yet, and the root differ).
+  NSString *parent = FRRealPath(p.stringByDeletingLastPathComponent);
+  if (!parent || ![parent isEqualToString:_rootRealPath]) return nil;
+  // Spelt under the root exactly as CEF got it: CEF checks cache_path
+  // against root_cache_path by its spelling.
+  return [_rootCachePath stringByAppendingPathComponent:name];
+}
+
+- (BOOL)isProfileInUse:(nullable NSString *)profilePath {
+  NSString *p = [self validProfilePath:profilePath];
+  if (!p) return NO;
+  return _profiles.count(p.fileSystemRepresentation) > 0;
+}
+
+- (CefRefPtr<CefRequestContext>)acquireRequestContextForProfilePath:(NSString *)profilePath {
+  if (_shutDown) return nullptr;
+  NSString *p = [self validProfilePath:profilePath];
+  if (!p) return nullptr;
+  std::string key = p.fileSystemRepresentation;
+  FRProfileContext &entry = _profiles[key];
+  if (!entry.context) {
+    CefRequestContextSettings settings;
+    CefString(&settings.cache_path) = key;
+    settings.persist_session_cookies = true;  // as the global context (start…)
+    entry.context = CefRequestContext::CreateContext(settings, fused::CreateProfileContextHandler());
+    if (!entry.context) {
+      _profiles.erase(key);
+      return nullptr;
+    }
+  }
+  entry.users++;
+  return entry.context;
+}
+
+- (void)releaseRequestContextForProfilePath:(NSString *)profilePath {
+  NSString *p = [self validProfilePath:profilePath];
+  if (!p) return;
+  auto it = _profiles.find(p.fileSystemRepresentation);
+  if (it == _profiles.end()) return;
+  if (--it->second.users > 0) return;
+  _profiles.erase(it);  // this side's last reference; CEF frees the rest
+}
+
++ (int)chromeMajorVersion {
+  return CHROME_VERSION_MAJOR;
 }
 
 + (nullable instancetype)startWithEngineDirectory:(NSString *)engineDir
@@ -156,6 +263,8 @@ static const int64_t kMaxTimerDelayMs = 1000 / 30;
   FRChromiumEngine *engine = [[FRChromiumEngine alloc] init];
   engine->_handlerNames = [handlerNames mutableCopy] ?: [NSMutableArray array];
   engine->_views = [NSHashTable weakObjectsHashTable];
+  engine->_rootCachePath = [cachePath copy];
+  engine->_rootRealPath = FRRealPath(cachePath) ?: cachePath.stringByStandardizingPath;
   dispatch_semaphore_t wake = dispatch_semaphore_create(0);
   engine->_wake = wake;
   __weak FRChromiumEngine *weakEngine = engine;
@@ -170,7 +279,16 @@ static const int64_t kMaxTimerDelayMs = 1000 / 30;
   });
 
   CefSettings settings;
-  settings.no_sandbox = true;  // the macOS sandbox needs cef_sandbox.a linked in; v1 runs without
+  // D1761. The macOS sandbox is applied by each helper itself
+  // (FRHelperMain.mm, CefScopedSandboxContext → the framework's
+  // libcef_sandbox.dylib); the browser process (this one, Python) links
+  // nothing for it. On unless FR_NO_SANDBOX=1 (a debugging run) or the main
+  // bundle does not contain the engine (below); `sandboxed` / `sandboxNote`
+  // report the outcome, which mac.py logs once at start.
+  const char *noSandbox = getenv("FR_NO_SANDBOX");
+  NSString *sandboxNote = nil;
+  if (noSandbox && noSandbox[0] == '1') sandboxNote = @"FR_NO_SANDBOX=1";
+  settings.no_sandbox = sandboxNote ? 1 : 0;
   settings.external_message_pump = true;
   settings.multi_threaded_message_loop = false;
   // This process is Python with its own argv (`-m fused_render.app`, say):
@@ -188,17 +306,61 @@ static const int64_t kMaxTimerDelayMs = 1000 / 30;
   // own .app's ID, the browser Chromium's default, and every child died
   // with "Unknown service name"). A real .app host is that bundle; any
   // other host borrows the helper's.
+  //
+  // The sandbox adds a third: every helper's seatbelt policy lets it read
+  // the browser process's own bundle (Chromium's kParamBundlePath) and
+  // little else, and a helper loads the CEF framework only AFTER it has
+  // entered the sandbox (FRHelperMain.mm). So that bundle must CONTAIN the
+  // engine dir (checked below): the shipped app does
+  // (Contents/Frameworks/FusedChromium). A non-.app host borrows the
+  // nearest .app the engine dir sits in for `main_bundle_path` only; that
+  // never widens what a sandboxed helper may read.
   NSString *mainBundle = [[NSBundle mainBundle] bundlePath];
   if (![mainBundle hasSuffix:@".app"]) {
-    mainBundle = [engineDir stringByAppendingPathComponent:@"Fused Render Helper.app"];
+    NSString *enclosing = nil;
+    for (NSString *p = engineDir.stringByStandardizingPath; p.length > 1;
+         p = p.stringByDeletingLastPathComponent) {
+      if ([p.pathExtension isEqualToString:@"app"]) {
+        enclosing = p;
+        break;
+      }
+    }
+    mainBundle = enclosing ?: [engineDir stringByAppendingPathComponent:@"Fused Render Helper.app"];
   }
   CefString(&settings.main_bundle_path) = mainBundle.fileSystemRepresentation;
+  // A sandboxed helper whose readable bundle does not contain the engine
+  // cannot load the framework, and a GPU process that cannot start is FATAL
+  // for the whole (Python) process. Such a host (a dev checkout's python)
+  // runs unsandboxed rather than not at all.
+  // Chromium hands every sandboxed helper the BROWSER PROCESS's real main
+  // bundle ([NSBundle mainBundle], not `main_bundle_path`) as the one tree
+  // it may read (seatbelt param bundle-path). Measured 2026-12-22 (engine-by-os
+  // experiment): an engine in its own .app named as main_bundle_path, a
+  // symlink into the host bundle, or a non-.app host whose engine sits in some
+  // .app all start sandboxed helpers that cannot open the framework, and the
+  // GPU process failing is FATAL for the whole process. So the check is
+  // against that bundle only; anything else runs unsandboxed.
+  if (!settings.no_sandbox) {
+    NSString *bundleReal = FRRealPath([[NSBundle mainBundle] bundlePath]);
+    NSString *engineReal = FRRealPath(engineDir);
+    if (!bundleReal || !engineReal ||
+        ![engineReal hasPrefix:[bundleReal stringByAppendingString:@"/"]]) {
+      sandboxNote = [NSString stringWithFormat:@"the engine %@ is not inside the app bundle %@",
+                                               engineDir, [[NSBundle mainBundle] bundlePath]];
+      settings.no_sandbox = 1;
+    }
+  }
   CefString(&settings.browser_subprocess_path) = helper.fileSystemRepresentation;
   CefString(&settings.root_cache_path) = cachePath.fileSystemRepresentation;
   CefString(&settings.cache_path) = cachePath.fileSystemRepresentation;
   // `user_agent_product` REPLACES the Chrome/NN token (it is not appended):
   // keep a Chrome token for pages that sniff it, then our marker.
-  NSString *ua = [NSString stringWithFormat:@"Chrome/%d.0.0.0 %@", CHROME_VERSION_MAJOR, product];
+  // A product that names its own Chrome token is the whole product (D1751:
+  // the app reports a current Chrome major, since sites such as Slack turn
+  // away a Chrome as old as this engine's).
+  NSString *ua = [product hasPrefix:@"Chrome/"]
+      ? product
+      : [NSString stringWithFormat:@"Chrome/%d.0.0.0 %@", CHROME_VERSION_MAJOR, product];
   CefString(&settings.user_agent_product) = ua.UTF8String;
   CefString(&settings.log_file) =
       [cachePath stringByAppendingPathComponent:@"cef.log"].fileSystemRepresentation;
@@ -222,6 +384,8 @@ static const int64_t kMaxTimerDelayMs = 1000 / 30;
                          CEF_VERSION_MAJOR, CEF_VERSION_MINOR, CEF_VERSION_PATCH,
                          CHROME_VERSION_MAJOR, CHROME_VERSION_MINOR, CHROME_VERSION_BUILD,
                          CHROME_VERSION_PATCH];
+  engine->_sandboxed = settings.no_sandbox ? NO : YES;
+  engine->_sandboxNote = sandboxNote;
   g_engine = engine;
   g_lastError = nil;
   return engine;
@@ -376,6 +540,11 @@ static const int64_t kMaxTimerDelayMs = 1000 / 30;
   }
   _shutDown = YES;
   [self cancelTimer];
+  // Every request context goes before CefShutdown: the views' own
+  // references (a view that never loaded anything still holds one), then
+  // the engine's.
+  for (FRChromiumView *view in [_views allObjects]) [view releaseProfileContext];
+  _profiles.clear();
   CefShutdown();
   g_engine = nil;
 }

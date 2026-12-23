@@ -180,6 +180,18 @@ def allowed_roots() -> list[str]:
 
 
 def _inside_root(path: str, roots: list[str] | None = None) -> bool:
+    # NEVER the browser profiles (D1741, scope J1): `<fused_dir>/browser/`
+    # holds every site a profile visited and the pages its chats went
+    # through. The workspace root and a web chat's folder (a task root) both
+    # contain it, so it is cut out here, under every root at once
+    # (`is_private`: with the switch off, only real profile folders — a
+    # `browser/` folder of the user's own stays reachable).
+    from fused_render.shell import browser_profiles
+
+    from fused_render.browser_voices import is_voices_file
+
+    if browser_profiles.is_private(path) or is_voices_file(path):   # voices: D1798
+        return False
     try:
         real = os.path.realpath(os.path.abspath(os.path.expanduser(path)))
         roots = [os.path.realpath(r) for r in (allowed_roots() if roots is None else roots)]
@@ -374,7 +386,7 @@ _PREFIXES = ("/static/", "/template-assets/", "/template-shared/", "/api/engines
 _DOOR_BOT_OPS = ("pause", "resume", "stop", "clear", "open", "settings", "routines", "skills", "seen",
                  "react", "flag", "attach", "goto", "nav", "tab", "tool", "viewport", "failures")
 _DOOR_AGENT_ACTIONS = frozenset({
-    "start", "send", "send_now", "unqueue", "poll", "cancel", "history", "cards", "commands", "decide", "allow_denied", "defaults",
+    "start", "send", "send_now", "unqueue", "poll", "cancel", "history", "cards", "commands", "decide", "allow_denied", "denied_risk", "defaults",
     "sessions", "shots_dir", "image_to_png", "task_background", "task_output", "task_stop", "tasks",
     "live_run", "live_host"})
 #: A bot id — never one of the collection's own names under the same prefix

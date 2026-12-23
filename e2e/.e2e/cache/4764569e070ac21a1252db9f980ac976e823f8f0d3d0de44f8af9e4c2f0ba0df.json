@@ -1,6 +1,6 @@
 {
   "schemaVersion": "trace-1",
-  "createdAt": "2026-12-10T11:32:50.965Z",
+  "createdAt": "2026-12-15T15:17:49.348Z",
   "payload": {
     "actions": [
       {
@@ -51,10 +51,14 @@
       "callIndex": 0,
       "agent": "default"
     },
-    "summary": "I typed \"Summarise the notes in this folder\" into the side panel and set When to \"Tomorrow · 9:00am\", which changed the Send button to Schedule. I pressed Schedule once. The panel now shows a \"Scheduled · Tomorrow · 9:00am\" status. A new task T001 appears under Upcoming, marked \"Scheduled, next run…",
-    "startPath": "/explorer/view/tmp/fused-render-e2e-seeded/2525ec65-2ae0-4ba0-a819-c6b8e2021b36/project?_tabs=%2Fhome,.&_right=chat:%2Ftmp%2Ffused-render-e2e-seeded%2F2525ec65-2ae0-4ba0-a819-c6b8e2021b36%2Fproject:",
-    "endPath": "/explorer/view/tmp/fused-render-e2e-seeded/2525ec65-2ae0-4ba0-a819-c6b8e2021b36/project?_tabs=%2Fhome,.&_right=chat:%2Ftmp%2Ffused-render-e2e-seeded%2F2525ec65-2ae0-4ba0-a819-c6b8e2021b36%2Fproject:",
+    "summary": "Scheduling went through. The side panel now lists task T001 \"Summarise the notes in this folder\" as Scheduled, with next run 12/16/2026, 3:30:00 AM (\"in 12h\"). The date is tomorrow, but the time shown is 3:30 AM, not 9:00 AM, which looks like a 5:30 timezone offset. I didn't check the cause. The co…",
+    "startPath": "/explorer/view/tmp/fused-render-e2e-seeded/d7a5c756-0fbe-4110-a118-024f44896e17/project?_tabs=%2Fhome,.&_right=chat:%2Ftmp%2Ffused-render-e2e-seeded%2Fd7a5c756-0fbe-4110-a118-024f44896e17%2Fproject:",
+    "endPath": "/explorer/view/tmp/fused-render-e2e-seeded/d7a5c756-0fbe-4110-a118-024f44896e17/project?_tabs=%2Fhome,.&_right=chat:%2Ftmp%2Ffused-render-e2e-seeded%2Fd7a5c756-0fbe-4110-a118-024f44896e17%2Fproject:",
     "endAnchors": [
+      {
+        "role": "list",
+        "name": "Tasks of the open tabs, and unread tasks and bots"
+      },
       {
         "text": "Recent chats"
       },
@@ -79,13 +83,9 @@
       {
         "name": "1 message",
         "text": "1"
-      },
-      {
-        "role": "list",
-        "name": "Chats on project"
       }
     ],
-    "endWaitMs": 13673,
+    "endWaitMs": 10118,
     "keyedBy": {
       "cacheSchema": "trace-1",
       "policyVersion": "conservative/6",

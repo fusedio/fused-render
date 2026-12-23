@@ -39,6 +39,7 @@ function state(over: Partial<ChatState> = {}): ChatState {
 const actions = {
   decidePermission: async () => {},
   answerQuestion: async () => {},
+  answerSecret: async () => true,
   decidePlan: async () => {},
   dismissCard: () => {},
   stopRun: async () => {},

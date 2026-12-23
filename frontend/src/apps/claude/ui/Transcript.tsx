@@ -76,7 +76,7 @@ import { railShown } from "../protocol/chat-rail";
 import { JumpButton } from "./JumpButton";
 import { MSG_LAND_PX, atEnd, downShown, downToMsg, landingSide, sideOf, upShown } from "./jumpTarget";
 import { animateScroll } from "./scrollAnim";
-import { openCardRows } from "./WaitingBar";
+import { openCardRows, waitingSecretLabel } from "./WaitingBar";
 import "../styles/transcript.css";
 
 /** T:12754 — how close to the tail re-arms the follow. */
@@ -171,6 +171,9 @@ export interface TranscriptProps {
   onLimitRetry?: () => void;
   /** A retry is in flight — the card's button is dead for its duration. */
   limitRetrying?: boolean;
+  /** A PER-MODEL limit's second action ("Switch to Opus"): move the composer to
+   *  another model and retry on it. Passed only while one is offered. */
+  limitSwitch?: { label: string; onPick: () => void };
   /**
    * THE FOLLOW FLAG, LENT OUT (T:12758, T:17211-17213).
    *
@@ -230,6 +233,7 @@ export const Transcript = memo(function Transcript({
   comebackPending,
   onLimitRetry,
   limitRetrying,
+  limitSwitch,
   followRef,
   onOpenCardVisible,
   jumpRef,
@@ -1425,7 +1429,7 @@ export const Transcript = memo(function Transcript({
                 ) : null}
                 <Turn
                   turn={turn}
-                  anchored={turn.role === "user" && !!flare && turn.uuid === flare}
+                  anchored={turn.role === "user" && !!flare && (turn.uuid === flare || !!turn.aliases?.includes(flare))}
                   {...(ti === state.turns.length - 1 && isLiveLastTurn(state.turns, state.status) ? { liveTail: true } : {})}
                   {...(turn.role === "error" && ti === state.turns.length - 1 && !state.trouble ? { offerFix: true } : {})}
                   {...(tail && tail.turnKey === turn.key ? { tail } : {})}
@@ -1471,6 +1475,7 @@ export const Transcript = memo(function Transcript({
                 {...(state.trouble.kind === "limit" && onLimitRetry
                   ? { onRetry: onLimitRetry, retryLabel: limitRetrying ? "Retrying\u2026" : LIMIT_RETRY_LABEL }
                   : {})}
+                {...(state.trouble.kind === "limit" && limitSwitch ? { switchModel: limitSwitch } : {})}
               />
             ) : null}
             {/* THE RECAP LINE, last in the log (after the error row, if any):
@@ -1497,7 +1502,7 @@ export const Transcript = memo(function Transcript({
                 actions={actions}
               />
               {state.working && !workingLineHidden(state.working, state.status, lastRowRunning && !hintOnLine) ? (
-                <WorkingLine working={state.working} status={state.status} onStop={onStop} showStop={showLineStop} tasks={state.tasks} bg={hintOnLine ? runControls : null} />
+                <WorkingLine working={state.working} status={state.status} onStop={onStop} showStop={showLineStop} tasks={state.tasks} waitingOn={waitingSecretLabel(state.permissions)} bg={hintOnLine ? runControls : null} />
               ) : null}
             </div>
           </>
@@ -1768,6 +1773,11 @@ function findTurn(log: HTMLElement | null, uuid: string): HTMLElement | null {
   if (!log) return null;
   for (const el of log.querySelectorAll<HTMLElement>(".turn[data-msg]"))
     if (el.dataset.msg === uuid) return el;
+  // An earlier copy of a message the usage limit made us send again, folded
+  // into the bubble that got answered (`data-msg-aliases`, D1707).
+  if (uuid)
+    for (const el of log.querySelectorAll<HTMLElement>(".turn[data-msg-aliases]"))
+      if ((el.dataset.msgAliases || "").split(" ").includes(uuid)) return el;
   return null;
 }
 

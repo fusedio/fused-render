@@ -454,7 +454,7 @@
   border-bottom: 1px solid var(--border);
 }
 .listing-snapshot-banner .listing-snapshot-sha {
-  font-family: ui-monospace, SFMono-Regular, monospace;
+  font-family: var(--app-font-mono, ui-monospace, SFMono-Regular, monospace);
   color: var(--fg);
 }
 .listing-snapshot-back {
@@ -486,7 +486,7 @@
   border-radius: 10px;
   padding: 14px 16px;
   color: var(--error-page-fg);
-  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-family: var(--app-font-mono, ui-monospace, Menlo, Consolas, monospace);
   font-size: 13px;
   white-space: pre-wrap;
   word-break: break-word;
@@ -616,7 +616,7 @@ body.embed:not(.snapshot) .preview-browse-chip:hover {
   color: var(--fg-muted);
   cursor: pointer;
   padding: 5px 8px;
-  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-family: var(--app-font-mono, ui-monospace, Menlo, Consolas, monospace);
   font-size: 12px;
 }
 
@@ -765,7 +765,7 @@ body.embed:not(.snapshot) .preview-browse-chip:hover {
   overflow-wrap: anywhere;
 }
 .access-denied-text code {
-  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-family: var(--app-font-mono, ui-monospace, Menlo, Consolas, monospace);
   font-size: 12px;
 }
 .access-denied .claude-health {

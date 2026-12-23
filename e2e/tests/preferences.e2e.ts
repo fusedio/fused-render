@@ -128,8 +128,12 @@ describe('Preferences', () => {
   // Plain locators (D1619, D1624): with the switch on the left bar's top is
   // the + alone — no Tasks door, no New task door, no Bots door (D1630:
   // "Open bots" is a row of the + menu); AI Models heads the Settings menu
-  // as "AI models" (D1623) and Community is a row of the tab bar's + menu.
-  test('with Tasks on the left on, the bar reads + at its top and Settings at its foot with no Bots door, and Bots, Models and Community are in the menus', async ({ app, browser, prefs }) => {
+  // as "AI models" (D1623), wearing the Beta badge (#3029), and Community is
+  // a row of the tab bar's + menu.
+  // The + menu's rows and the Community row of the tab bar's + have their own
+  // tests below; opening and closing them here first raced the + door's
+  // press-to-hold timing and the Settings menu (flaky).
+  test('with Tasks on the left on, the bar reads + at its top and Settings at its foot with no Bots door, and Models heads the Settings menu', async ({ app, browser, prefs }) => {
     void prefs;
     const plus = browser.locator('nav#sidebar button[data-rail-door="new-tab"]');
     const settings = browser.locator('nav#sidebar [aria-label="Preferences"]');
@@ -139,30 +143,6 @@ describe('Preferences', () => {
     await plus.waitFor();
     const order = [await y(plus), await y(settings)];
 
-    await plus.click();
-    // The bar's + is the Tasks list itself (D1629): the list's head rows, and
-    // no row with a list behind it. No Search row either (D1631): that is the
-    // tab bar's.
-    // D1630: "Open bots" stands under "Open tasks" — the bar has no Bots door.
-    // The menu's OWN rows (its direct children): the list under the hairline
-    // holds tasks and bots, whose titles and messages can say any word.
-    for (const name of ['New task in', 'Open tasks', 'Open bots']) {
-      await expect(browser.locator(`.ws-newmenu > [role="menuitem"]:has-text("${name}")`)).toBeVisible();
-    }
-    for (const name of ['Search', 'Local apps', 'Files']) {
-      await expect(browser.locator(`.ws-newmenu > [role="menuitem"]:has-text("${name}")`)).toHaveCount(0);
-    }
-    await plus.click();
-    await expect(browser.locator('.ws-newmenu')).toHaveCount(0);
-    // Community is the Local apps list's second head row, in the tab bar's +.
-    await browser.locator('.ws-strip-new').click();
-    await browser.locator('.ws-newmenu [role="menuitem"]:has-text("Local apps")').click();
-    const community = browser.locator('.ws-newmenu-nest [role="menuitem"]:has-text("Community")');
-    await community.waitFor();
-    await community.click();
-    // Wait for navigation to settle before opening another sidebar menu.
-    await browser.frameLocator('iframe[title="Community"]').getByRole('link', 'Installed').waitFor();
-
     await settings.click();
     const firstRow = browser.locator('.sidebar-prefs-menu > .context-menu-row:first-child [role="menuitem"]');
     await firstRow.waitFor();
@@ -171,7 +151,7 @@ describe('Preferences', () => {
     await expect(browser.locator('nav#sidebar [data-rail-door="bots"]')).toHaveCount(0);
     await expect(browser.locator('nav#sidebar [data-rail-door="tasks"]')).toHaveCount(0);
     await expect(browser.locator('nav#sidebar [data-rail-door="plus"]')).toHaveCount(0);
-    await expect(firstRow).toHaveText('AI models');
+    await expect(firstRow).toHaveText('AI models Beta');
     await expect(browser.locator('nav#sidebar a[aria-label="AI Models"]')).toHaveCount(0);
     await expect(browser.locator('nav#sidebar a[aria-label^="Community"]')).toHaveCount(0);
   });
@@ -571,10 +551,13 @@ describe('Preferences', () => {
   });
 
   // The tab bar's end (D1624): the + keeps 80px clear of the bar's right
-  // edge, and "Ask AI" stands in that room while the panel is closed (D1625).
-  test('with Tasks on the left on, the tab bar keeps 80px after the + and ends in Ask AI', async ({ app, browser, prefs }) => {
+  // edge, and "New task" stands at that room's end (D1625, D1710). Shown on
+  // Apps: Home, Tasks and Bots draw no "New task" (D1711).
+  test('with Tasks on the left on, the tab bar keeps 80px after the + and ends in New task', async ({ app, browser, prefs }) => {
     void prefs;
     await leftBarOn(app, browser);
+    await app.open('/apps');
+    await browser.locator('.ws-strip-ask').waitFor();
     const box = async (sel: string) => (await browser.locator(sel).boundingBox())!;
 
     const plus = await box('.ws-strip-new');

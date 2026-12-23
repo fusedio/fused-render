@@ -675,6 +675,16 @@ OPTIONS = {
             f"{_APP} records the microphone when a page you opened asks it "
             "to — a voice note, or narration over a screen recording."
         ),
+        # Listen in a browser tab (D1781 / SPEC BT-26): the `fused-apple-ai
+        # listen` helper (Contents/MacOS, so this bundle's plist is the one
+        # macOS reads) turns the call's audio into text with Apple's
+        # on-device SpeechAnalyzer. Same rule as the microphone key: a
+        # process touching speech recognition with no usage string is killed
+        # rather than asked.
+        "NSSpeechRecognitionUsageDescription": (
+            f"{_APP} turns call audio into text on this Mac when you turn "
+            "listening on in a browser tab."
+        ),
         # `fused.capture.audio({source: "system" | "both"})` on macOS 14.2+
         # records through a Core Audio process tap (SPEC §45). Same rule as
         # the microphone key: the OS kills a process that taps the system's

@@ -7,15 +7,17 @@ import type { Task } from "@platform/lib/api";
 import type { HomeSplit } from "@shell/claude-rail/claude-rail-lib";
 import { HomeCard, type HomeCardProps } from "./HomeCard";
 import { Lists } from "./Lists";
+import type { ReactNode } from "react";
 import { useLandingReads } from "./useLandingReads";
 
 export interface HomeProps extends HomeCardProps {
   /** The chats about this target, as TASKS — see `Lists`' own prop. */
   recent: Task[] | null;
-  /** The panel home's two sections (D1682; ClaudeChat `split`) and the rows
-   *  they are cut from — this target's and the second pane's. */
+  /** The rows the list draws: `recent`, and those of the folder's other chats
+   *  and of the projects below it (D1819). */
+  listed: Task[] | null;
+  /** The panel home's narrower place (D1682; ClaudeChat `homeCut`). */
   split?: HomeSplit | null;
-  splitRows?: Task[] | null;
   /** A recent row on THIS target becomes the current session in place. */
   onOpenSession(sessionId: string): void;
   /** …and a DRAFT row of either kind fills THIS card's composer with its words
@@ -31,22 +33,23 @@ export interface HomeProps extends HomeCardProps {
    *  in the list under it (Akshil, 2026-09-17: "never create a list item for a
    *  draft I already have in the composer"). */
   heldKey?: string | null;
+  /** The web tab's quick-action chips (D1748), drawn above the composer. */
+  actionsRow?: ReactNode;
 }
 
 export function Home({
   recent,
+  listed,
   split = null,
-  splitRows = null,
   onOpenSession,
   onFillDraft,
   listsDisabled,
   snapInvalidation,
   heldKey,
+  actionsRow,
   ...cardProps
 }: HomeProps) {
-  // The list draws the split's rows when there is one (D1682), less the held
-  // draft either way.
-  const listed = split ? splitRows : recent;
+  // Less the draft the composer holds.
   const shown = useMemo(
     () => (listed && heldKey ? listed.filter((t) => t.key !== heldKey) : listed),
     [listed, heldKey],
@@ -81,7 +84,7 @@ export function Home({
         {/* One 32px of air at the bottom of the column, one margin per block
             inside it (T:3245-3252). */}
         <div className="c-home-inner">
-          <HomeCard {...cardProps} heldKey={heldKey ?? null} />
+          <HomeCard {...cardProps} heldKey={heldKey ?? null} above={actionsRow} />
           <Lists
             file={cardProps.file}
             recent={shown}

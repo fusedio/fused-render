@@ -54,13 +54,23 @@ def rewrite_stores(old_root: str, new_root: str) -> bool:
             ("current_apps.json", _rewrite_current_apps),
             ("registered_apps.json", _rewrite_registered),
             ("app_recents.json", _rewrite_app_recents),
-            ("contrib/apps.json", _rewrite_contrib)):
+            ("contrib/apps.json", _rewrite_contrib),
+            ("browser profiles + web.json", _rewrite_browser)):
         try:
             fn(old_root, new_root)
         except Exception:  # noqa: BLE001 — the render path is behind this
             complete = False
             logger.exception("could not re-root %s after the app moved", label)
     return complete
+
+
+def _rewrite_browser(old_root: str, new_root: str) -> None:
+    """A browser profile folder renamed or moved (D1741 / D1742): the profile
+    registry's path and every web chat's home follow it."""
+    from fused_render.shell import browser_profiles, browser_sites
+
+    browser_profiles.rewrite_paths(old_root, new_root)
+    browser_sites.rewrite_paths(old_root, new_root)
 
 
 def _rewrite_contrib(old_root: str, new_root: str) -> None:

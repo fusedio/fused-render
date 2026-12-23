@@ -30,7 +30,9 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import os
+import secrets
 import signal
 import sys
 import threading
@@ -39,7 +41,9 @@ from pathlib import Path
 from types import SimpleNamespace
 from urllib.parse import urlsplit
 
+from fused_render import browser_policy as bp
 from fused_render import window_host_ipc, window_policy
+from fused_render.supervisor._linux import browser_gtk, browser_tabs
 
 EXIT_UNAVAILABLE = 3  # supervisor reads this as "fall back to the browser"
 
@@ -296,6 +300,19 @@ class Host:
             self.focus_or_open(url)
 
 
+def preference_browser_tabs(state_dir) -> bool:
+    """The Browser switch (`browser_enabled`, D1801; the old
+    `browser_tabs_enabled` while not yet folded) from prefs.json (off unless
+    true), read at each
+    `hello` so the Settings switch needs only the window reload it already
+    asks for."""
+    try:
+        data = json.loads((Path(state_dir) / "prefs.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    return isinstance(data, dict) and data.get("browser_enabled", data.get("browser_tabs_enabled")) is True
+
+
 def _is_blank(url: str | None) -> bool:
     return not url or url.strip().lower().startswith("about:")
 
@@ -337,6 +354,20 @@ def gpu_rendering_active() -> bool:
     set `WEBKIT_DISABLE_DMABUF_RENDERER` (WebKit reads any value other than
     "0" as "disable")."""
     return os.environ.get("WEBKIT_DISABLE_DMABUF_RENDERER", "0") == "0"
+
+
+CPU_PAINTING_VAR = "WEBKIT_SKIA_ENABLE_CPU_RENDERING"
+
+
+def default_cpu_painting() -> None:
+    """Have WebKit paint page content on the CPU unless the user chose
+    otherwise. With the default GPU painting, WebKitGTK 2.5x leaves parts of a
+    scrolling page unpainted: a band of the chat pane shows black until
+    something repaints it. CPU painting keeps the DMABUF renderer compositing
+    on the GPU, so scrolling stays fast. A value the user set is kept. The
+    web process inherits this process's
+    environment, so it must be set before the first view is created."""
+    os.environ.setdefault(CPU_PAINTING_VAR, "1")
 
 
 # Marks the page so its stylesheets can drop the opacity fades WebKitGTK's
@@ -383,6 +414,11 @@ class _Win:
 
     def __init__(self, window, view, frame_name: str) -> None:
         self.window, self.view, self.frame_name = window, view, frame_name
+        # Browser tabs (SPEC §58): the window's controller and its GTK half.
+        self.tabs = None
+        self.browser = None
+        # The time of the Ctrl+W press now held down, or None (WS-6).
+        self.close_key: int | None = None
 
 
 # How long `run_on_main` (set_enabled, quit) waits for the GTK thread. Strictly
@@ -413,6 +449,10 @@ class GtkBackend:
         self._version = __version__
         self._gpu_rendering = gpu_rendering_active()
         self._beat: float | None = None
+        self._state_dir = state_dir
+        self._browser_contexts = browser_gtk.BrowserContexts(
+            tk, state_dir, log, self._on_browser_download)
+        self._browsers: list = []
 
     # -- threading --
     def start_heartbeat(self) -> None:
@@ -498,23 +538,47 @@ class GtkBackend:
             view.get_user_content_manager().add_script(wk.UserScript(
                 _GPU_RENDERING_MARK, wk.UserContentInjectedFrames.TOP_FRAME,
                 wk.UserScriptInjectionTime.START, None, None))
+        nonce = secrets.token_hex(16)
+        ucm = view.get_user_content_manager()
+        ucm.register_script_message_handler(bp.HANDLER_NAME)
+        ucm.add_script(wk.UserScript(
+            browser_gtk.nonce_script(nonce), wk.UserContentInjectedFrames.TOP_FRAME,
+            wk.UserScriptInjectionTime.START, None, None))
         window = Gtk.Window()
         window.set_title("Fused Render")
         size = self._frames.get(frame_name)
         window.set_default_size(*( (size["w"], size["h"]) if size else _DEFAULT_SIZE))
         if size and size.get("x") is not None and size.get("y") is not None:
             window.move(size["x"], size["y"])  # honoured on X11; Wayland ignores it
-        window.add(view)
+        overlay = Gtk.Overlay()
+        overlay.add(view)
+        window.add(overlay)
         win = _Win(window, view, frame_name)
-        view.connect("decide-policy", self._on_decide_policy)
-        view.connect("create", self._on_create)
+        browser = browser_gtk.GtkBrowserBackend(
+            self.tk, win, overlay, self._browser_contexts, self.open_external, self._log)
+        tabs = browser_tabs.BrowserTabs(
+            browser, port=self._host().port,
+            allowed=lambda: preference_browser_tabs(self._state_dir))
+        browser.tabs = tabs
+        win.browser, win.tabs = browser, tabs
+        self._browsers.append(browser)
+        ucm.connect("script-message-received::" + bp.HANDLER_NAME,
+                    lambda _m, result: self._on_host_message(win, nonce, result))
+        view.connect("decide-policy", lambda v, d, t: self._on_decide_policy(win, v, d, t))
+        view.connect("create", lambda v, a: self._on_create(win, v, a))
         view.connect("close", lambda _v: window.destroy())
         view.connect("notify::title", lambda v, _p: window.set_title(v.get_title() or "Fused Render"))
         view.connect("permission-request", self._on_permission)
         view.connect("web-process-terminated", self._on_web_process_terminated)
+        # A new document in the shell view (a reload, a navigation): its
+        # browser tabs' views go with the old one; the new one says hello.
+        view.connect("load-changed", lambda _v, event: self._on_host_load(win, event))
         window.connect("delete-event", lambda _w, _e: self.save_frame(win) and False)
-        window.connect("destroy", lambda _w: self._host().window_closed(win))
+        window.connect("destroy", lambda _w: self._on_window_destroyed(win))
         window.connect("key-press-event", lambda _w, e: self._on_key(win, e))
+        window.connect("key-release-event", lambda _w, e: self._on_key_up(win, e))
+        window.connect("focus-out-event", lambda _w, _e: self._on_key_up(win))
+        window.connect_after("key-press-event", lambda _w, e: self._on_key_after(win, e))
         view.connect("button-press-event", lambda _v, e: self._on_button(win, e))
         view.load_uri(url)
         return win
@@ -567,20 +631,131 @@ class GtkBackend:
     # -- signals --
     def _on_key(self, win: _Win, event) -> bool:
         Gdk = self.tk.Gdk
+        tabs = win.tabs
+        closing = self._is_close_key(event)
+        if closing and win.close_key is None:
+            win.close_key = event.time
+        held = closing and self._close_key_held(win, event)
+        if tabs is not None and tabs.enabled:
+            # The shell's own combos (Ctrl+T, Ctrl+W, Ctrl+L, the search key)
+            # are taken before a web page that has the keyboard sees them.
+            if tabs.takes_key(browser_gtk.combo_of_event(self.tk, event), repeat=held):
+                return True
         ctrl = bool(event.state & Gdk.ModifierType.CONTROL_MASK)
         alt = bool(event.state & Gdk.ModifierType.MOD1_MASK)
         key = event.keyval
+        # Reload and history act on the page on screen: a browser tab's view
+        # while one is shown, the shell's own page otherwise.
+        target = (tabs.active() if tabs is not None and tabs.enabled else None)
+        view = target.view if target is not None else win.view
         if key == Gdk.KEY_F5 or (ctrl and key == Gdk.KEY_r):
-            win.view.reload()
+            view.reload()
         elif alt and key == Gdk.KEY_Left:
-            win.view.go_back()
+            view.go_back()
         elif alt and key == Gdk.KEY_Right:
-            win.view.go_forward()
-        elif ctrl and key == Gdk.KEY_w:
-            win.window.close()
+            view.go_forward()
+        elif closing and not (tabs is not None and tabs.enabled):
+            # With browser tabs on, Ctrl+W is the shell's (close the tab; with
+            # one tab left the shell closes the window). Off, it is the page's
+            # while the window has a strip of tabs (SPEC §56 WS-6), and what
+            # the page leaves comes back in `_on_key_after`.
+            if window_policy.lists_tabs(win.view.get_uri()):
+                return False
+            # Still held down from the press that closed the last tab: that
+            # press was for the tab, not the window.
+            if not held:
+                win.window.close()
         else:
             return False
         return True
+
+    def _is_close_key(self, event) -> bool:
+        """Ctrl+W: by what it types (Caps Lock too), or by the physical key on
+        a layout that types no Latin letters (evdev/X11 keycode 25)."""
+        Gdk = self.tk.Gdk
+        mods = Gdk.ModifierType
+        if not event.state & mods.CONTROL_MASK or event.state & (mods.SHIFT_MASK | mods.MOD1_MASK):
+            return False
+        if event.keyval in (Gdk.KEY_w, Gdk.KEY_W):
+            return True
+        return event.keyval > 127 and event.hardware_keycode == 25
+
+    def _close_key_held(self, win: _Win, event) -> bool:
+        """An auto-repeat of the held Ctrl+W. The page hands an unused press
+        back as the same event, its time unchanged: not a repeat."""
+        return win.close_key is not None and event.time != win.close_key
+
+    def _on_key_up(self, win: _Win, event=None) -> bool:
+        """W let go, or the window left (its release goes elsewhere): the next
+        Ctrl+W is a new press."""
+        if (event is None or event.keyval in (self.tk.Gdk.KEY_w, self.tk.Gdk.KEY_W)
+                or event.hardware_keycode == 25):
+            win.close_key = None
+        return False
+
+    def _on_key_after(self, win: _Win, event) -> bool:
+        """Keys the focused page did not use: Ctrl+W (an app's own page in a
+        tab had the keyboard) asks the shell to close its shown tab (WS-6);
+        Ctrl+ / Ctrl− zoom the web page that has the keyboard (BT-12)."""
+        Gdk = self.tk.Gdk
+        if not event.state & Gdk.ModifierType.CONTROL_MASK:
+            return False
+        key = event.keyval
+        if self._is_close_key(event):
+            if self._close_key_held(win, event):
+                return True  # one press, one tab
+            if window_policy.lists_tabs(win.view.get_uri()):
+                win.browser.emit(window_policy.host_close_script())
+            else:  # Home alone, browser tabs on: `_on_key` left it to the page
+                win.window.close()
+            return True
+        tabs = win.tabs
+        if tabs is None or not tabs.enabled:
+            return False
+        if key in (Gdk.KEY_plus, Gdk.KEY_equal, Gdk.KEY_KP_Add):
+            return tabs.zoom_keyboard_view(1)
+        if key in (Gdk.KEY_minus, Gdk.KEY_KP_Subtract):
+            return tabs.zoom_keyboard_view(-1)
+        return False
+
+    # -- browser tabs --
+    def _on_host_message(self, win: _Win, nonce: str, result) -> None:
+        try:
+            body = browser_gtk.strip_nonce(browser_gtk.message_text(result), nonce)
+        except Exception:  # noqa: BLE001 - not a string: dropped like any malformed message
+            return
+        if body is None or win.tabs is None:
+            return
+        # Only the app's own document is the controller: a page the shell
+        # navigated to also runs the nonce script and can read the nonce.
+        if not self._is_own_uri(win.view.get_uri()):
+            return
+        win.tabs.message(body)
+
+    def _is_own_uri(self, uri) -> bool:
+        parts = urlsplit(uri or "")
+        try:
+            port = parts.port
+        except ValueError:
+            return False
+        return window_policy.is_own_origin(parts.hostname, port, self._host().port)
+
+    def _on_host_load(self, win: _Win, event) -> None:
+        if event == self.tk.WebKit2.LoadEvent.COMMITTED and win.tabs is not None:
+            win.tabs.host_gone()
+
+    def _on_window_destroyed(self, win: _Win) -> None:
+        if win.tabs is not None:
+            win.tabs.host_gone()
+        if win.browser in self._browsers:
+            self._browsers.remove(win.browser)
+        self._host().window_closed(win)
+
+    def _on_browser_download(self, _context, download) -> None:
+        for browser in self._browsers:
+            if browser.download_started(download):
+                break
+        download.connect("decide-destination", self._on_decide_destination)
 
     def _on_button(self, win: _Win, event) -> bool:
         # The mouse's side buttons (X11/evdev 8 and 9). WebKitGTK does not map
@@ -595,7 +770,7 @@ class GtkBackend:
             return False
         return True
 
-    def _on_decide_policy(self, view, decision, decision_type) -> bool:
+    def _on_decide_policy(self, win: _Win, view, decision, decision_type) -> bool:
         wk = self.tk.WebKit2
         host = self._host()
         T = wk.PolicyDecisionType
@@ -614,7 +789,8 @@ class GtkBackend:
                 decision.use()
             else:
                 decision.ignore()
-                host.popup(url, verdict)
+                if not self._open_in_tab(win, url, verdict):
+                    host.popup(url, verdict)
             return True
         if decision_type == T.RESPONSE:
             if not decision.is_main_frame_main_resource():
@@ -630,13 +806,20 @@ class GtkBackend:
             return True
         return False
 
-    def _on_create(self, view, navigation_action):
+    @staticmethod
+    def _open_in_tab(win: _Win, url: str, verdict: str) -> bool:
+        """An external web link goes to a browser tab of this window when
+        browser tabs are on; False leaves it to the system browser."""
+        return (verdict == "open_external" and win.tabs is not None
+                and win.tabs.open_tab(url))
+
+    def _on_create(self, win: _Win, view, navigation_action):
         # window.open() / target=_blank that did not pass through decide-policy:
         # route it by the same rule, never hand WebKit a second web view.
         url = navigation_action.get_request().get_uri()
         host = self._host()
         verdict = map_new_window(url, host.port)
-        if verdict != "ignore":
+        if verdict != "ignore" and not self._open_in_tab(win, url, verdict):
             host.popup(url, verdict)
         return None
 
@@ -658,6 +841,9 @@ class GtkBackend:
         return True
 
     def _on_web_process_terminated(self, view, reason) -> None:
+        for browser in self._browsers:
+            if browser.tabs is not None and browser._win.view is view:
+                browser.tabs.host_gone()
         self._log(f"web process terminated ({reason.value_nick}) at {view.get_uri()}")
         url = view.get_uri() or ""
         media = ("<p>If this page plays audio or video, this system's WebKitGTK may "
@@ -702,6 +888,11 @@ def main(argv: list[str] | None = None) -> int:
     def log(message: str) -> None:
         print(f"window-host: {message}", file=sys.stderr, flush=True)
 
+    # The browser tabs' controller reports through `logging`: onto this
+    # process's stderr, where `log` goes.
+    logging.basicConfig(level=logging.INFO, stream=sys.stderr,
+                        format="window-host: %(message)s")
+    default_cpu_painting()
     try:
         tk = load_toolkit()
     except ToolkitUnavailable as error:

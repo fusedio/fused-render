@@ -3,6 +3,8 @@ import { appLandingUrl } from "@platform/lib/appLanding";
 import { chatUrl } from "@platform/lib/queue";
 import { owedNow } from "@platform/lib/workspace-bridge";
 import {
+  panelWebLinkUrl,
+  webLinkProfile,
   adoptLegacyRight,
   adoptedRun,
   botsOpenListener,
@@ -32,11 +34,15 @@ import {
   panelLayout,
   normalizeOpenUrl,
   pageUrlOf,
+  hostStateWithWebTab,
+  hostUrlWithWebTab,
   parseHostUrl,
   isTabsListUrl,
   isPinnableUrl,
   cleanPins,
   mergePins,
+  reconcilePins,
+  planReopen,
   hostOnHome,
   deskOpenStamp,
   bootOpenStamp,
@@ -46,8 +52,10 @@ import {
   blankChat,
   homeFollowsTab,
   placeOfUrl,
+  withTabChat,
   openMovesTab,
   planOpen,
+  annotatePageOf,
   hopStaysInTab,
   sameUrl,
   reloadPendingArms,
@@ -74,14 +82,36 @@ import {
   tabLabel,
   type RightView,
   pageIsKept,
+  BROWSER_URL,
+  isBrowserUrl,
+  samePath,
+  samePin,
+  samePinnedPage,
   frameHeldAt,
   framesToSync,
   holdFrameSize,
   releaseFrameSize,
 } from "./workspace-lib";
+import { browserPageUrl, START_PAGE_URL, startPageUrl } from "./browser/browser-lib";
+import { setProfilesStateForTests } from "@platform/lib/browser-profiles";
 
 const FILE = "/explorer/view/Users/me/a.html";
 const FOLDER = "/explorer/view/Users/me/dir";
+
+describe("hostUrlWithWebTab (Browser switched on, D1818)", () => {
+  test("one web tab more, shown, on the start page; none when one is there or pinned", () => {
+    const url = buildHostUrl(["/home", "/tasks"], 1, "chat:abc", 2);
+    const next = hostUrlWithWebTab(url)!;
+    expect(parseHostUrl(next)).toEqual({ tabs: ["/home", "/tasks", startPageUrl()], active: 2, right: "chat:abc", pinned: 2 });
+    expect(hostUrlWithWebTab(next)).toBeNull();
+    const state = { idx: 3, wsActive: 1, wsIds: ["a", "b"], wsTitles: ["", "Tasks"], wsPlaces: [null, null], wsPins: [null, null] };
+    expect(hostStateWithWebTab(state, url)).toEqual({
+      idx: 3, wsActive: 2, wsIds: ["a", "b", expect.any(String)], wsTitles: ["", "Tasks", ""], wsPlaces: [null, null, null], wsPins: [null, null, null],
+    });
+    expect(hostStateWithWebTab(null, url)).toBeNull();
+    expect(hostUrlWithWebTab(url, ["/bots", browserPageUrl("https://a.com/")])).toBeNull();
+  });
+});
 
 describe("samePage", () => {
   test("pathname only: query and hash do not make another page", () => {
@@ -733,6 +763,24 @@ describe("classifyNav", () => {
       view: { kind: "chat", file: "/Users/me/a.html", query: "session_id=s2" },
     });
   });
+  test("_pane=both marks the door as wanting the file on the left too", () => {
+    expect(classifyNav("/explorer/view/Users/me/dir?_side=claude&_pane=both&session_id=s1")).toEqual({
+      side: "right",
+      both: true,
+      view: { kind: "chat", file: "/Users/me/dir", query: "session_id=s1" },
+    });
+    // The marker is the door's, not the chat's: it never rides the panel query.
+    expect(classifyNav("/explorer/view/Users/me/a.html?_mode=claude&_pane=both&session_id=s2")).toEqual({
+      side: "right",
+      both: true,
+      view: { kind: "chat", file: "/Users/me/a.html", query: "session_id=s2" },
+    });
+    // Any other value is no ask, and the door stays panel-only.
+    expect(classifyNav("/explorer/view/Users/me/dir?_side=claude&_pane=one&session_id=s1")).toEqual({
+      side: "right",
+      view: { kind: "chat", file: "/Users/me/dir", query: "session_id=s1" },
+    });
+  });
   test("Git is the page's own mode: left (WS-25)", () => {
     expect(classifyNav("/explorer/view/Users/me/dir?_side=git")).toEqual({ side: "left" });
     expect(classifyNav("/explorer/view/Users/me/a.py?_mode=git")).toEqual({ side: "left" });
@@ -770,6 +818,12 @@ describe("classifyNav", () => {
 describe("splitArrival", () => {
   test("a chat pane on a folder: right chat, the tab keeps the folder", () => {
     expect(splitArrival(FOLDER + "?sort=name&_side=claude&session_id=s1")).toEqual({
+      keep: FOLDER + "?sort=name",
+      right: { kind: "chat", file: "/Users/me/dir", query: "session_id=s1" },
+    });
+  });
+  test("_pane=both is spent in the split: the chat goes right, the tab keeps the folder without it", () => {
+    expect(splitArrival(FOLDER + "?sort=name&_side=claude&_pane=both&session_id=s1")).toEqual({
       keep: FOLDER + "?sort=name",
       right: { kind: "chat", file: "/Users/me/dir", query: "session_id=s1" },
     });
@@ -1677,6 +1731,145 @@ describe("a window opened on an app or a canvas stamps it once (bootOpenStamp)",
   });
 });
 
+describe("browser tabs (SPEC §58)", () => {
+  const A = browserPageUrl("https://a.com/x");
+  const A2 = browserPageUrl("https://a.com/y");
+  const B = browserPageUrl("https://b.org/");
+
+  test("a browser tab's page is a shell route of its own", () => {
+    expect(isSpaUrl(A)).toBe(true);
+    expect(isBrowserUrl(A)).toBe(true);
+    expect(isBrowserUrl(BROWSER_URL)).toBe(true);
+    expect(isBrowserUrl("/browserx")).toBe(false);
+    expect(isBrowserUrl(FILE)).toBe(false);
+  });
+
+  test("its query IS the page: two web pages are two pages, one is itself", () => {
+    expect(samePath(A, A)).toBe(true);
+    expect(samePage(A, A)).toBe(true);
+    expect(samePath(A, A2)).toBe(false);
+    expect(samePath(A, BROWSER_URL)).toBe(false);
+  });
+
+  test("profiles (D1741): one web page in two profiles is two pages; the chat and an adopted view never count", () => {
+    const P1 = "bp_000000000001";
+    const P2 = "bp_000000000002";
+    const row = (id: string, name: string) => ({ id, name, colour: "blue", letter: name[0], path: "/f/" + name, sites: [], site_count: 0, missing: false });
+    setProfilesStateForTests({ status: "ready", data: { supported: true, default: P1, last_used: null, profiles: [row(P1, "Personal"), row(P2, "Work")] } });
+    try {
+      const inWork = browserPageUrl("https://a.com/x", { profile: P2 });
+      expect(samePath(A, inWork)).toBe(false);
+      expect(samePath(inWork, browserPageUrl("https://a.com/x", { profile: P2, chat: "s1", adopt: "p4" }))).toBe(true);
+      // No profile reads as the default one.
+      expect(samePath(A, browserPageUrl("https://a.com/x", { profile: P1 }))).toBe(true);
+      expect(samePath(BROWSER_URL, browserPageUrl(null, { profile: P1 }))).toBe(true);
+      expect(samePath(BROWSER_URL, browserPageUrl(null, { profile: P2 }))).toBe(false);
+      // A pinned browser tab still browses freely, in any profile.
+      expect(samePinnedPage(A, inWork)).toBe(true);
+      // The start mark (D1740) is not part of the page.
+      expect(samePath(startPageUrl(P2), browserPageUrl(START_PAGE_URL, { profile: P2 }))).toBe(true);
+      expect(samePath(startPageUrl(null), browserPageUrl(START_PAGE_URL, { profile: P1 }))).toBe(true);
+      expect(samePath(startPageUrl(P1), startPageUrl(P2))).toBe(false);
+    } finally {
+      setProfilesStateForTests({});
+    }
+  });
+
+  test("a web chat's door (D1742): its attached tab, else the active blank tab of its profile, else a new tab", () => {
+    const P1 = "bp_000000000001";
+    const P2 = "bp_000000000002";
+    const row = (id: string, name: string) => ({ id, name, colour: "blue", letter: name[0], path: "/f/" + name, sites: [], site_count: 0, missing: false });
+    setProfilesStateForTests({ status: "ready", data: { supported: true, default: P1, last_used: null, profiles: [row(P1, "Personal"), row(P2, "Work")] } });
+    try {
+      const door = browserPageUrl("https://b.com/last", { profile: P2, chat: "s1" });
+      const attached = browserPageUrl("https://c.com/moved", { profile: P2, chat: "s1" });
+      // The tab attached to the chat is shown, wherever it has moved since.
+      expect(planOpen(["/home", A, attached], door, 1)).toEqual({ kind: "activate", index: 2, navigate: false });
+      // An active blank tab of the same profile takes it; one of another
+      // profile, one on a page, or one attached to another chat does not.
+      expect(planOpen(["/home", browserPageUrl(null, { profile: P2 })], door, 1)).toEqual({ kind: "activate", index: 1, navigate: true });
+      expect(planOpen(["/home", browserPageUrl(null, { profile: P1 })], door, 1)).toEqual({ kind: "append" });
+      expect(planOpen(["/home", A], door, 1)).toEqual({ kind: "append" });
+      expect(planOpen(["/home", browserPageUrl(null, { profile: P2, chat: "s9" })], door, 1)).toEqual({ kind: "append" });
+      // A blank tab that is not the active one is never taken over.
+      expect(planOpen(["/home", browserPageUrl(null, { profile: P2 })], door, 0)).toEqual({ kind: "append" });
+      // An untouched start page (D1740) is blank here; once the reader moved
+      // on (no mark), or in another profile, it is a page like any other.
+      expect(planOpen(["/home", startPageUrl(P2)], door, 1)).toEqual({ kind: "activate", index: 1, navigate: true });
+      expect(planOpen(["/home", browserPageUrl(START_PAGE_URL, { profile: P2 })], door, 1)).toEqual({ kind: "append" });
+      expect(planOpen(["/home", startPageUrl(P1)], door, 1)).toEqual({ kind: "append" });
+    } finally {
+      setProfilesStateForTests({});
+    }
+  });
+
+  test("a web tab's place (its profile folder, D1742) is never the page a note is made on", () => {
+    const page = annotatePageOf(A, "a.com", { kind: "folder", dir: "/ws/browser/Work", file: "/ws/browser/Work/a.com.fusedsite" }, null);
+    expect(page.path).toBeNull();
+    expect(page.kind).toBe("page");
+  });
+
+  test("a web page always opens a new tab: never the tab on screen, never another browser tab", () => {
+    expect(planOpen(["/home", FOLDER], A, 1)).toEqual({ kind: "append" });
+    expect(planOpen(["/home", A], A, 1)).toEqual({ kind: "append" });
+    expect(planOpen(["/home", A], BROWSER_URL, 0)).toEqual({ kind: "append" });
+    expect(planOpen(["/home", BROWSER_URL], BROWSER_URL)).toEqual({ kind: "append" });
+    // The + menu's Browser (D1740): every start page reads alike, and each
+    // press is still a new tab.
+    expect(planOpen(["/home", startPageUrl(null)], startPageUrl(null), 1)).toEqual({ kind: "append" });
+    expect(planOpen(["/home", startPageUrl("bp_000000000002")], startPageUrl("bp_000000000002"), 1)).toEqual({ kind: "append" });
+  });
+
+  test("a tab going where another browser tab is never yields to it", () => {
+    expect(tabAlreadyOn(["/home", A, B], 2, A)).toBe(-1);
+    expect(tabAlreadyOn(["/home", A, FOLDER], 2, A)).toBe(-1);
+    // Every other page keeps its rule.
+    expect(tabAlreadyOn(["/home", FOLDER, A], 2, FOLDER)).toBe(1);
+  });
+
+  test("a pinned browser tab browses freely; a pinned page is still left for one", () => {
+    expect(samePinnedPage(A, B)).toBe(true);
+    expect(samePinnedPage(BROWSER_URL, A)).toBe(true);
+    expect(samePinnedPage("/home", A)).toBe(false);
+    expect(samePinnedPage(A, "/home")).toBe(false);
+  });
+
+  test("each web page is a pin of its own, and a pin that browsed on is still that pin (D1796)", () => {
+    const X = browserPageUrl("https://elsewhere.example/");
+    expect(samePin(A, B)).toBe(false);
+    expect(samePin(A, A)).toBe(true);
+    expect(cleanPins([A, B, A])).toEqual([A, B]);
+    // The tab pinned on A now shows B, the one pinned on B shows X.
+    const tabs = [
+      { id: "a", url: B, pinned: true, pin: A },
+      { id: "b", url: X, pinned: true, pin: B },
+    ];
+    expect(reconcilePins(tabs, [A, B]).pins).toEqual([{ id: "a" }, { id: "b" }]);
+    expect(reconcilePins(tabs, [B])).toEqual({ pins: [{ id: "b" }], normals: [], orphans: ["a"] });
+    // After a reload which pin a tab is, is not known: by page, then in order.
+    const fresh = tabs.map(({ id, url, pinned }) => ({ id, url, pinned }));
+    expect(reconcilePins([fresh[1]], [A]).pins).toEqual([{ id: "b" }]);
+    // …and a browsed-on pin of the URL is no new pin; one more than the list has is.
+    expect(mergePins([A, B], [A, X])).toEqual([A, B]);
+    expect(mergePins([A], [A, X])).toEqual([A, X]);
+    expect(mergePins([], [A, B])).toEqual([A, B]);
+    // Reopened by the page it was on: another pin only when that pin shows it.
+    const closed = { url: B, index: 2, pinned: true };
+    expect(planReopen(["/home", B], 2, closed, ["/home", A])).toEqual({ kind: "insert", at: 2, pinned: true });
+    expect(planReopen(["/home", X], 2, closed, ["/home", B])).toEqual({ kind: "insert", at: 2, pinned: false });
+    expect(planReopen(["/home", B], 2, closed, ["/home", B])).toEqual({ kind: "activate", index: 1 });
+  });
+
+  test("kind and label: the globe, the page's title, else its site, else Browser", () => {
+    expect(tabKind(A)).toBe("web");
+    expect(tabKind(BROWSER_URL)).toBe("web");
+    expect(tabLabel(A, "Example Domain – Fused", "Fused")).toBe("Example Domain");
+    expect(tabLabel(browserPageUrl("https://www.example.com/"), "", "Fused")).toBe("example.com");
+    expect(tabLabel(BROWSER_URL, "", "Fused")).toBe("Browser");
+    expect(tabLabel(BROWSER_URL, "Browser – Fused", "Fused")).toBe("Browser");
+  });
+});
+
 describe("one tab per settings page and section (owner, 2026-12-04)", () => {
   test("a settings page whose own section moved its address is still its tab", () => {
     const urls = ["/home", "/preferences?s=claude"];
@@ -1806,5 +1999,57 @@ describe("panelPinMigration: the stored `_panel` pin takes its landing's spellin
     expect(panelPinMigration(["/explorer/view/a"], [], panel, "/explorer/view/home/me")).toEqual([]);
     expect(panelPinMigration(null, [], panel, "/explorer/view/home/me")).toEqual([]);
     expect(panelPinMigration(["/explorer/view/x"], [], "/explorer/view/x", "/explorer/view/y")).toEqual([]);
+  });
+});
+
+
+describe("a web link in the right panel's chat (D1742)", () => {
+  const click = (over: Partial<Parameters<typeof panelWebLinkUrl>[0]> = {}) => ({
+    type: "click",
+    button: 0,
+    metaKey: false,
+    ctrlKey: false,
+    altKey: false,
+    defaultPrevented: false,
+    href: "https://en.wikipedia.org/wiki/Cat",
+    resolved: "https://en.wikipedia.org/wiki/Cat",
+    download: false,
+    ...over,
+  });
+  test("a plain click, a modified click or the middle button opens it by the open rule", () => {
+    expect(panelWebLinkUrl(click())).toBe("https://en.wikipedia.org/wiki/Cat");
+    expect(panelWebLinkUrl(click({ metaKey: true }))).toBe("https://en.wikipedia.org/wiki/Cat");
+    expect(panelWebLinkUrl(click({ type: "auxclick", button: 1 }))).toBe("https://en.wikipedia.org/wiki/Cat");
+  });
+  test("left alone: taken by a component, Alt, a download, not http(s), the right button", () => {
+    expect(panelWebLinkUrl(click({ defaultPrevented: true }))).toBeNull();
+    expect(panelWebLinkUrl(click({ altKey: true }))).toBeNull();
+    expect(panelWebLinkUrl(click({ download: true }))).toBeNull();
+    expect(panelWebLinkUrl(click({ href: "file:///tmp/x", resolved: "file:///tmp/x" }))).toBeNull();
+    expect(panelWebLinkUrl(click({ href: "mailto:a@b.c", resolved: "mailto:a@b.c" }))).toBeNull();
+    expect(panelWebLinkUrl(click({ type: "auxclick", button: 2 }))).toBeNull();
+  });
+  test("its profile: the panel's web chat's from the host's own document, else none (the last used)", () => {
+    expect(webLinkProfile(true, "bp_000000000002")).toBe("bp_000000000002");
+    expect(webLinkProfile(true, null)).toBeNull();
+    expect(webLinkProfile(false, "bp_000000000002")).toBeNull();
+  });
+});
+
+describe("a browser tab's place (D1816)", () => {
+  const dir = "/ws/browser/Personal/reddit.com";
+  const url = "/browser?url=" + encodeURIComponent("https://www.reddit.com/r/x");
+
+  test("carries the chat its address is attached to; any other tab's as it is", () => {
+    const place = { kind: "folder" as const, dir };
+    expect(withTabChat(url + "&chat=s1", place)).toEqual({ ...place, chat: "s1" });
+    expect(withTabChat(url, place)).toBe(place);
+    expect(withTabChat(FOLDER, place)).toBe(place);
+    expect(withTabChat(url + "&chat=s1", null)).toBeNull();
+  });
+
+  test("one kept from before, its site a file, reads as the site's folder", () => {
+    expect(asRailPlace({ kind: "folder", dir: "/ws/browser/Personal", file: dir + ".fusedsite" })).toEqual({ kind: "folder", dir });
+    expect(asRailPlace({ kind: "folder", dir: "/ws/a", file: "/ws/a/b.md" })).toEqual({ kind: "folder", dir: "/ws/a", file: "/ws/a/b.md" });
   });
 });

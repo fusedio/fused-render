@@ -45,6 +45,12 @@ export interface Config {
   // always true off Windows, and on Windows only with pywinpty installed (the
   // `[cli]` extra). Absent from an older server: treated as available.
   terminal_available?: boolean;
+  // Do web links open as browser tabs (the Browser switch, D1801; SPEC §58)? Here,
+  // not only in Prefs, because the shell decides before its first render.
+  // Absent (older server) reads as off.
+  browser_tabs_enabled?: boolean;
+  // "Assisted calls and suggested actions" under it (D1815), for the same reason.
+  browser_assist_enabled?: boolean;
   // Self-update state (fused_render/update/mac.py) — present only when the
   // packaged mac app started the update manager; absent on dev servers and
   // the Linux package (it updates through its supervisor).
@@ -98,6 +104,8 @@ export interface FsEntry {
   // entry (for a folder: anything beneath it). Independent of `git`. Absent
   // when zero, no upstream, or not in a repo.
   git_ahead?: number;
+  /** A web site's folder in a browser profile: its menu opens the site (D1816). */
+  site?: boolean;
 }
 
 export type GitEntryStatus = "conflicted" | "modified" | "untracked" | "staged";
@@ -274,7 +282,7 @@ export async function getJson<T>(
 // plumbing in its own function — `Content-Type` is only sent when there
 // actually is a JSON body.
 export async function mutateJson<T>(
-  method: "PUT" | "POST" | "DELETE",
+  method: "PUT" | "POST" | "PATCH" | "DELETE",
   url: string,
   body?: unknown,
   opts?: { signal?: AbortSignal; headers?: Record<string, string> },
@@ -1706,6 +1714,9 @@ export interface Prefs {
   // The in-chat recap fold (`chat_recap_enabled`, shell/prefs.py; DEFAULT ON).
   // Optional: absent (an older server) reads as on, like the server's default.
   chat_recap?: { enabled: boolean };
+  // Blocked tasks retry themselves (`auto_retry_blocked`, shell/prefs.py;
+  // DEFAULT ON, D1717). Optional: absent (an older server) reads as on.
+  auto_retry?: { enabled: boolean };
   // The Santa hat and header snow, Dec 1 – Jan 7 (`holiday_decorations_enabled`,
   // shell/prefs.py; DEFAULT ON, D1683). Optional: absent (an older server) reads as on.
   holiday_decorations?: { enabled: boolean };
@@ -1713,6 +1724,19 @@ export interface Prefs {
   // (`canvas_shot_slow_fallback_enabled`, shell/prefs.py; off by default).
   // Optional: absent (older server) reads as off.
   canvas_shot?: { slow_fallback: boolean };
+  // The one Experimental "Browser" switch (`browser_enabled`, D1801,
+  // shell/prefs.py; off by default): browser tabs, the Chromium engine for
+  // windows, learning from browsing, suggestion pills and every call
+  // feature. `linux`: this Linux app's native windows draw the tabs.
+  // Optional: absent (older server) reads as off.
+  browser?: { enabled: boolean; linux?: boolean };
+  // Under Browser: calls and suggestions (`browser_assist_enabled`, D1815; off by default).
+  browser_assist?: { enabled: boolean };
+  // Under that: remember voices across calls (`browser_listen_voices_enabled`, D1798; off by default).
+  // `stored`: sent only while Assisted calls and suggested actions is off and voices are still saved (D1815).
+  browser_listen_voices?: { enabled: boolean; stored?: boolean };
+  // Under that: call lookups' model (`browser_call_lookup_model`, D1800).
+  browser_call_lookup?: { model: "fast" | "smarter" };
   // Stable AI titles: Tasks rows titled only by the stable `title` (`task_summary_titles_enabled`,
   // shell/prefs.py; off by default). Optional: absent reads as off.
   task_summary_titles?: { enabled: boolean };
@@ -2239,15 +2263,6 @@ export function putSpotlightAppsEnabled(enabled: boolean): Promise<Prefs> {
   return putJson<Prefs>("/api/prefs", { spotlight_apps_enabled: enabled });
 }
 
-export function putChromiumWindowsEnabled(enabled: boolean): Promise<Prefs> {
-  return putJson<Prefs>("/api/prefs", { chromium_windows_enabled: enabled });
-}
-
-/** Close every app window and open one Home window on the current engine. */
-export function reopenChromiumWindows(): Promise<ChromiumWindowsState> {
-  return postJson<ChromiumWindowsState>("/api/prefs/chromium/reopen-windows", {});
-}
-
 export function putAppSharingEnabled(enabled: boolean): Promise<Prefs> {
   return putJson<Prefs>("/api/prefs", { app_sharing_enabled: enabled });
 }
@@ -2296,12 +2311,60 @@ export function putChatRecapEnabled(enabled: boolean): Promise<Prefs> {
   return putJson<Prefs>("/api/prefs", { chat_recap_enabled: enabled });
 }
 
+export function putAutoRetryBlocked(enabled: boolean): Promise<Prefs> {
+  return putJson<Prefs>("/api/prefs", { auto_retry_blocked: enabled });
+}
+
 export function putHolidayDecorationsEnabled(enabled: boolean): Promise<Prefs> {
   return putJson<Prefs>("/api/prefs", { holiday_decorations_enabled: enabled });
 }
 
 export function putCanvasShotSlowFallbackEnabled(enabled: boolean): Promise<Prefs> {
   return putJson<Prefs>("/api/prefs", { canvas_shot_slow_fallback_enabled: enabled });
+}
+
+/** The "Browser" switch (`browser_enabled`, D1801). */
+export function putBrowserEnabled(enabled: boolean): Promise<Prefs> {
+  return putJson<Prefs>("/api/prefs", { browser_enabled: enabled });
+}
+
+/** "Assisted calls and suggested actions" under it (`browser_assist_enabled`, D1815). */
+export function putBrowserAssistEnabled(enabled: boolean): Promise<Prefs> {
+  return putJson<Prefs>("/api/prefs", { browser_assist_enabled: enabled });
+}
+
+/** "Call lookups: Fast / Smarter" (`browser_call_lookup_model`, D1800). */
+export function putBrowserCallLookupModel(model: "fast" | "smarter"): Promise<Prefs> {
+  return putJson<Prefs>("/api/prefs", { browser_call_lookup_model: model });
+}
+
+/** "Remember voices across calls" (`browser_listen_voices_enabled`, D1798). */
+export function putBrowserListenVoicesEnabled(enabled: boolean): Promise<Prefs> {
+  return putJson<Prefs>("/api/prefs", { browser_listen_voices_enabled: enabled });
+}
+
+/** One remembered voice (D1798): a name and when it was last heard, never the signature. */
+export interface ListenVoice {
+  profile: string;
+  profile_name: string;
+  name: string;
+  last: number;
+  site: string;
+}
+
+/** The remembered voices of every profile; empty while remembering is off. */
+export function fetchListenVoices(): Promise<{ voices: ListenVoice[] }> {
+  return getJson<{ voices: ListenVoice[] }>("/api/browser/listen/voices");
+}
+
+/** "Forget all voices", or one person's (`profile` + `name`), D1798. */
+export function forgetListenVoices(one?: { profile: string; name: string }): Promise<{ forgotten: number }> {
+  return postJson<{ forgotten: number }>("/api/browser/listen/voices/forget", one ?? {});
+}
+
+/** "Summarise now" for an ended call whose summary is pending (D1792). */
+export function summariseCallNow(path: string): Promise<{ started: boolean }> {
+  return postJson("/api/browser/listen/notes", { path });
 }
 
 /** One PUT per Bots page-wide switch (`Prefs.bots`). */
@@ -4072,6 +4135,8 @@ export interface ClaudeSessionLiveness {
   mtime: number;
   size: number;
   running: boolean;
+  /** Revision of the session's ended-call lines; absent = 0. */
+  calls?: number;
 }
 
 export function getClaudeSessionLiveness(
@@ -4427,6 +4492,11 @@ export interface Task {
    *  branches, then its PRs' heads as far as the server has heard them
    *  (`routers/tasks._row_branches`). Absent from an older server. */
   branches?: string[];
+  /** A CHAT STARTED ON A WEB TAB (D1742, SPEC BT-16; routers/tasks `_web_of`):
+   *  its browser profile and its origin site, the last page its tab was on
+   *  and the sites it visited. Null / absent for every other task and while
+   *  the Browser tabs switch is off. */
+  web?: TaskWeb | null;
   /** "summary" when prefs `task_summary_titles.enabled` is on: the row is
    *  titled by `title` alone. ABSENT otherwise. */
   title_mode?: "summary";
@@ -4467,6 +4537,10 @@ export interface Task {
   // whenever the server could not say (and on every row that is not limited),
   // and then the caption stops after "Usage limit".
   resumes_at?: number;
+  // The server's background job will retry this blocked task by itself when
+  // usage is back or the account changes (D1717, `tasks.auto_retry_road`):
+  // the banner and the caption say so. Absent (an older server) is false.
+  auto_retry?: boolean;
   // The one line under a needs-attention row's title: which tool, and what it
   // wants to do ("Bash · rm -rf build"). Null — or absent, on an older server —
   // whenever nothing is waiting.
@@ -4642,7 +4716,8 @@ export type TaskPulseTask = Pick<
   | "starred_at"
 > &
   // Optional: a pulse row from a server that predates it carries none.
-  Partial<Pick<Task, "title_source">>;
+  // `web` (D1742): a web chat's profile and site ride the pulse too.
+  Partial<Pick<Task, "title_source" | "web">>;
 
 /** The model / thinking a NEW task opens on: the global Claude preference
  *  (`~/.claude/settings.json` `model` / `effortLevel`, the pair the Claude
@@ -5001,11 +5076,23 @@ export interface LimitRetryResult {
  * for the booked comeback. Sends the continue prompt now into the same
  * session; the comeback stays booked until a reply retires it (server-side),
  * so a retry that is still limited leaves exactly one comeback behind.
- * `key` is the task key, which for a conversation is its session id.
- * Refusals THROW (404 no such task, 409 not paused on the limit).
+ * `key` is the task key, which for a conversation is its session id; `opts`
+ * carries the chat's model and effort (body > task row > comeback, server-side).
+ * A second press while a retry runs answers ok. Refusals THROW (404 no such task).
  */
-export function retryAfterLimit(key: string): Promise<LimitRetryResult> {
-  return postJson<LimitRetryResult>("/api/tasks/limit/retry", { key });
+export function retryAfterLimit(
+  key: string,
+  opts: { model?: string; effort?: string } = {},
+): Promise<LimitRetryResult> {
+  // The chat's own model and effort ride along so the retry runs on what the
+  // composer shows, not the CLI default. A key left out (undefined) lets the
+  // server fall back to the task row, then the booked comeback; a key SENT is
+  // used as given, "" included — "Switch to <Model>" drops an effort the new
+  // model does not take (D1707).
+  const body: { key: string; model?: string; effort?: string } = { key };
+  if (opts.model !== undefined) body.model = opts.model;
+  if (opts.effort !== undefined) body.effort = opts.effort;
+  return postJson<LimitRetryResult>("/api/tasks/limit/retry", body);
 }
 
 /** A card decision routed through the queue: the same body the agent's own
@@ -6001,15 +6088,6 @@ export interface HubSearchResult {
   endpoint?: string;
   authenticated?: boolean;
   facets?: HubSearchFacets;
-  /** On-device catalog build state for this response's `capability` (SPEC
-   *  docs/HUB_CATALOG_SPEC.md item 2): "ready" served from a built pool,
-   *  "building"/"blocked" served from the live-Hub fallback while a pool
-   *  builds or sits out a 429 backoff, "none" when there is no capability
-   *  filter or nothing has ever started. Optional so a response predating
-   *  this field still typechecks. */
-  poolState?: "ready" | "building" | "blocked" | "none";
-  /** Only present when `poolState === "building"` — pages fetched so far. */
-  poolPagesDone?: number;
 }
 
 /** The orderings the Hub's LIST endpoint can perform — the server's own
@@ -6427,6 +6505,11 @@ export interface AiCatalogModel {
    *  on a cached entry — nobody has curated a repo the user found themselves,
    *  same reason `note` is null there. */
   resident_gb?: number | null;
+  /** A curated text row's own reply budget, where it needs more than the
+   *  usual one (catalog.py `max_output`): a model that always reasons before
+   *  answering (Muse Glimmer) spends that budget on thinking first. The
+   *  Playground starts its Max tokens there. Absent everywhere else. */
+  max_output?: number | null;
   /** Why you would or would not pick this one. Null on a CACHED entry: nobody
    *  wrote a note for a repo the user found themselves, and null says so where
    *  prose generated from a repo id would claim otherwise. */
@@ -7295,6 +7378,10 @@ export interface ScheduledMessage {
   retry_of?: string;
   // An "Ask again" copy of the entry named (`schedule.resend`).
   resent_from?: string;
+  // A typed message said again by Retry (`schedule.resay`, D1717).
+  resay_of?: string;
+  // The auto-retry job's own re-ask (D1717).
+  auto_retry?: boolean;
   // Task-shot paths attached in the New task form (server: schedule.shots_dir()).
   // Read back so an edit — which is cancel + re-create — can re-state them.
   images?: string[];
@@ -7532,9 +7619,10 @@ export function restoreScheduledMessage(id: string): Promise<{ entry: ScheduledM
 //
 // Rejects rather than silently doing nothing: 404 when there is no such entry,
 // 409 with a reason when there is one that cannot run — already sent, already
-// sending, cancelled, or its conversation has a turn open right now (two
-// `claude --resume` processes on one transcript is the one thing this must
-// never do). The reason is written to be shown.
+// sending, or cancelled. The reason is written to be shown.
+//
+// A conversation with a turn open right now HOLDS it (`reason: "held"`, a 200
+// with the sentence in `note`, D1716): it goes when that turn ends.
 //
 // `ok: false` WITH A REASON IS NOT A REFUSAL. Under the project queue a folder
 // that is busy with another task holds this message instead of sending it — the
@@ -7548,9 +7636,12 @@ export function runScheduledNow(entryId: string): Promise<RunNowResult> {
 export interface RunNowResult {
   ok: boolean;
   entry: ScheduledMessage;
-  /** `"queued"` — the only value today, and the only one that means "held, not
-   *  refused". Absent on `ok: true` and on an older server. */
+  /** `"queued"` (the project queue holds it) or `"held"` (behind a live turn,
+   *  D1716) — both "held, not refused". Absent on `ok: true` and on an older
+   *  server. */
   reason?: string;
+  /** With `"held"`: the server's sentence to show. */
+  note?: string;
   position?: number;
   ahead?: string;
   ahead_title?: string;
@@ -7584,6 +7675,25 @@ export function resendScheduledMessage(
     "/api/schedule/resend",
     { entry_id: entryId },
   );
+}
+
+// Say a typed message again — Retry on a chat whose typed message's run broke.
+// The server makes the message and sends it now, joining a re-ask of the same
+// words already waiting, going out or just sent (another window, the
+// background job — D1717). `note` is the server's sentence while it waits
+// ("" when it went).
+export function resayMessage(body: {
+  session_id: string;
+  target: string;
+  message: string;
+  // The prompt's transcript uuid: the server says its full words, or the
+  // resume prompt when Claude had already worked in that turn (D1717).
+  anchor?: string;
+  backend?: string;
+  model?: string;
+  effort?: string;
+}): Promise<{ ok: boolean; entry: ScheduledMessage; note?: string }> {
+  return postJson<{ ok: boolean; entry: ScheduledMessage; note?: string }>("/api/schedule/resay", body);
 }
 
 // Rejects with the server's 404 message when the entry is no longer pending —
@@ -7656,4 +7766,320 @@ export function terminalAvailable(
   config: Pick<Config, "terminal_available"> | null | undefined,
 ): boolean {
   return config?.terminal_available !== false;
+}
+
+// ---- Browser tab history (SPEC §58 BT-14; fused_render/shell/browser_history.py) ----
+//
+// The web pages browser tabs have shown and what the reader picked in the
+// address field for a typed text: what the field's suggestions rank on
+// (shell/workspace/browser/omnibox-data). Kept by the server, never in the
+// page's storage (D1386). Every write carries the X-Fused guard (postJson).
+
+/** A page a browser tab showed; `last` is unix seconds. */
+export interface BrowserVisit {
+  url: string;
+  title: string;
+  count: number;
+  /** How many of those visits the reader typed (or picked) in the field. */
+  typed: number;
+  last: number;
+}
+
+export type BrowserShortcutKind = "url" | "app" | "appfile" | "canvas" | "file" | "folder";
+
+/** A row picked after typing `text` (lower case); `path` "" for a web page. */
+export interface BrowserShortcut {
+  text: string;
+  kind: BrowserShortcutKind;
+  href: string;
+  name: string;
+  sub?: string;
+  path?: string;
+  n: number;
+  last: number;
+}
+
+export interface BrowserHistory {
+  visits: BrowserVisit[];
+  shortcuts: BrowserShortcut[];
+  /** The hosts that exist only to sign in: GET leaves their pages out, and
+   *  the page leaves its own fresh visits to them out too (D1742). */
+  signin_hosts?: string[];
+}
+
+/** Both lists, newest first (at most 2000 visits, 500 shortcuts). Never
+ *  from the HTTP cache: another tab's visit must show on the next read.
+ *  `profile` (D1743, BT-17): that browser profile's own, while profiles are
+ *  live; the server answers the shared list otherwise. */
+export async function getBrowserHistory(opts?: { signal?: AbortSignal; profile?: string | null }): Promise<BrowserHistory> {
+  const q = opts?.profile ? "?profile=" + encodeURIComponent(opts.profile) : "";
+  const res = await fetch("/api/browser/history" + q, { cache: "no-store", headers: ambientSourceHeaders(), signal: opts?.signal });
+  const data = await res.json();
+  if (!res.ok) throw httpError(data, res.status);
+  return data as BrowserHistory;
+}
+
+/** A page a profile's History page lists: a visit and its site's key. */
+export interface BrowserHistoryRow extends BrowserVisit {
+  site: string;
+}
+
+export interface BrowserHistoryPage {
+  visits: BrowserHistoryRow[];
+  /** The `before` of the next page; null at the end. */
+  next: number | null;
+}
+
+/** One page of a profile's History page (D1743, BT-17), newest first:
+ *  `q` searches addresses and titles, `before` (unix seconds) pages. */
+export async function getBrowserHistoryPage(
+  profile: string,
+  opts: { q?: string; before?: number | null; limit?: number; signal?: AbortSignal } = {},
+): Promise<BrowserHistoryPage> {
+  const p = new URLSearchParams({ profile, limit: String(opts.limit ?? 100) });
+  if (opts.q) p.set("q", opts.q);
+  if (opts.before != null) p.set("before", String(opts.before));
+  const res = await fetch("/api/browser/history?" + p.toString(), { cache: "no-store", headers: ambientSourceHeaders(), signal: opts.signal });
+  const data = await res.json();
+  if (!res.ok) throw httpError(data, res.status);
+  return data as BrowserHistoryPage;
+}
+
+/** Clear a profile's browsing history since `since` (unix seconds; all
+ *  time when null): its visits and its learned picks. */
+export function clearBrowserHistory(profile: string, since: number | null): Promise<{ ok: boolean; removed: number }> {
+  return postJson<{ ok: boolean; removed: number }>("/api/browser/history/clear", since == null ? { profile } : { profile, since });
+}
+
+/** Sign a profile out everywhere: its engine store goes, the profile stays
+ *  (the page closed its tabs first). `store` "pending": the next start. */
+export function resetBrowserProfileStore(id: string): Promise<{ reset: string; store: "removed" | "pending" }> {
+  return postJson<{ reset: string; store: "removed" | "pending" }>("/api/browser/profiles/" + encodeURIComponent(id) + "/reset-store", {});
+}
+
+/** A page finished loading in a browser tab (`typed`: the reader sent it
+ *  from the field). `bump: false` only retitles a page already kept. */
+export function postBrowserVisit(visit: { url: string; title?: string; typed?: boolean; bump?: boolean }): Promise<{ ok: boolean }> {
+  return postJson<{ ok: boolean }>("/api/browser/history/visit", visit);
+}
+
+/** Forget a page, and every shortcut to it (in `profile`, when given). */
+export function forgetBrowserVisit(url: string, profile?: string | null): Promise<{ ok: boolean }> {
+  return postJson<{ ok: boolean }>("/api/browser/history/forget", profile ? { url, profile } : { url });
+}
+
+/** The reader picked a row after typing `text`. */
+export function postBrowserShortcut(entry: {
+  text: string;
+  kind: BrowserShortcutKind;
+  href: string;
+  name: string;
+  sub?: string;
+  path?: string;
+  /** The browser profile it is learned in (D1743); none: the shared list. */
+  profile?: string;
+}): Promise<{ ok: boolean }> {
+  return postJson<{ ok: boolean }>("/api/browser/history/shortcut", entry);
+}
+
+// -- Browser profiles (D1741, SPEC BT-15) --------------------------------------
+// Chrome-style profiles for the in-app browser tabs: each a folder under
+// `<fused_dir>/browser/`, with its own sign-ins. The store over these calls is
+// platform/lib/browser-profiles.ts.
+
+/** The fixed colours a profile can wear (the server checks the same list). */
+export const BROWSER_PROFILE_COLOURS = ["green", "blue", "orange", "purple", "red", "teal", "pink", "grey"] as const;
+export type BrowserProfileColour = (typeof BROWSER_PROFILE_COLOURS)[number];
+
+export interface BrowserProfile {
+  id: string;
+  name: string;
+  colour: BrowserProfileColour | string;
+  /** The avatar's letter (the name's first, upper case). */
+  letter: string;
+  /** The profile's folder. */
+  path: string;
+  /** The sites its store is signed in to, as labels ("Google", "GitHub"):
+   *  the bots' cookie reader pointed at the profile's cookie jar. */
+  sites: string[];
+  /** How many sites it has used. */
+  site_count: number;
+  /** Its folder is gone (moved or deleted outside the app). */
+  missing: boolean;
+  /** Chats started in it, when the server counts them. */
+  chat_count?: number;
+}
+
+export interface BrowserProfiles {
+  /** False: profiles are not live in this run (no engine that keeps them
+   *  apart, or the switch is off) — tabs work as before. */
+  supported: boolean;
+  /** The switch was turned on after this run's engine started: profiles
+   *  wait for the next start (Settings says so). */
+  restart?: boolean;
+  default: string | null;
+  last_used: string | null;
+  profiles: BrowserProfile[];
+}
+
+export function getBrowserProfiles(): Promise<BrowserProfiles> {
+  return getJson<BrowserProfiles>("/api/browser/profiles");
+}
+
+export function createBrowserProfile(body: { name: string; colour?: string }): Promise<BrowserProfile> {
+  return postJson<BrowserProfile>("/api/browser/profiles", body);
+}
+
+export function updateBrowserProfile(id: string, body: { name?: string; colour?: string }): Promise<BrowserProfile> {
+  return mutateJson<BrowserProfile>("PATCH", "/api/browser/profiles/" + encodeURIComponent(id), body);
+}
+
+/** `store`: "removed" (the engine let go of it) or "pending" (removed at the
+ *  next start); `trashed_to`: where the folder went. */
+export function deleteBrowserProfile(id: string): Promise<{ deleted: string; store: "removed" | "pending"; trashed_to?: string }> {
+  return mutateJson<{ deleted: string; store: "removed" | "pending"; trashed_to?: string }>("DELETE", "/api/browser/profiles/" + encodeURIComponent(id));
+}
+
+/** A browser tab of `id` was opened or shown: the server's last used (the
+ *  one the + menu's Browser row opens). */
+export function markBrowserProfileUsed(id: string): Promise<{ last_used: string }> {
+  return postJson<{ last_used: string }>("/api/browser/profiles/" + encodeURIComponent(id) + "/used", {});
+}
+
+/** Where sign-ins can be copied from into a profile (D1744, SPEC BT-18): one
+ *  of your Chrome profiles (`id` = its folder) or a bot's browser (`id` = its
+ *  browser id). `label` is the server's ("Chrome · Me · me@x.com",
+ *  "Bot browser · Scout"). */
+export interface SigninSource {
+  kind: "chrome" | "bot";
+  id: string;
+  name: string;
+  label: string;
+  email?: string;
+  sites?: string[];
+}
+
+export function getSigninSources(): Promise<{ sources: SigninSource[] }> {
+  // X-Fused: this list carries Chrome profile names and account emails, so the
+  // route is guarded like the mutations — a foreign page can't read it blind.
+  return getJson<{ sources: SigninSource[] }>("/api/browser/signin-sources", { headers: { "X-Fused": "1" } });
+}
+
+/** Copy a source's sign-ins into profile `id`: how many cookies landed and
+ *  the sites they sign in to. Never a cookie value. */
+export function copyBrowserSignins(id: string, body: { kind: SigninSource["kind"]; id: string }): Promise<{ copied: number; sites: string[] }> {
+  return postJson<{ copied: number; sites: string[] }>("/api/browser/profiles/" + encodeURIComponent(id) + "/copy-signins", body);
+}
+
+// -- Site records (D1742, D1816, SPEC BT-16) ------------------------------------
+// `<profile>/<site key>/`: the folder of one web site a profile has loaded, its
+// record in `.fused/site.json` (a `<site key>.fusedsite` file before). The
+// server cleans every string (they come from web pages): they are data here,
+// shown as text, never as markup.
+
+export interface BrowserSiteVisit {
+  url: string;
+  title: string;
+  count: number;
+  typed: number;
+  /** Unix seconds. */
+  last: number;
+}
+
+export interface BrowserSiteChat {
+  started: number;
+  origin_url: string;
+  last_url: string;
+  trail: { url: string; title: string; t: number }[];
+}
+
+export interface BrowserSiteFile {
+  v: number;
+  site: string;
+  /** The site's name: its front page's title, else the site key. */
+  title: string;
+  /** True when `title` came from the front page; false: it is the site key. */
+  title_root?: boolean;
+  first: number;
+  last: number;
+  last_url: string;
+  visits: BrowserSiteVisit[];
+  chats: Record<string, BrowserSiteChat>;
+  /** The profile whose folder holds the site; null for a file elsewhere. */
+  profile: { id: string; name: string; colour: string } | null;
+  /** A site's folder: the chats that work in it, and whether it holds files
+   *  besides the app's record. */
+  chat_count?: number;
+  files?: boolean;
+}
+
+/** The record of the site folder (or old site file) at `path`, read and
+ *  cleaned by the server (a broken one reads as empty). */
+export function getBrowserSiteFile(path: string): Promise<BrowserSiteFile> {
+  return getJson<BrowserSiteFile>("/api/browser/site-file?path=" + encodeURIComponent(path));
+}
+
+// -- Chats on web tabs (D1742, SPEC BT-16) ----------------------
+// Routes in fused_render/server/routers/browser_profiles.py. The page never
+// computes a site key: it sends the profile id and the web address, and the
+// server answers with the site and the tab's folder.
+
+/** A web chat's facts, as a task row carries them (`Task.web`). */
+export interface TaskWeb {
+  profile: string | null;
+  /** Null when the profile is gone. */
+  profile_name: string | null;
+  profile_colour: string | null;
+  /** The site whose folder the chat lives in, e.g. `en.wikipedia.org`; null:
+   *  the profile's own chat (D1816). */
+  site: string | null;
+  /** The last page the chat's tab was on ("" before any). */
+  last_url: string;
+  /** Every site the chat's tab visited, oldest first. */
+  sites: string[];
+}
+
+/** A site and its folder. */
+export interface BrowserSiteRef {
+  key: string;
+  path: string;
+}
+
+/** `POST /api/browser/visit`: a settled page of a browser tab in `profile`,
+ *  with its attached chat. Null `site`: a page with no site. `home`: the tab's
+ *  folder on that page (D1816). */
+export function postProfileVisit(body: {
+  profile: string | null;
+  url: string;
+  title?: string;
+  typed?: boolean;
+  bump?: boolean;
+  chat?: string | null;
+}): Promise<{ site: BrowserSiteRef | null; home?: string }> {
+  const { chat, profile, ...rest } = body;
+  return postJson("/api/browser/visit", { ...rest, ...(profile ? { profile } : {}), ...(chat ? { chat } : {}) });
+}
+
+/** `GET /api/browser/site`: the site a web address belongs to in `profile`,
+ *  and `home`, the folder of a tab on it: the site's, or — a search or sign-in
+ *  page, a site not visited yet — the profile's (D1816). */
+export function getBrowserSite(profile: string | null, url: string): Promise<{ key: string | null; path: string | null; exists: boolean; home: string }> {
+  const q = new URLSearchParams({ url, ...(profile ? { profile } : {}) });
+  return getJson("/api/browser/site?" + q.toString());
+}
+
+/** `POST /api/browser/chat/attach`: the chat `session` was started on a tab
+ *  in `profile` on `url` (null: a blank tab), working in `folder`. */
+export function attachBrowserChat(body: {
+  session: string;
+  profile: string | null;
+  url: string | null;
+  folder: string | null;
+}): Promise<{ origin: { path: string; site: string | null } }> {
+  return postJson("/api/browser/chat/attach", {
+    session: body.session,
+    ...(body.profile ? { profile: body.profile } : {}),
+    url: body.url ?? "",
+    ...(body.folder ? { folder: body.folder } : {}),
+  });
 }

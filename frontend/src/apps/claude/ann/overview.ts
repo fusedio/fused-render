@@ -108,12 +108,14 @@ export function spotsFor(
       if (pt) target = targetOf({ left: pt.x, top: pt.y, width: 0, height: 0 }, CROP_POINT);
     } else {
       const el = ctx.doc ? ctx.resolve(c, ctx.doc) : null;
-      if (!el) {
+      if (!el && !c.pickRect) {
         spots[c.id] = ANN_OFFSCREEN_DETACHED;
         continue;
       }
-      const r = rectOf(el);
-      pt = badgeXY(c, contentBox(el), r, !!intrinsicOf(el));
+      // A web page's element seen on a tab's picture has no node here: the box
+      // native found stands in for it.
+      const r = el ? rectOf(el) : c.pickRect!;
+      pt = el ? badgeXY(c, contentBox(el), r, !!intrinsicOf(el)) : badgeXY(c, null, r, false);
       target = targetOf(
         {
           left: r.left - CROP_PAD,

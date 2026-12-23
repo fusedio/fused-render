@@ -114,9 +114,10 @@ def test_scripts_handed_to_the_cli_live_outside_the_package_dir(
     home = tmp_path / "home"
     monkeypatch.setenv("FUSED_RENDER_HOME", str(home))
     pkg = os.path.dirname(os.path.dirname(os.path.abspath(agent.__file__)))
-    for path in (agent._shell_prefix_path(), agent._permission_server_path()):
-        assert os.path.isabs(path) and os.access(path, os.X_OK)
-        assert path.startswith(str(home / "bin") + os.sep)
+    for path, base in ((agent._shell_prefix_path(), "bin"),
+                       (agent._permission_server_path(), "host-runtime")):
+        assert os.path.isabs(path) and os.path.isfile(path)
+        assert path.startswith(str(home / base) + os.sep)
         assert not path.startswith(pkg + os.sep)
 
 
@@ -179,3 +180,12 @@ def test_interpreter_for_the_cli_is_not_under_an_appimage_mount(
     monkeypatch.delenv("APPDIR")
     monkeypatch.setattr(agent.sys, "executable", str(system))
     assert agent._stable_python() == str(system)
+
+
+def test_spawn_env_keeps_the_shell_in_the_project_folder(agent, monkeypatch, tmp_path):
+    # The permission policy judges a Bash command against the gate's folder, so
+    # the CLI must start every call there instead of where the last `cd` left it.
+    monkeypatch.setattr(agent, "CMD_LOGS", str(tmp_path / "cmds"))
+    for chat in (None, "chat-1", "../x"):
+        env = agent._spawn_env(chat)
+        assert env["CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR"] == "1"

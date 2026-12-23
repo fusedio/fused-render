@@ -68,7 +68,6 @@ import GlobalSidebar from "@shell/GlobalSidebar";
 import { appPathFromPath } from "@shell/current-apps-lib";
 import NotificationHost from "@platform/ui/NotificationHost";
 import RestartOverlay from "@platform/ui/RestartOverlay";
-import UpdateNotifier from "@platform/ui/UpdateNotifier";
 import { FavouritePeekSlots } from "@shell/claude-rail/FavouritePeek";
 import { ListCardHost } from "@shell/claude-rail/ListCardHost";
 import { TasksPeek } from "@shell/claude-rail/TasksPeek";
@@ -92,6 +91,7 @@ import UpdatesDock from "@shell/UpdatesDock";
 import { useMonitorFeature } from "@platform/lib/monitor-flag";
 import ActivityDock from "@shell/ActivityDock";
 import BreakoutCards from "@shell/breakout/BreakoutCards";
+import CallBreakoutCards from "@shell/breakout/CallBreakoutCards";
 import RepoUpdatesDock from "@shell/RepoUpdatesDock";
 import NativeAppSyncNotices from "@shell/NativeAppSyncNotices";
 import TerminalDock from "@shell/TerminalDock";
@@ -118,6 +118,12 @@ import { CanvasFolder, CanvasModes, preferCanvasWorkbench } from "./CanvasFolder
 import { canvasCloneOf } from "@apps/explorer/lib/bar-menus";
 import { canvasWorkbenchUrl } from "@apps/explorer/lib/canvas-rows";
 import Preview, { TopbarActions } from "@apps/explorer/Preview";
+import { SiteFileGate, siteFileMayRedirect } from "./SiteFileGate";
+import { browserFeatureOn, useBrowserAssist } from "@platform/lib/browser-flag";
+import { isBrowserPageOff } from "@shell/workspace/workspace-lib";
+import { provideBrowserProfileUi } from "@platform/lib/browser-profiles";
+import { openProfileDialog } from "@shell/workspace/browser/ProfileDialogs";
+import { browserPageUrl, startPageUrl } from "@shell/workspace/browser/browser-lib";
 import { RemoteView } from "@apps/explorer/RemoteView";
 import { isRemoteHome, isRemoteLocation } from "@platform/lib/remote";
 import { S3Home } from "@shell/S3Home";
@@ -155,6 +161,8 @@ const Scheduled = lazy(() => import("@shell/Scheduled"));
 const ClaudeConfig = lazy(() => import("@shell/ClaudeConfig"));
 const SkillsPage = lazy(() => import("@shell/Skills"));
 const MonitorPage = lazy(() => import("@shell/monitor/MonitorPage"));
+const BrowserPage = lazy(() => import("@shell/workspace/browser/BrowserPage"));
+const BrowserHistoryPage = lazy(() => import("@shell/workspace/browser/HistoryPage"));
 const MarketplacePage = lazy(() =>
   import("@apps/marketplace").then((m) => ({ default: m.MarketplacePage })),
 );
@@ -336,6 +344,15 @@ function LoadingScaffold({
     </>
   );
 }
+
+// The profile dialogs and the tab URL codec, for the explorer's profile
+// folders and site files (D1742): an app may not import them, so this
+// document's shell hands them over once.
+provideBrowserProfileUi({
+  dialog: (req) => openProfileDialog(req),
+  pageUrl: (web, profile) => browserPageUrl(web, profile ? { profile } : undefined),
+  startUrl: (profile) => startPageUrl(profile),
+});
 
 // Suspense fallback for the lazy-loaded routes above. Brief on a local
 // server — most resolve within a frame or two — so this deliberately carries
@@ -810,6 +827,8 @@ export default function App({ config }: { config: Config }) {
   if (location.pathname === "/new-tab" && !wsHost && WS_ROLE !== "tab") {
     history.replaceState(null, "", "/home");
   }
+  // A web tab's page with the Browser switch off: no such page (D1803).
+  if (!wsHost && isBrowserPageOff(location.pathname)) history.replaceState(null, "", "/home");
   // PREFERENCES IS ONLY EVER THE MODAL (settings-modal.ts): a window that
   // loads it (a direct URL, a deep link) shows Home with the modal over it.
   // Only where the modal is drawn (SettingsModalHost, below); a host's tab on
@@ -925,6 +944,12 @@ export default function App({ config }: { config: Config }) {
   const isExplorerHome = pathname === "/explorer";
   // A workspace tab's new-tab page (shell/workspace/NewTab, WS-44).
   const isNewTab = pathname === "/new-tab";
+  const assistOn = useBrowserAssist(); // the call breakouts' windows (D1815)
+  // A browser tab's page (shell/workspace/browser, SPEC §58): a web page in a
+  // native view over its slot; outside a window that has them, a notice.
+  const isBrowser = pathname === "/browser" && browserFeatureOn();
+  // A browser profile's History page (D1743, SPEC BT-17): names itself.
+  const isBrowserHistory = pathname === "/browser-history" && browserFeatureOn();
   // The app's front door: search hero + the three recency strips.
   const isHome = pathname === "/home";
   // Canvases: the listing plus the parameterized workspace route. The name is
@@ -972,6 +997,8 @@ export default function App({ config }: { config: Config }) {
     appPagePath !== null ||
     isExplorerHome ||
     isNewTab ||
+    isBrowser ||
+    isBrowserHistory ||
     isHome ||
     isCanvases ||
     isBots ||
@@ -1035,6 +1062,10 @@ export default function App({ config }: { config: Config }) {
                           ? "File Explorer"
                           : isNewTab
                           ? "New tab"
+                          : isBrowser || isBrowserHistory
+                          ? // The page names itself after the web page (else
+                            // its site, else "Browser"): it follows the view.
+                            undefined
                           : isCanvases
                               ? "Workbench Canvases"
                               : isBots
@@ -1289,6 +1320,24 @@ export default function App({ config }: { config: Config }) {
         <NewTab key={epoch} config={config} />
       </div>
     );
+  } else if (isBrowser) {
+    // A browser tab's page: its own bar and the slot a web view covers. Not
+    // keyed on `epoch`: its address follows the view (a replace per page),
+    // and a Back over it moves the view, never remounts it (the view would
+    // reload).
+    main = (
+      <Suspense fallback={<RouteFallback />}>
+        <BrowserPage home={config.home} />
+      </Suspense>
+    );
+  } else if (isBrowserHistory) {
+    main = (
+      <div id="content" key={epoch}>
+        <Suspense fallback={<RouteFallback />}>
+          <BrowserHistoryPage key={epoch} />
+        </Suspense>
+      </div>
+    );
   } else if (isInstallLink) {
     // A deep link's download page — keyed on epoch so a re-navigation with
     // another link is a fresh page (the link is read once on mount). Before
@@ -1335,6 +1384,15 @@ export default function App({ config }: { config: Config }) {
         home={config.home}
       />
     );
+    // A link that means a site opens a browser tab in place where browser tabs
+    // are live (D1742, D1816); elsewhere its folder, or an old file's card.
+    if (localFsPath && siteFileMayRedirect(localFsPath)) {
+      main = (
+        <SiteFileGate key={epoch + ":" + fsPath} fsPath={localFsPath}>
+          {main}
+        </SiteFileGate>
+      );
+    }
   }
 
   // ONE sidebar for every route (it replaced the per-context pair: the
@@ -1352,16 +1410,6 @@ export default function App({ config }: { config: Config }) {
       <div id="app">
         <OnboardingWizard key={epoch} config={config} />
         <NotificationHost />
-        {/* This whole branch already requires `!IS_EMBED` (the `if` above),
-            so this is never reachable under IS_EMBED today — but the guard
-            is spelled out explicitly anyway (finding #1, code review):
-            `UpdateNotifier`'s own header comment claims it runs "behind the
-            same !IS_EMBED guard as its siblings" everywhere it is mounted,
-            and leaving this instance implicit made that claim false at the
-            OTHER mount site below, which had no guard at all. Both sites now
-            say it the same way so the comment stays true regardless of how
-            this branch's own condition might change later. */}
-        {!NO_SHELL_CHROME && <UpdateNotifier />}
         {!NO_SHELL_CHROME && <RestartOverlay />}
         {/* The sheet's event is App-wide (the listener above runs here too),
             so the sheet must be renderable here — or the flag flips with
@@ -1425,6 +1473,8 @@ export default function App({ config }: { config: Config }) {
         {/* Breakout cards: research-only side chats, shell-level so they
             outlive the page they were opened from. */}
         {!NO_SHELL_CHROME && <BreakoutCards />}
+        {/* A call question's breakout, opened from its block or the call-end line (D1800). */}
+        {!NO_SHELL_CHROME && assistOn && <CallBreakoutCards />}
         {!NO_SHELL_CHROME && (
           <StatusBar
             terminalDock={terminalOn && <TerminalDock />}
@@ -1460,26 +1510,9 @@ export default function App({ config }: { config: Config }) {
       {/* No status bar in an app's native window, so no RepoUpdatesDock: its
           repo's auto-sync failures (and pull popup) are drawn here instead. */}
       {IS_EMBED && IS_NATIVE_WINDOW && <NativeAppSyncNotices />}
-      {/* The two self-update notifications (Download available / Restart
-          ready), plus in-flight restart narration re-notifying the same card
-          — the consolidation of what used to be 5 separate surfaces
-          (UpdateBadge, UpdateProgressCard, the restart dialog, ActivityDock's
-          update row, RepoUpdatesDock) into "Activity = progress,
-          Notifications = decisions". Headless — mounted beside
-          `NotificationHost` (both draw through the same notify() store)
-          rather than inside it, so `NotificationHost` stays a pure renderer
-          of whatever's in the store. Behind `!IS_EMBED`, same as the sidebar
-          and `StatusBar` above (finding #1, code review): this mount had NO
-          guard at all before, so an app opened in an embedded pane raised
-          its OWN copy of both decision notifications AND (via `notify()`'s
-          pane->shell forwarding, `platform/lib/notifications.ts`) pushed a
-          SECOND copy into the top shell's own panel — the exact double-popup
-          this file's other `!IS_EMBED`-gated mounts already exist to avoid.
-          `UpdateNotifier` only needs to run once, in the top document; the
-          decision it raises already reaches every pane through the ordinary
-          notify() store, so a pane mounting its own instance can only
-          duplicate work, never add coverage. */}
-      {!NO_SHELL_CHROME && <UpdateNotifier />}
+      {/* The self-update lives only in the left Updates chip
+          (shell/UpdatesDock.tsx); the right side (Activity, Notifications)
+          carries none of it. */}
       {!NO_SHELL_CHROME && <RestartOverlay />}
       {/* The open favourite's chat card, beside whichever page's Claude rail
           is up (shell/claude-rail FavouritePeek): mounted once here so a hop

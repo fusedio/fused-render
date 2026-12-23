@@ -20,6 +20,7 @@ from fastapi.responses import (
 from fused_render._platform import is_within
 from fused_render import calls as shell_calls
 from fused_render import tasks_watch
+from fused_render.browser_voices import is_voices_file
 from fused_render.server.common import _error, _require_fused
 from fused_render.server.gitignore import _is_repo_root
 from fused_render.server.index_touch import note_index_mutation
@@ -373,7 +374,8 @@ def _zip_tree(src: str, tmp: str, dest: str) -> None:
                 zf.writestr(zipfile.ZipInfo(arc_root + "/"), b"")  # empty dir
             for name in files:
                 full = os.path.join(root, name)
-                if os.path.abspath(full) in skip:
+                # Remembered voices never leave in a zip (D1798).
+                if os.path.abspath(full) in skip or is_voices_file(full):
                     continue
                 arc = arcname(arc_root, name)
                 if os.path.islink(full):
@@ -1111,6 +1113,48 @@ def _fs_trash_move(body: dict, x_fused: str | None):
     return result
 
 
+def settle_folder_move(src: str, dst: str) -> None:
+    """After a FOLDER moved from `src` to `dst`: its chats and the app's
+    stores follow. `_fs_rename`'s own settle, and the one a browser profile
+    renamed in Finder runs when it is found again (browser_profiles.reconcile,
+    D1741). A profile's chat still running keeps its transcript where it was;
+    the profile notes the move and retries it (`note_unfinished_move`).
+    Never raises."""
+    try:
+        from fused_render import (app_fused_dir, app_state_move,
+                                  claude_session_move)
+
+        s0, d0 = os.path.abspath(src), os.path.abspath(dst)
+        recorded = app_fused_dir.recorded_app_dir(d0)
+        if recorded and (os.path.normcase(os.path.abspath(recorded))
+                         == os.path.normcase(s0)):
+            app_fused_dir.ensure(d0)
+        else:
+            app_state_move.rewrite_stores(s0, d0)
+            carried = claude_session_move.relocate(s0, d0)
+            if not carried.get("complete", True):
+                # A RUNNING chat's transcript stays put (relocate leaves it
+                # pending). A browser profile remembers the move and its
+                # reconcile tries again until it is done (D1741).
+                from fused_render.shell import browser_profiles
+
+                browser_profiles.note_unfinished_move(s0, d0)
+        # AND SAY SO (Akshil, 2026-09-21: "cut and paste a folder — do I
+        # get the chats instantly, or do I need to reload?"). The relocate
+        # rewrote transcripts on disk, but nothing the tasks watcher ticks
+        # on changed — no registry row, no live transcript — so the Tasks
+        # listing and every chat landing kept the old folder's rows until
+        # a reload. `notify_all`, not `notify()`: the `ensure` branch names
+        # no session ids, and a bump with no keys is one the client skips
+        # (it waited for the 20 s floor — "took 10–15 seconds").
+        tasks_watch.notify_all()
+    except Exception:
+        # The rename itself is done and must answer OK; the chats not
+        # following is worth a line in the log, not a failed move.
+        logger.warning("rename %s -> %s: chat/app-state settle failed",
+                       src, dst, exc_info=True)
+
+
 def _fs_rename(body: dict, x_fused: str | None, *, settle: bool = True):
     # Move/rename src -> dst. dst must be absolute and its parent writable
     # (same "outside"/readonly guards as elsewhere). An existing dst is a 409
@@ -1179,32 +1223,7 @@ def _fs_rename(body: dict, x_fused: str | None, *, settle: bool = True):
     # (`.fused/meta.json` naming the old path) settles through `ensure`'s full
     # machinery; a folder with no witness settles best-effort by hand.
     if settle and os.path.isdir(dst) and not os.path.islink(dst):
-        try:
-            from fused_render import (app_fused_dir, app_state_move,
-                                      claude_session_move)
-
-            s0, d0 = os.path.abspath(src), os.path.abspath(dst)
-            recorded = app_fused_dir.recorded_app_dir(d0)
-            if recorded and (os.path.normcase(os.path.abspath(recorded))
-                             == os.path.normcase(s0)):
-                app_fused_dir.ensure(d0)
-            else:
-                app_state_move.rewrite_stores(s0, d0)
-                claude_session_move.relocate(s0, d0)
-            # AND SAY SO (Akshil, 2026-09-21: "cut and paste a folder — do I
-            # get the chats instantly, or do I need to reload?"). The relocate
-            # rewrote transcripts on disk, but nothing the tasks watcher ticks
-            # on changed — no registry row, no live transcript — so the Tasks
-            # listing and every chat landing kept the old folder's rows until
-            # a reload. `notify_all`, not `notify()`: the `ensure` branch names
-            # no session ids, and a bump with no keys is one the client skips
-            # (it waited for the 20 s floor — "took 10–15 seconds").
-            tasks_watch.notify_all()
-        except Exception:
-            # The rename itself is done and must answer OK; the chats not
-            # following is worth a line in the log, not a failed move.
-            logger.warning("rename %s -> %s: chat/app-state settle failed",
-                           src, dst, exc_info=True)
+        settle_folder_move(src, dst)
     # A WHOLE app folder moved: record both sides in the shared repo, or the
     # old name's deletion sits uncommitted forever (see _record_app_removal).
     # The dst-only case is the RESTORE path — undo-from-trash comes back as a
@@ -1231,6 +1250,11 @@ def _fs_rename(body: dict, x_fused: str | None, *, settle: bool = True):
     except Exception:
         pass
     return _stat_payload(dst, os.path.isdir(dst))
+
+
+def _skip_voices(dirpath: str, names: list[str]) -> list[str]:
+    """copytree's ignore: a profile's remembered voices (D1798)."""
+    return [n for n in names if is_voices_file(os.path.join(dirpath, n))]
 
 
 def _fs_copy(body: dict, x_fused: str | None):
@@ -1288,7 +1312,9 @@ def _fs_copy(body: dict, x_fused: str | None):
                     shutil.rmtree(dst)
                 else:
                     os.remove(dst)
-            shutil.copytree(src, dst)
+            # Remembered voices never ride along in a folder copy (D1798):
+            # a copy would escape "Forget", and over LAN be readable.
+            shutil.copytree(src, dst, ignore=_skip_voices)
             _remint_copied_app(dst)
         else:
             # copy2 onto an existing dir would drop the file inside it; a

@@ -211,7 +211,7 @@ export function WaitingRow({
               title={LIMIT_RETRY_HINT}
               onClick={onRetry}
             >
-              {LIMIT_RETRY_LABEL.toLowerCase()}
+              {retrying ? "retrying\u2026" : LIMIT_RETRY_LABEL.toLowerCase()}
             </button>
           </>
         ) : null}

@@ -74,6 +74,20 @@ import time
 import uuid
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def _load_policy():
+    """`permission_policy.py` (Ask when risky), loaded by path: this directory
+    is never a package on sys.path."""
+    path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                        "permission_policy.py")
+    spec = importlib.util.spec_from_file_location("fused_render_permission_policy", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+_POLICY = _load_policy()
 _SHARED = os.path.join(os.path.dirname(HERE), "templates", "shared")
 if _SHARED not in sys.path:
     sys.path.insert(0, _SHARED)
@@ -484,6 +498,11 @@ def _unified_diff(diffs: list) -> str:
     return "".join(out)
 
 
+# Where a shell call carries its own folder: the permission policy judges the
+# command there (and asks when that is outside the project).
+_CALL_DIR_KEYS = ("cwd", "workdir", "workingDirectory", "working_directory", "dir_path")
+
+
 def _map_tool(kind: str, title: str, raw, locations=None, cwd: str = "",
               content=None, servers: tuple = ()) -> tuple:
     """`(name, input)` for one ACP tool call, per D14: the Claude tool name the
@@ -504,6 +523,10 @@ def _map_tool(kind: str, title: str, raw, locations=None, cwd: str = "",
     if kind == "execute":
         inp = {"command": str(raw.get("command") or raw.get("cmd") or title),
                "description": str(raw.get("description") or title)}
+        call_dir = next((str(raw[k]) for k in _CALL_DIR_KEYS
+                         if isinstance(raw.get(k), str) and raw[k]), "")
+        if call_dir:
+            inp["_cwd"] = call_dir
     elif kind == "edit":
         diffs = [c for c in (content if isinstance(content, list) else [])
                  if isinstance(c, dict) and c.get("type") == "diff"]
@@ -1298,6 +1321,26 @@ class _Host:
         options = entry["options"]
         perm_id = self._perm_id()
         _private_dirs(self.perm_dir)
+        # ASK WHEN RISKY: in that mode the host still runs in its ask-every-time
+        # setting, and this is where the policy answers for the calls it will
+        # not ask about. An allow is filed like a card nobody had to answer
+        # (`auto` is the chip's note); everything else gets the card below.
+        verdict = _POLICY.host_verdict(self.run_dir, name, inp)
+        if verdict.get("action") == "allow":
+            with self.lock:
+                if entry["done"].is_set():
+                    return  # answered while this was being built (a cancel, close)
+                try:
+                    _POLICY.record_auto(self.perm_dir, perm_id, name, inp, tid, verdict)
+                    filed = True
+                except OSError as exc:
+                    sys.stderr.write("copilot: cannot file auto-approval: %r\n" % (exc,))
+                    filed = False
+            if filed:
+                self._answer_perm(rid, _permission_outcome(options, {"decision": "allow", "scope": "once"}))
+                return
+        elif verdict:
+            _POLICY.note_severity(self.perm_dir, perm_id, verdict)
         # The card goes up UNDER THE LOCK, and only if nothing answered this
         # request first. `reject_pending` answers (setting `done` under the
         # same lock) and only THEN reads `perm_id`: so either the card parked

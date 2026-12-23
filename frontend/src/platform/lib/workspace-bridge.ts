@@ -8,9 +8,10 @@
 // (router.ts WS_ROLE's climbs, the runtime's params climb) always see it.
 import { useEffect, useRef, useState } from "react";
 import { IS_EMBED, IS_NATIVE_WINDOW, WS_ROLE, installNavSink, viewUrlForFsPath, type NavCall, type WsRole } from "./router";
-import { isMac, isMod } from "./platform";
+import { isCloseTabChord, isMac, isMod } from "./platform";
 import { followSearchHotkey, installSearchKey, SEARCH_REREAD_EVENT, type SearchChord } from "./search-key";
 import { isNewTabModClick, type NewTabClickGesture } from "./new-tab-gesture";
+import { parseBrowserNativeEvent, type BrowserCommand, type BrowserNativeEvent } from "./browser-native";
 
 /** WHAT A PAGE IN A TAB TELLS THE HOST'S RAIL (SPEC §56 WS-20): the rail it
  *  used to draw, as PLAIN DATA — no element and no function crosses a frame;
@@ -49,6 +50,11 @@ export const WS_SELECT_NODE_EVENT = "fused:ws-select-node";
  *  chat shows changed (no detail: the tab asks `panelChat`). */
 export const WS_PANEL_CHAT_EVENT = "fused:ws-panel-chat";
 
+/** The event the host dispatches on every tab's window when the right panel
+ *  opens or closes (no detail: the tab asks `panelOpen`). The suggestion
+ *  pills on a browser tab's page show only while it is closed (D1784). */
+export const WS_PANEL_OPEN_EVENT = "fused:ws-panel-open";
+
 /** The task chat the right panel shows, as plain data (SPEC §56 WS-49): its
  *  session, else the queued entry it waits as. */
 export interface WsPanelChat {
@@ -74,6 +80,64 @@ export interface WsOpenTab {
   canvas?: string | null;
   home: boolean;
 }
+
+/** A `/browser` page's handle on its web view (SPEC §58), handed to the host
+ *  by `browser.attach`. It lives in the page's realm: the host calls it, and
+ *  drops it the moment a call throws or its frame holds another document. */
+export interface BrowserPort {
+  /** The view's id (`[A-Za-z0-9_-]{1,40}`). */
+  id: string;
+  /** The web page the view is created on (null: an empty view). */
+  url: string | null;
+  /** True when native already made the view (the page adopted its id). */
+  adopt: boolean;
+  /** The browser profile the view is made in (D1741, BT-15); null: the
+   *  shared store (profiles off, or an older server). Fixed for its life. */
+  profile?: string | null;
+  /** Open the page's profile menu (⌘⇧M in the host, D1741). */
+  openProfiles?(): void;
+  /** The slot, in the FRAME's viewport CSS px — or null while the page shows
+   *  one of its own states (a failed load, a crash): the view is hidden. */
+  rect(): { x: number; y: number; width: number; height: number } | null;
+  /** A native event about this view (`state`, `icon`, `fail`, `crash`,
+   *  `close`), plain data. */
+  onEvent(e: BrowserNativeEvent): void;
+  /** Focus and select the page's address field (⌘L in the host). */
+  focusAddress(): void;
+}
+
+/** The host's browser tabs (SPEC §58). Present ONLY where the feature is on
+ *  (a host, the flag, the native handler): a page feature-detects on it. */
+export interface WorkspaceBrowserApi {
+  /** A `/browser` page in tab frame `win` shows web view `port.id`. */
+  attach(win: Window, port: BrowserPort): void;
+  /** …and no longer (its unmount, its `pagehide`). */
+  detach(win: Window, id: string): void;
+  /** A command for that page's own view (attached views only). */
+  send(id: string, cmd: BrowserCommand): void;
+  /** A new browser tab on an http(s) url (a tab already on exactly that url
+   *  in that profile is shown instead). `profile`: the profile it opens in
+   *  (D1741); none, the last used. */
+  open(url: string, opts?: { profile?: string | null }): void;
+  /** Open an http(s) url in the default browser. */
+  external(url: string): void;
+  /** Did native say it keeps profiles apart (its hello, D1741)? Null: it has
+   *  not said (an older native, or no hello yet). */
+  profilesNative?(): boolean | null;
+  /** Does native answer a `pick` (its hello, BT-13)? False: a comment round
+   *  on a tab's picture makes only spots. */
+  pickNative?(): boolean;
+  /** Close every browser tab of this window in `profile` (a deleted one;
+   *  a tab naming no profile is `defaultId`'s). */
+  closeProfileTabs?(profile: string, defaultId: string | null): void;
+  /** Close those tabs, then delete `profile` on the server, from the
+   *  window's own document (the asking page may be one of the tabs). */
+  deleteProfile?(profile: string, defaultId: string | null): Promise<void>;
+}
+
+/** Fired on a `/browser` page's window when native's hello said whether it
+ *  keeps profiles apart (`profilesNative`). */
+export const BROWSER_PROFILES_NATIVE_EVENT = "fused:browser-profiles-native";
 
 export interface WorkspaceHostApi {
   /** Open a same-origin page by the open rules (shell/workspace
@@ -148,7 +212,7 @@ export interface WorkspaceHostApi {
    *  does nothing then); false on Home alone, or with no host layout — ⌘W
    *  falls through to the window's own Close. */
   closeShownTab?(): boolean;
-  /** ⌥⇧T: REOPEN THE NEWEST RECENTLY CLOSED tab or window (SPEC §56 WS-61) —
+  /** ⌘⇧T: REOPEN THE NEWEST RECENTLY CLOSED tab or window (SPEC §56 WS-61) —
    *  a tab back into this window's strip, a window as a new window. True
    *  when the host took the press (false: no host layout is mounted). */
   reopenClosed?(): boolean;
@@ -175,6 +239,22 @@ export interface WorkspaceHostApi {
   /** The task chat the panel shows now (null: none — closed, another view,
    *  a Claude home). A tab hears it changed by `WS_PANEL_CHAT_EVENT`. */
   panelChat?(): WsPanelChat | null;
+  /** Is the right panel open? A tab hears it changed by `WS_PANEL_OPEN_EVENT`. */
+  panelOpen?(): boolean;
+  /** A SUGGESTION PILL PRESSED ON A BROWSER TAB'S PAGE (D1784): the panel
+   *  opens on the chat bound to tab `win` (its `chat=`) and the pill's prompt
+   *  goes as that chat's next message — or, with no chat bound, as a new web
+   *  chat's first, started on the tab. */
+  runTabPill?(win: Window, prompt: string): void;
+  /** A CHAT A CALL STARTED FOR BROWSER TAB `win` (D1791/D1792): the tab
+   *  carries it from now on (its address's `chat=`, the server's web record). */
+  bindTabChat?(win: Window, session: string): void;
+  /** A CALL'S QUESTION ARRIVED OR WAS ANSWERED in browser tab `win` (D1793):
+   *  while another tab is on screen, the strip marks it until it is shown. */
+  tabAttention?(win: Window): void;
+  /** "Open in chat" on a question card over tab `win` (D1791): the panel
+   *  opens on chat `session`. */
+  openTabChat?(win: Window, session: string): void;
   /** THE TASKS PAGE IN A TAB ASKS FOR A DIALOG OVER THE WHOLE WINDOW (§56
    *  WS-49): `req` is plain data (shell/tasks-tab-lib `TasksDialogRequest`),
    *  drawn by the host's document — a modal inside the tab's frame covers
@@ -185,6 +265,8 @@ export interface WorkspaceHostApi {
   /** The tab let its request go (the question is moot): the host's dialog
    *  goes, unanswered. */
   closeTasksDialog?(win: Window, id: string): void;
+  /** Browser tabs (SPEC §58), only where the feature is on. */
+  browser?: WorkspaceBrowserApi;
 }
 
 /** What the mounted host registers: the API, plus what only the host's own
@@ -196,6 +278,8 @@ export interface WorkspaceHostImpl extends WorkspaceHostApi {
   pageUrl(): string;
   /** The ACTIVE tab's own armed bookmark, as its document last said. */
   pageArm(): { id: string; url: string } | null;
+  /** A native browser event (`onBrowserNativeEvent`), feature on only. */
+  browserEvent?(e: BrowserNativeEvent): void;
 }
 
 /** On the host's row while the right panel's seam is dragged (WorkspacePanel): every tab frame is resized on every frame. */
@@ -228,7 +312,7 @@ export function shouldHostWorkspace(): boolean {
  *  global is a stable facade: the live implementation is registered by the
  *  host component while it is mounted (`registerWorkspaceImpl`), and while it
  *  is not (the setup wizard owns the window) a request is an ordinary hop. */
-export function bootWorkspaceHost(fallback: (url: string) => void): void {
+export function bootWorkspaceHost(fallback: (url: string) => void, opts?: { browser?: boolean }): void {
   hostOn = true;
   // Pages inside the frames keep their params to themselves: the host's URL
   // mirrors the ACTIVE tab, so it must be neither a place a frame writes its
@@ -263,8 +347,31 @@ export function bootWorkspaceHost(fallback: (url: string) => void): void {
     openClaudeHome: () => impl?.openClaudeHome?.(),
     railCardPinned: () => impl?.railCardPinned?.() ?? false,
     panelChat: () => impl?.panelChat?.() ?? null,
+    panelOpen: () => impl?.panelOpen?.() ?? false,
+    runTabPill: (win, prompt) => impl?.runTabPill?.(win, prompt),
+    bindTabChat: (win, session) => impl?.bindTabChat?.(win, session),
+    tabAttention: (win) => impl?.tabAttention?.(win),
+    openTabChat: (win, session) => impl?.openTabChat?.(win, session),
     tasksDialog: (win, req) => impl?.tasksDialog?.(win, req) ?? null,
     closeTasksDialog: (win, id) => impl?.closeTasksDialog?.(win, id),
+    // Browser tabs (SPEC §58) exist only where the feature is on: a page
+    // reads their absence as "not here".
+    ...(opts?.browser
+      ? {
+          browser: {
+            attach: (win: Window, port: BrowserPort) => impl?.browser?.attach(win, port),
+            detach: (win: Window, id: string) => impl?.browser?.detach(win, id),
+            send: (id: string, cmd: BrowserCommand) => impl?.browser?.send(id, cmd),
+            open: (url: string, o?: { profile?: string | null }) => whenHostReady((api) => api.browser?.open(url, o)),
+            external: (url: string) => impl?.browser?.external(url),
+            profilesNative: () => impl?.browser?.profilesNative?.() ?? null,
+            pickNative: () => impl?.browser?.pickNative?.() ?? false,
+            closeProfileTabs: (profile: string, defaultId: string | null) => impl?.browser?.closeProfileTabs?.(profile, defaultId),
+            deleteProfile: (profile: string, defaultId: string | null) =>
+              impl?.browser?.deleteProfile ? impl.browser.deleteProfile(profile, defaultId) : Promise.reject(new Error("No browser tabs here.")),
+          },
+        }
+      : {}),
   };
 }
 
@@ -438,18 +545,21 @@ export function installWorkspaceNewTabKey(): void {
  *  itself, in capture, as ⌘T does. A pinned tab asks for a second press; on
  *  Home (it never closes) the press is swallowed while the strip has tabs,
  *  and only on Home alone, or with no host layout, does the chord fall
- *  through untouched, to the window's own Close. Nothing outside a
- *  workspace. */
+ *  through untouched, to the window's own Close. A held-down ⌘W is one press:
+ *  its repeats are swallowed, never left to the window's Close. Nothing
+ *  outside a workspace. A document that never hears this (an app's own page
+ *  nested in a tab) is covered by the native menu's ⌘W, which asks the host
+ *  (`onNativeWorkspaceClose`). */
 export function installWorkspaceCloseTabKey(): void {
   if (typeof document === "undefined" || (!hostOn && WS_ROLE === null)) return;
   document.addEventListener(
     "keydown",
     (e) => {
-      if (e.isComposing || e.repeat || e.shiftKey || e.altKey || !isMod(e) || e.key.toLowerCase() !== "w") return;
+      if (e.isComposing || !isCloseTabChord(e)) return;
       // A terminal's own Ctrl+W (delete the word before the cursor, off Mac)
       // stays the terminal's.
       if (!e.metaKey && e.target instanceof Element && e.target.closest(".xterm")) return;
-      if (workspaceHost()?.closeShownTab?.() !== true) return;
+      if (!e.repeat && workspaceHost()?.closeShownTab?.() !== true) return;
       e.preventDefault();
       e.stopPropagation();
     },
@@ -457,15 +567,14 @@ export function installWorkspaceCloseTabKey(): void {
   );
 }
 
-/** IS THIS PRESS ⌥⇧T (SPEC §56 WS-61; owner, 2026-12-05: Option+Shift+T,
- *  not ⌘⇧T — that is Window → Tasks)? Read off the PHYSICAL key: on a Mac
- *  ⌥⇧T types "ˇ", so `key` cannot say. A typed character in a text field
- *  is no reason to let it through: the owner chose the key knowing it. */
+/** IS THIS PRESS ⌘⇧T (SPEC §56 WS-61; D1720: Chrome's key, owner
+ *  2026-12-19 — Window → Tasks moved to ⌥⇧T)? Read off the PHYSICAL key, as
+ *  ⌘T is, so a keyboard layout without T where QWERTY has it still reopens. */
 export function isReopenChord(e: { code: string; altKey: boolean; shiftKey: boolean; metaKey: boolean; ctrlKey: boolean }): boolean {
-  return e.code === "KeyT" && e.altKey && e.shiftKey && !e.metaKey && !e.ctrlKey;
+  return e.code === "KeyT" && e.metaKey && e.shiftKey && !e.altKey && !e.ctrlKey;
 }
 
-/** ⌥⇧T REOPENS THE NEWEST CLOSED TAB OR WINDOW wherever the keyboard is in a
+/** ⌘⇧T REOPENS THE NEWEST CLOSED TAB OR WINDOW wherever the keyboard is in a
  *  workspace — the host's chrome or any frame, each listening for itself, in
  *  capture, as ⌘W does. Taken (and so never typed, and never the native
  *  menu's too — a key the page took never reaches the app's menu) only when
@@ -475,7 +584,9 @@ export function installWorkspaceReopenKey(): void {
   document.addEventListener(
     "keydown",
     (e) => {
-      if (e.isComposing || e.repeat || !isReopenChord(e)) return;
+      // A press another listener already took (the in-app search set to
+      // ⌘⇧T in Settings › Keyboard) is not also a reopen.
+      if (e.isComposing || e.repeat || e.defaultPrevented || !isReopenChord(e)) return;
       if (workspaceHost()?.reopenClosed?.() !== true) return;
       e.preventDefault();
       e.stopPropagation();
@@ -541,6 +652,29 @@ export function usePanelChat(on: boolean): WsPanelChat | null {
     // `read` closes over `on` alone.
   }, [on]);
   return chat;
+}
+
+/** IN A TAB: is the host's right panel open (false outside a tab, or with
+ *  `on` false)? Followed by `WS_PANEL_OPEN_EVENT` (D1784). */
+export function usePanelOpen(on: boolean): boolean {
+  const read = (): boolean => {
+    if (!on || WS_ROLE !== "tab") return false;
+    try {
+      return workspaceHost()?.panelOpen?.() === true;
+    } catch {
+      return false;
+    }
+  };
+  const [open, setOpen] = useState<boolean>(read);
+  useEffect(() => {
+    if (!on || WS_ROLE !== "tab" || typeof window === "undefined") return;
+    const sync = () => setOpen(read());
+    sync();
+    window.addEventListener(WS_PANEL_OPEN_EVENT, sync);
+    return () => window.removeEventListener(WS_PANEL_OPEN_EVENT, sync);
+    // `read` closes over `on` alone.
+  }, [on]);
+  return open;
 }
 
 /** A page in a tab frame: say what its rail would show (null on unmount).
@@ -774,6 +908,22 @@ export function onNativeWorkspaceReopen(e: Event): void {
   api.reopenClosed();
 }
 
+/** The event the native shell dispatches on a host window's top document for
+ *  File → Close Tab: the item clicked, or a ⌘W no document of the page took
+ *  (fused_render `window_policy.host_close_script`, §56 WS-6). Handled when a
+ *  tab closed or the press was held; unhandled, the window closes. */
+export const WS_NATIVE_CLOSE_EVENT = "fused:ws-native-close";
+
+/** The host's `WS_NATIVE_CLOSE_EVENT` listener (main.tsx, from boot on): ⌘W
+ *  pressed again on this document, so whatever takes it there does (the
+ *  settings modal over the page closes first), as a web view's own keys are
+ *  (`browser-host` onKey). */
+export function onNativeWorkspaceClose(e: Event): void {
+  const press = new KeyboardEvent("keydown", { key: "w", code: "KeyW", metaKey: isMac, ctrlKey: !isMac, bubbles: true, cancelable: true });
+  document.dispatchEvent(press);
+  if (press.defaultPrevented) e.preventDefault();
+}
+
 function nativeHandler(): { postMessage(m: string): void } | null {
   if (!IS_NATIVE_WINDOW) return null;
   try {
@@ -814,6 +964,15 @@ export function onNativeWorkspaceOpen(e: Event): void {
     if (url === null) api.newTab?.();
     else if (!api.openInNewTab?.(url)) api.openPage(url, { newTab: true });
   });
+}
+
+/** The host's `BROWSER_NATIVE_EVENT` listener (main.tsx, from boot on, feature
+ *  on only): an event that arrives while the layout mounts waits for it, as
+ *  a native open does — a `key` event must still be answered. */
+export function onBrowserNativeEvent(e: Event): void {
+  const detail = parseBrowserNativeEvent((e as CustomEvent<unknown>).detail);
+  if (!detail) return;
+  whenHostReady((api) => api.browserEvent?.(detail));
 }
 
 /** Tell the native window what its TOP document is (main.tsx, once the

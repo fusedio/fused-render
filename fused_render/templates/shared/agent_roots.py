@@ -199,6 +199,16 @@ def find_transcript(session_id: str, workdir: str | None = None) -> tuple[str, s
     return None
 
 
+#: Approvals-mode spellings an earlier version stored, and the mode each now means.
+_LEGACY_PERMISSION_MODES = {"riskyStrict": "risky"}
+
+
+def canonical_permission_mode(value):
+    """`value` with a retired Approvals spelling mapped to the mode it became;
+    anything else comes back unchanged, for the caller's own validation."""
+    return _LEGACY_PERMISSION_MODES.get(value, value) if isinstance(value, str) else value
+
+
 def backend_for_session(session_id: str, workdir: str | None = None,
                         hint: str | None = None) -> str:
     """The backend that owns `session_id`. `hint` is a recorded value (the

@@ -31,7 +31,7 @@ from fastapi import APIRouter, Body, Header
 from fastapi.responses import JSONResponse
 
 from fused_render._view_url_codec import rooted_fs_path
-from fused_render.shell import storage
+from fused_render.shell import browser_profiles, storage
 
 router = APIRouter()
 
@@ -136,9 +136,10 @@ def _is_app_entry(fs_path: str) -> bool:
 
 
 def _local_exists(fs_path: str) -> bool:
-    """Whether `fs_path` is an existing FILE (recents are files-only, D22)."""
+    """Whether `fs_path` is an existing FILE (recents are files-only, D22), or
+    a web site's folder: a recent site opens the site (D1816)."""
     try:
-        return os.path.isfile(fs_path)
+        return os.path.isfile(fs_path) or browser_profiles.is_site_folder(fs_path)
     except OSError:
         return False
 
@@ -157,6 +158,15 @@ async def _keep_entry(url: str) -> bool:
         return await loop.run_in_executor(_CHECK_POOL, check, fs_path)
     except Exception:
         return True  # fail open on any unexpected error
+
+
+def _site_door(entry: dict) -> dict:
+    """A recent SITE opens the site, not its folder: also an entry of before
+    D1816, whose url the migration pointed at the folder."""
+    url = entry["url"]
+    if "?" in url or not browser_profiles.is_site_folder(_decoded_fs_path(url)):
+        return entry
+    return {**entry, "url": url + browser_profiles.SITE_DOOR}
 
 
 def _read() -> dict:
@@ -196,7 +206,7 @@ async def get_recents():
                 keeps[i] = t.result() if not t.cancelled() else True
         for t in pending:
             t.cancel()  # deadline hit; underlying thread finishes on its own
-    entries = [e for e, keep in zip(raw, keeps) if keep]
+    entries = [_site_door(e) for e, keep in zip(raw, keeps) if keep]
     return {"collapsed": data["collapsed"], "entries": entries}
 
 

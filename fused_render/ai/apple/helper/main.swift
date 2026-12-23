@@ -25,6 +25,16 @@
 //                                                  model has to download first)
 //     <- {"type":"segment","start","end","text","words"?:[{start,end,word}]}
 //     <- {"type":"done","ok":true,"duration","locale"}
+//   fused-apple-ai listen '{"locale"?}'   (request in argv; stdin = live PCM)
+//     stdin: raw 16 kHz mono signed 16-bit little-endian PCM, until EOF
+//     <- {"type":"assets","state":"installing"}   (as `speech`)
+//     <- {"type":"ready","locale"}
+//     <- {"type":"segment","start","end","text","final":bool}  (volatile
+//        results first, then the final one for the same stretch; seconds
+//        are from the first sample written)
+//     <- {"type":"done","ok":true}   (after EOF, every result final)
+//   Live call listening (D1781 / SPEC BT-26): audio arrives only on stdin,
+//   is never written anywhere, and nothing but text leaves this process.
 //
 // Error `type`s the server maps onto the fused.ai vocabulary: `model_loading`
 // (the OS is still fetching the model — wait and retry), `unavailable`
@@ -347,6 +357,134 @@ func transcribe(_ request: [String: Any]) async {
     }
 }
 
+// MARK: - listen (live)
+
+/// One live stream, transcribed as it arrives (D1781). The input is a fixed
+/// format the server writes; it is converted to the analyzer's own format
+/// here, since SpeechAnalyzer traps on a buffer whose format only resembles
+/// the one it asked for (see `pcmStream`).
+func listen(_ request: [String: Any]) async {
+    // Errors carry the reason the person sees in the tab's "Can't listen"
+    // line (browser_listen.why_stopped): not supported here, the model still
+    // downloading, or what the framework said.
+    guard SpeechTranscriber.isAvailable else {
+        fail("unavailable", "Apple's speech model is not supported on this Mac or macOS version")
+    }
+    let asked = (request["locale"] as? String).map { Locale(identifier: $0) } ?? Locale.current
+    guard let locale = await SpeechTranscriber.supportedLocale(equivalentTo: asked) else {
+        let supported = await SpeechTranscriber.supportedLocales.map { $0.identifier(.bcp47) }.sorted().joined(separator: ", ")
+        fail("bad_request", "Apple's speech model has no \(asked.identifier(.bcp47)) — supported: \(supported)")
+    }
+    let transcriber = SpeechTranscriber(locale: locale, transcriptionOptions: [],
+                                        reportingOptions: [.volatileResults], attributeOptions: [.audioTimeRange])
+    do {
+        if let install = try await AssetInventory.assetInstallationRequest(supporting: [transcriber]) {
+            frame("assets", ["state": "installing"])
+            try await install.downloadAndInstall()
+        }
+    } catch {
+        fail("model_loading", "Apple's speech model is still downloading or could not be fetched (\(error.localizedDescription))")
+    }
+    do {
+        guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber]),
+              let source = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16000,
+                                         channels: 1, interleaved: true) else {
+            fail("ai_error", "no audio format is compatible with Apple's speech model")
+        }
+        let converter = format == source ? nil : AVAudioConverter(from: source, to: format)
+        if format != source && converter == nil {
+            fail("ai_error", "the live audio cannot be converted for Apple's speech model")
+        }
+        let (input, builder) = AsyncStream.makeStream(of: AnalyzerInput.self)
+        let analyzer = SpeechAnalyzer(modules: [transcriber])
+        let consumer = Task {
+            for try await result in transcriber.results {
+                let text = String(result.text.characters).trimmingCharacters(in: .whitespacesAndNewlines)
+                if text.isEmpty { continue }
+                frame("segment", ["start": seconds(result.range.start),
+                                  "end": seconds(CMTimeAdd(result.range.start, result.range.duration)),
+                                  "text": text, "final": result.isFinal])
+            }
+        }
+        do {
+            try await analyzer.start(inputSequence: input)
+        } catch {
+            fail("ai_error", "Apple's speech engine would not start (\(error.localizedDescription))")
+        }
+        frame("ready", ["locale": locale.identifier(.bcp47)])
+        // One chunk handed to the analyzer, converted to its format.
+        let emit: (Data, Int64) -> Void = { chunk, at in
+            let frames = AVAudioFrameCount(chunk.count / 2)
+            guard frames > 0, let raw = AVAudioPCMBuffer(pcmFormat: source, frameCapacity: frames) else { return }
+            raw.frameLength = frames
+            chunk.withUnsafeBytes { bytes in
+                if let dest = raw.int16ChannelData?[0], let base = bytes.baseAddress {
+                    memcpy(dest, base, Int(frames) * 2)
+                }
+            }
+            var buffer = raw
+            if let converter {
+                let ratio = format.sampleRate / source.sampleRate
+                guard let out = AVAudioPCMBuffer(pcmFormat: format,
+                                                 frameCapacity: AVAudioFrameCount(Double(frames) * ratio) + 32) else { return }
+                var fed = false
+                var error: NSError?
+                converter.convert(to: out, error: &error) { _, status in
+                    if fed { status.pointee = .noDataNow; return nil }
+                    fed = true
+                    status.pointee = .haveData
+                    return raw
+                }
+                if error != nil || out.frameLength == 0 { return }
+                buffer = out
+            }
+            builder.yield(AnalyzerInput(buffer: buffer, bufferStartTime: CMTime(value: at, timescale: 16000)))
+        }
+        // stdin on its own thread: a blocking read must not hold the
+        // analyzer's tasks. Reads of up to 100 ms are GATHERED into chunks of
+        // at least `chunkFrames` before the analyzer gets them: an Apple
+        // forum report (thread 818005) has `start(inputSequence:)` failing on
+        // macOS 26.3 when fed chunks under 4096 frames. 0.3 s at 16 kHz =
+        // 4800 frames adds at most ~0.3 s to the first words' latency; the
+        // remainder is flushed at EOF. The clock is the sample count; an odd
+        // trailing byte waits for its pair.
+        let chunkFrames = 4800
+        let reader = Task.detached {
+            let handle = FileHandle.standardInput
+            var written: Int64 = 0
+            var pending = Data()
+            while true {
+                let data = handle.readData(ofLength: 3200)
+                if data.isEmpty { break }
+                pending.append(data)
+                if pending.count >= chunkFrames * 2 {
+                    let whole = pending.count - pending.count % 2
+                    emit(pending.prefix(whole), written)
+                    written += Int64(whole / 2)
+                    pending = Data(pending.suffix(from: pending.startIndex + whole))
+                }
+            }
+            if pending.count >= 2 {
+                emit(pending.prefix(pending.count - pending.count % 2), written)
+            }
+            builder.finish()
+        }
+        await reader.value
+        try await analyzer.finalizeAndFinishThroughEndOfInput()
+        try await consumer.value
+        frame("done", ["ok": true])
+    } catch {
+        fail("ai_error", error.localizedDescription)
+    }
+}
+
+/// `listen`'s request: argv[2] as JSON (stdin is the audio).
+func argvRequest() -> [String: Any] {
+    let args = CommandLine.arguments
+    guard args.count > 2, let data = args[2].data(using: .utf8) else { return [:] }
+    return (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
+}
+
 // MARK: - main
 
 /// The one request object on stdin, or an empty dict for `probe`.
@@ -366,7 +504,8 @@ Task {
     case "probe": await probe()
     case "text": await generateText(readRequest())
     case "speech": await transcribe(readRequest())
-    default: fail("bad_request", "usage: fused-apple-ai probe|text|speech  (request JSON on stdin)")
+    case "listen": await listen(argvRequest())
+    default: fail("bad_request", "usage: fused-apple-ai probe|text|speech|listen  (request JSON on stdin)")
     }
     exit(0)
 }

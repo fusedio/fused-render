@@ -200,6 +200,40 @@ the default browser; toggling the preference closes/re-enables windows; killing
 the host mid-session degrades to tabs; behaviour on Ubuntu 24.04, Omarchy and a
 machine with no WebKitGTK; the AppImage build and its `import gi` smoke in CI.
 
+## Browser tabs in the window host (D1762)
+
+SPEC §58 on Linux, same `fusedBrowser` protocol as macOS
+(`browser_policy.py`), so the frontend is unchanged.
+
+- **Views.** Each window holds a `Gtk.Overlay`: the shell view is the main
+  child, and each browser tab is one more WebKitWebView overlaid on its slot
+  (`_linux/browser_gtk.py`; the per-window pure controller is
+  `_linux/browser_tabs.py`). Views are created lazily, hidden for a null
+  rect, and reaped on `bye`, a host document reload or a web-process crash.
+- **Layering (BT-6).** The page must not cover the shell's menus, tooltips
+  and modals, which live in the shell view below it. Holes are cut out of the
+  view's own drawing with a cairo even-odd clip, `block` and `dim` are painted
+  over it, and its pointer region is its box minus the holes
+  (`input_shape_combine_region`, `set_overlay_pass_through` for `block`).
+  Without pycairo a view with any hole, block or dim is hidden while covered
+  (degraded: the page vanishes behind a menu instead of showing around it).
+- **BT-10.** The handler is registered on the shell view and also visible to
+  subframes, so a user script in the top frame makes its `postMessage` carry
+  a per-window nonce; the host drops messages without it.
+- **Pick (BT-13, D1763).** The Comment round's Element mode asks the host
+  `pick {id, n, x, y, w}`; the host runs a script in the view's isolated
+  world "fused-pick" (`evaluate_javascript`, top frame only) and answers with
+  the element's id, path, tag, text and box, or null. `hello` reports `pick`
+  when WebKit has `evaluate_javascript_finish`; a missing entry, hidden view
+  or script error answers null.
+- **Profiles (BT-15).** One WebContext per profile, with its own cookie store
+  under the state dir.
+- **Not on Linux.** The chat's browser tools, the Browser expert, quick actions,
+  and "Learn from my browsing" (they need the Chromium engine's DevTools).
+- **Gating.** `browser_enabled` (the one "Browser" switch, D1801), off by default; Settings shows the row
+  when native windows are usable. Under it "Assisted calls and suggested actions" (`browser_assist_enabled`, D1815),
+  off by default: suggestion pills and the bar's ear are not drawn while it is off.
+
 ## Tree-kill mechanism — measurement & decision
 
 Two candidates, both implemented thin behind `_linux/tree.py`, selected by

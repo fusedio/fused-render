@@ -92,6 +92,14 @@ test('part="where": a file under the folder is its name alone — icons are the 
   expect(flat({ scope: { kind: "whole", word: "Folder" }, at: folder, pageRoot: null, part: "where" })).toHaveLength(0);
 });
 
+test("a site's place is its profile, then the site: `is-site`, never a file's face (D1816)", () => {
+  const dir = "/ws/browser/Personal/reddit.com";
+  const nodes = flat({ scope: { kind: "site", name: "reddit.com" }, at: { kind: "folder", dir, word: "Folder" }, pageRoot: null, part: "where" });
+  const [tag] = tags(nodes);
+  expect(text(tag!)).toBe("reddit.com");
+  expect(cls(tag!)).toContain("is-site");
+});
+
 test('part="joined" (D1689): one pill `folder/file`, its press the file\'s door', () => {
   const file: RailScope = { kind: "file", name: "index.html", file: "/a/app/index.html" };
   const nodes = flat({ scope: file, at: folder, pageRoot: "folder:/b", part: "joined" });
@@ -115,4 +123,8 @@ test("midSplit (D1689): long names keep their end whole, cut at a word break", a
   expect(midSplit("fm_tile_error_oldnew_82259_satellite")).toEqual(["fm_tile_error_oldnew_82259", "_satellite"]);
   expect(midSplit("analysis_notebook_final_v2.html")).toEqual(["analysis_notebook_final", "_v2.html"]);
   expect(midSplit("abcdefghijklmnopqrstuvwxyz")).toEqual(["abcdefghijklmnopqrst", "uvwxyz"]);
+  // A web chat's site is whole up to SITE_CUT_FROM letters (D1742).
+  const { SITE_CUT_FROM } = await import("./PlaceTags");
+  expect(midSplit("en.wikipedia.org", SITE_CUT_FROM)).toEqual(["en.wikipedia.org", ""]);
+  expect(midSplit("Personal Profile Long Name Test 12345678")).toEqual(["Personal Profile Long Name Test", " 12345678"]);
 });

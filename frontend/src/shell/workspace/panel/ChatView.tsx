@@ -66,6 +66,8 @@ export interface ChatViewProps {
   /** The active tab's place by name and its new chat (ClaudeChat
    *  `newTaskHere`): a chat on another place says so in its composer. */
   newTaskHere?: NewTaskHere;
+  /** No Back in a chat's head (ClaudeChat `noBack`; the Tasks page, D1711). */
+  noBack?: boolean;
 }
 
 // MEMO (2026-12-03): the panel re-renders on every frame of a seam drag (its
@@ -93,6 +95,7 @@ export const ChatView = memo(function ChatView({
   pageBarHost,
   pageRoot,
   newTaskHere,
+  noBack,
 }: ChatViewProps) {
   // One store per mount (the host's key remounts this): built in a lazy
   // initializer so a discarded render binds nothing (params/store's header).
@@ -171,9 +174,11 @@ export const ChatView = memo(function ChatView({
         // …and the place itself, not only where in it: no page stands for it.
         placeInHead
         {...(newTaskHere ? { newTaskHere } : {})}
-        // No ← (owner, 2026-11-28): the × alone, and the rail's + for the
-        // folder's chats.
-        noBack
+        {...(noBack ? { noBack: true } : {})}
+        // × THEN ← (owner, 2026-12-17, undoing 2026-11-28's "no back"): the
+        // canvas pane's corner — × hides the panel, ← goes back to the
+        // chat's own Claude home and its chats (D1718), between the × and
+        // the place.
         onNavigate={onNavigate}
         onBreakout={breakoutOpener()}
         focusRef={focusRef}

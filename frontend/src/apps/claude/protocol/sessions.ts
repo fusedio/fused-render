@@ -39,6 +39,7 @@
 //     handler retries over a just-left run's spawn window) — the same seat idiom
 //     `sendSeq`/`loopSeq` use (T:18402-18407, Bugbot PR #653).
 import type { Task } from "@platform/lib/api";
+import { isBelowPath, trimFsPath } from "@platform/lib/path-url";
 import { refreshListing, subscribeListing } from "@shell/tasksPulse";
 import type { ListingEnv } from "@shell/tasksPulse";
 
@@ -94,9 +95,9 @@ function browserAfter(ms: number, fn: () => void): () => void {
 }
 
 /** T:18384 `here` — a changed row concerns this folder when its project IS the
- *  target or is a folder above it. */
+ *  target or is a folder above it, however either is spelled. */
 export function changeIsHere(project: unknown, file: string): boolean {
-  return typeof project === "string" && !!project && (file === project || file.startsWith(project + "/"));
+  return typeof project === "string" && !!project && (trimFsPath(file) === trimFsPath(project) || isBelowPath(file, project));
 }
 
 /**
@@ -125,6 +126,10 @@ export function subscribeTasks(
    * meant the header's ring never heard about its own session's changes.
    */
   watchId: string | null = null,
+  /** A FOLDER WHOSE PROJECTS BELOW IT ARE LISTED TOO (D1819): a change in one
+   *  of them is this subscription's, where `file` alone hears only its own
+   *  folder and the ones above. */
+  under: string | null = null,
 ): () => void {
   let stopped = false;
   /** The task keys the list last painted — what a `gone` key has to be one of
@@ -187,6 +192,7 @@ export function subscribeTasks(
         ev.delta.rows.some(
           (row) =>
             changeIsHere(row?.project, target) ||
+            (typeof row?.project === "string" && changeIsHere(under, row.project)) ||
             (!!watchId && (row?.key === watchId || row?.session_id === watchId)),
         ) || ev.delta.gone.some((k) => ids.has(k) || (!!watchId && k === watchId));
       if (!mine) return;

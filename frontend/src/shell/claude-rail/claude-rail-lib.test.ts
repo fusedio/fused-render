@@ -9,7 +9,11 @@ import { sortForList } from "@shell/tasks-lib";
 import { canvasPagePath as canvasPagePathFor } from "@apps/canvases/api";
 import { urlForFsPath } from "@platform/lib/router";
 import {
+  standsInProfile,
+  railTabKey,
+  webProfileDir,
   standsOn,
+  switchToneOf,
   homeTask,
   activeRing,
   chipDoor,
@@ -34,7 +38,9 @@ import {
   placeName,
   placeRoot,
   placeTabHref,
+  webChatHref,
   queuedEditHref,
+  railRingFailed,
   capSections,
   moreLabel,
   sectionSlots,
@@ -1283,5 +1289,179 @@ describe("standsOn (D1689)", () => {
     expect(standsOn(folder, "folder:/u/Fused/Research")).toBe(false);
     expect(standsOn(folder, null)).toBe(false);
     expect(standsOn({ kind: "file", file: "/u/a.md" }, "file:/u/a.md")).toBe(true);
+  });
+});
+
+describe("railRingFailed (the ring's red off `failed`)", () => {
+  const row = (status: Task["status"], failed = true) => ({ status, failed });
+
+  it("paints a settled row whose newest run broke", () => {
+    for (const status of ["blocked", "done", "archived"] as const) {
+      expect(railRingFailed(row(status), status)).toBe(true);
+    }
+  });
+
+  it("never paints a chat that is running again: `failed` is history, the status is now", () => {
+    // The turn broke on an API error, then the session went on: the pulse
+    // says in_progress while the row still carries the old run's `failed`.
+    for (const status of ["in_progress", "queued", "needs_attention", "upcoming"] as const) {
+      expect(railRingFailed(row(status), status)).toBe(false);
+    }
+  });
+
+  it("waits for the listing when the pulse runs ahead of it", () => {
+    // Pulse in_progress, listing still the old blocked row: not red.
+    expect(railRingFailed(row("blocked"), "in_progress")).toBe(false);
+    // Went on, then finished cleanly: pulse done, listing still the running
+    // row with the old failure — no red flash before the listing re-reads.
+    expect(railRingFailed(row("in_progress"), "done")).toBe(false);
+  });
+
+  it("is false with no listing row held, or a row that did not fail", () => {
+    expect(railRingFailed(null, "blocked")).toBe(false);
+    expect(railRingFailed(row("done", false), "done")).toBe(false);
+  });
+});
+
+describe("switchToneOf (D1698)", () => {
+  const folder = { kind: "folder" as const, dir: "/u/Fused/GOES", word: "Folder" };
+  const clone = "/u/.fused/canvas/unstable/user/c";
+  const canvas = { kind: "canvas" as const, env: "unstable" as const, name: "c", dir: clone };
+  it("warns on another place, and says nothing on a page with none", () => {
+    expect(switchToneOf(folder, "folder:/u/Fused/Research", "/u/Fused/GOES", "/u/Fused/Research")).toBe("place");
+    expect(switchToneOf(folder, null, "/u/Fused/GOES", null)).toBe(null);
+  });
+  it("is quiet on another part of the same place", () => {
+    // the whole canvas, another node, while the chat is a node's
+    expect(switchToneOf(canvas, "canvas:unstable:c", `${clone}/udf_2.py`, clone)).toBe("where");
+    expect(switchToneOf(canvas, "canvas:unstable:c", `${clone}/udf_2.py`, `${clone}/udf_1.py`)).toBe("where");
+    // the folder's own chat on a file in it; a file's chat on its folder
+    expect(switchToneOf(folder, "file:/u/Fused/GOES/index.html", "/u/Fused/GOES", "/u/Fused/GOES/index.html")).toBe("where");
+    expect(switchToneOf(folder, "folder:/u/Fused/GOES", "/u/Fused/GOES/index.html", "/u/Fused/GOES")).toBe("where");
+  });
+  it("says nothing on the very thing the tab would start a task on, or for a new chat", () => {
+    expect(switchToneOf(canvas, "canvas:unstable:c", `${clone}/udf_2.py`, `${clone}/udf_2.py`)).toBe(null);
+    expect(switchToneOf(canvas, "canvas:unstable:c", `${clone}/`, clone)).toBe(null);
+    // a node by name, whichever of its files; the whole by any path to it
+    expect(switchToneOf(canvas, "canvas:unstable:c", `${clone}/widget.html`, `${clone}/widget.json`)).toBe(null);
+    expect(switchToneOf(canvas, "canvas:unstable:c", "/real/canvas/unstable/user/c", clone)).toBe(null);
+    expect(switchToneOf(folder, "folder:/u/Fused/GOES", null, "/u/Fused/GOES/index.html")).toBe(null);
+  });
+  it("reads the chat's node off the server's canvas stamp, not the target's spelling", () => {
+    // a target reaching node udf_2 through a link named otherwise
+    const alias = "/u/links/my_udf.py";
+    expect(switchToneOf(canvas, "canvas:unstable:c", alias, `${clone}/udf_2.py`, "udf_2.py")).toBe(null);
+    expect(switchToneOf(canvas, "canvas:unstable:c", alias, clone, "udf_2.py")).toBe("where");
+    // the canvas's own chat through an alias: "" is the whole
+    expect(switchToneOf(canvas, "canvas:unstable:c", "/u/links/c", clone, "")).toBe(null);
+    expect(switchToneOf(canvas, "canvas:unstable:c", "/u/links/c", `${clone}/udf_1.py`, "")).toBe("where");
+    // no stamp: the target's own spelling, as before
+    expect(switchToneOf(canvas, "canvas:unstable:c", `${clone}/udf_2.py`, clone, null)).toBe("where");
+  });
+});
+
+// CHATS ON WEB TABS (D1742, D1816, SPEC BT-16): a web chat's place is its
+// site's folder, named after its profile, and every door it has opens its tab
+// (`/browser` on the last page, in its profile, attached).
+describe("web chats", () => {
+  const work = "/ws/browser/Work";
+  const site = `${work}/en.wikipedia.org`;
+  const web = {
+    profile: "bp_000000000002",
+    profile_name: "Work",
+    profile_colour: "green",
+    site: "en.wikipedia.org",
+    last_url: "https://search.yahoo.com/search?p=cats",
+    sites: ["en.wikipedia.org", "search.yahoo.com"],
+  };
+  const t = { canvas: null, target: site, project: site, session_id: "s-1", web };
+  const own = { ...t, target: work, project: work, web: { ...web, site: null } };
+  const tab = browserTabHref(web.last_url, web.profile, "s-1");
+
+  function browserTabHref(url: string | null, profile: string, chat: string): string {
+    return "/browser?" + (url ? "url=" + encodeURIComponent(url) + "&" : "") + `profile=${profile}&chat=${chat}`;
+  }
+
+  it("opens the chat's tab on its last page, in its profile, attached", () => {
+    expect(webChatHref(t)).toBe(tab);
+    expect(placeTabHref(t)).toBe(tab);
+    // Blank last page: the tab opens on the start page, still attached.
+    expect(webChatHref({ ...t, web: { ...web, last_url: "" } })).toBe(browserTabHref("https://www.google.com/", web.profile, "s-1") + "&start=1");
+    // Not a web chat, or no session yet: no tab of its own.
+    expect(webChatHref({ session_id: "s-1", web: null })).toBeNull();
+    expect(webChatHref({ session_id: "", web })).toBeNull();
+    expect(placeTabHref({ ...t, web: null })).toBe(urlForFsPath(site));
+  });
+
+  it("is named by its profile and its site; the profile's own chat by the profile", () => {
+    const at = ownPlace(t);
+    expect(at).toEqual({ kind: "folder", dir: site, word: "Folder" });
+    const scope = railScope(t, at);
+    expect(scope).toEqual({ kind: "site", name: "en.wikipedia.org" });
+    expect(hasWhereTag(scope, at)).toBe(true);
+    const tags = placeTags(scope, at, { pageRoot: null, here: false, sessionId: "s-1", webHref: tab });
+    expect(tags.map((x) => [x.label, x.kind])).toEqual([["Work", "place"], ["en.wikipedia.org", "site"]]);
+    expect(tags.map((x) => x.door?.href)).toEqual([tab, tab]);
+    expect(tags.every((x) => x.door?.web)).toBe(true);
+    expect(placeLabel(t)).toBe("Work / en.wikipedia.org");
+    expect(webProfileDir(scope, at, true)).toBe(work);
+
+    const whole = railScope(own, ownPlace(own));
+    expect(whole).toEqual({ kind: "whole", word: "Folder" });
+    expect(placeTags(whole, ownPlace(own), { pageRoot: null, here: false, sessionId: "s-1", webHref: tab }).map((x) => x.label)).toEqual(["Work"]);
+    expect(placeLabel(own)).toBe("Work");
+    expect(webProfileDir(whole, ownPlace(own), true)).toBe(work);
+  });
+
+  it("stands on any tab of its profile: the profile tag goes nowhere there, the site opens its tab", () => {
+    const at = ownPlace(t);
+    for (const pageRoot of [`folder:${work}`, `folder:${work}/github.com`, `folder:${site}`]) {
+      expect(standsInProfile(work, pageRoot)).toBe(true);
+      const tags = placeTags(railScope(t, at), at, { pageRoot, here: false, sessionId: "s-1", webHref: tab });
+      expect(tags[0]!.door).toBeNull();
+      expect(tags[1]!.door?.href).toBe(tab);
+    }
+    expect(standsInProfile(work, "folder:/ws/browser/Workshop")).toBe(false);
+    expect(standsInProfile(work, null)).toBe(false);
+  });
+
+  it("an old site file as the place itself (at.file) never prints .fusedsite", () => {
+    const at = { kind: "file" as const, file: `${work}/x.com.fusedsite`, dir: work };
+    const tags = placeTags({ kind: "whole", word: "File" }, at, { pageRoot: null, here: false });
+    expect(tags.map((x) => x.label)).toEqual(["x.com"]);
+    expect(chipPath({ kind: "whole", word: "File" }, at)).toBe(`${work}/x.com`);
+  });
+});
+
+describe("a browser tab stands on its site's folder (D1816)", () => {
+  const profile = "/ws/browser/Personal";
+  const chat = (key: string, dir: string, over: Partial<Task> = {}) => pulse(task({ key, project: dir, target: dir, ...over }));
+  const at = (dir: string, sid: string | null = null): RailPlace => ({ kind: "folder", dir, chat: sid, sessionless: true });
+  const reddit = `${profile}/reddit.com`;
+  const github = `${profile}/github.com`;
+  const rows = [chat("reddit", reddit), chat("github", github), chat("own", profile), chat("work", "/ws/browser/Work/reddit.com")];
+  const drawn = (place: RailPlace, others: RailPlace[] = []) =>
+    railRows(rows, new Map(), place, Date.now(), others).map((s) => [s.pulse.key, !!s.off]);
+
+  it("lists that folder's chats, as any folder's rail does", () => {
+    expect(drawn(at(reddit))).toEqual([["reddit", false]]);
+    expect(drawn(at(profile))).toEqual([["own", false]]);
+  });
+
+  it("the attached chat stays, whichever folder it lives in, unless archived", () => {
+    expect(drawn(at(reddit, "s-github")).map(([k]) => k).sort()).toEqual(["github", "reddit"]);
+    expect(onRail(chat("github", github, { status: "archived" }), at(reddit, "s-github"))).toBe(false);
+  });
+
+  it("an inactive tab adds its folder's and its attached chat, faded, none twice, each under its own place", () => {
+    const seats = railRows(rows, new Map(), at(reddit), Date.now(), [at(github, "s-work"), at(reddit, "s-own")]);
+    expect(seats.map((s) => [s.pulse.key, !!s.off])).toEqual([["reddit", false], ["github", true], ["own", true], ["work", true]]);
+    expect(seats.find((s) => s.pulse.key === "work")?.at).toMatchObject({ kind: "folder", dir: "/ws/browser/Work/reddit.com" });
+  });
+
+  it("two tabs on one site are one place; an attached chat tells them apart", () => {
+    expect(railTabKey(at(reddit))).toBe(railTabKey(at(reddit + "/")));
+    expect(railTabKey(at(reddit, "s1"))).not.toBe(railTabKey(at(reddit)));
+    expect(railTabKey(at(reddit))).not.toBe(railTabKey(at(github)));
   });
 });

@@ -165,6 +165,25 @@ def _flatten_content(content) -> str:
     raise _BadRequest("message content must be a string or a list of parts")
 
 
+def _decoded_call(call):
+    """An OpenAI `tool_calls` entry with `function.arguments` as the dict
+    chat templates expect. OpenAI sends it as a JSON STRING, and Jinja has no
+    JSON parser: Muse Glimmer's template refuses a string outright, so the
+    second turn of every agent loop would fail to render. A string that does
+    not decode to an object is passed through as sent."""
+    fn = call.get("function") if isinstance(call, dict) else None
+    args = fn.get("arguments") if isinstance(fn, dict) else None
+    if not isinstance(args, str):
+        return call
+    try:
+        decoded = json.loads(args) if args.strip() else {}
+    except ValueError:
+        return call
+    if not isinstance(decoded, dict):
+        return call
+    return {**call, "function": {**fn, "arguments": decoded}}
+
+
 def translate_messages(messages) -> list[dict]:
     """OpenAI `messages` -> the worker's `messages` (§2 "Translation").
     `developer` folds into `system`; an assistant turn keeps its `tool_calls`
@@ -186,7 +205,7 @@ def translate_messages(messages) -> list[dict]:
             calls = msg["tool_calls"]
             if not isinstance(calls, list):
                 raise _BadRequest(f"messages[{i}].tool_calls must be a list")
-            row["tool_calls"] = calls
+            row["tool_calls"] = [_decoded_call(call) for call in calls]
         if role == "tool":
             if not msg.get("tool_call_id"):
                 raise _BadRequest(f"messages[{i}] (role tool) needs 'tool_call_id'")

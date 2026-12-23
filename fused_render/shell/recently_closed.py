@@ -5,7 +5,7 @@ A tab closed in a workspace strip (its ×, ⌘W, Delete, its menu's Close) is
 pushed by the host page (``POST /api/workspace/closed``); a native window the
 user closed (the red button, ⌘W on Home alone, File → Close Window — never the
 app tearing its windows down for a quit or a relaunch) is pushed by the window
-manager in this same process (`push`). ⌥⇧T, File → Reopen Closed Tab and Reopen
+manager in this same process (`push`). ⌘⇧T, File → Reopen Closed Tab and Reopen
 Closed Window take the newest entry off (`pop`, ``POST
 /api/workspace/closed/pop``) and reopen it.
 
@@ -109,10 +109,20 @@ def pushed(entries: list[dict], entry: dict, cap: int = CAP) -> list[dict]:
     return [entry, *entries][:cap]
 
 
+def _browser_off(entry: dict) -> bool:
+    """A closed web tab while Browser is off: not there to reopen (D1803)."""
+    path = str(entry.get("url") or "").split("?")[0]
+    if entry.get("kind") != "tab" or path not in ("/browser", "/browser-history"):
+        return False
+    from fused_render.shell import prefs
+
+    return not prefs.browser_enabled()
+
+
 def popped(entries: list[dict], kind: str | None = None) -> tuple[dict | None, list[dict]]:
     """The newest entry (of ``kind``, when given) and the list without it."""
     for i, e in enumerate(entries):
-        if kind is None or e.get("kind") == kind:
+        if (kind is None or e.get("kind") == kind) and not _browser_off(e):
             return e, entries[:i] + entries[i + 1:]
     return None, list(entries)
 
@@ -200,11 +210,13 @@ def has(kind: str | None = None) -> bool:
     parsed again only when it changed (its stat), never on each ask."""
     try:
         st = os.stat(_path())
-        key = (st.st_mtime_ns, st.st_size, st.st_ino)
+        from fused_render.shell import prefs
+
+        key = (st.st_mtime_ns, st.st_size, st.st_ino, prefs.browser_enabled())
     except OSError:
         return False
     if _HAS_MEMO["key"] != key:
-        _HAS_MEMO["kinds"] = frozenset(str(e.get("kind")) for e in entries())
+        _HAS_MEMO["kinds"] = frozenset(str(e.get("kind")) for e in entries() if not _browser_off(e))
         _HAS_MEMO["key"] = key
     kinds = _HAS_MEMO["kinds"]
     return bool(kinds) if kind is None else kind in kinds

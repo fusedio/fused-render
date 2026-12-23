@@ -39,7 +39,7 @@ export interface GateCardProps {
   /** low | medium | high. Anything else (absent, or from a newer server) draws no pill. */
   severity?: string;
   riskSummary?: string;
-  /** The assessment is still being written: a muted placeholder, until the card is resolved. */
+  /** The assessment is still being written (the whole of it, or just the summary once a severity is shown): a muted placeholder, until the card is resolved. */
   riskPending?: boolean;
   sub?: string;
   /** The verbatim payload. Never cut off silently (see CollapsiblePre). */
@@ -62,6 +62,7 @@ export function GateCard(p: GateCardProps) {
   const label = severityLabel(p.severity);
   const why = (p.riskSummary || "").trim();
   const pending = !!p.riskPending && !p.resolved && !label && !why;
+  const describing = !!p.riskPending && !p.resolved && !!label && !why;
   return (
     <div
       {...p.rootProps}
@@ -72,6 +73,7 @@ export function GateCard(p: GateCardProps) {
         <div className="gate-risk">
           {label ? <span className={cn("gate-pill", p.severity)}>{label}</span> : null}
           {why ? <span className="gate-sum">{why}</span> : null}
+          {describing ? <span className="gate-sum is-pending">Describing…</span> : null}
         </div>
       ) : pending ? (
         <div className="gate-risk is-pending">Assessing risk…</div>

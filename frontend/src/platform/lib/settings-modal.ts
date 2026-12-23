@@ -36,7 +36,7 @@
 //     closes it unless something inside spent it;
 //   - the pure decisions both use, exported for their tests.
 import { anyModalOpen } from "@platform/ui/modal/esc-stack";
-import { isMod } from "@platform/lib/platform";
+import { isCloseTabChord, isMod } from "@platform/lib/platform";
 import { chordMatches, chordOf, followSearchHotkey, searchHotkey, type SearchChord } from "@platform/lib/search-key";
 import { onPrefsWrittenElsewhere } from "@platform/lib/api";
 import {
@@ -255,9 +255,9 @@ export function settingsFrameKey(
   searchSpec: string,
 ): "close" | "search" | "newtab" | null {
   if (e.isComposing || e.repeat) return null;
+  if (isCloseTabChord(e)) return "close";
   if (isMod(e) && !e.shiftKey && !e.altKey) {
     const k = e.key.toLowerCase();
-    if (k === "w") return "close";
     if (k === "t") return "newtab";
   }
   if (chordMatches(chordOf(e), searchSpec)) return "search";

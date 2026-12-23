@@ -663,6 +663,12 @@ def remote_templates(name: str) -> list:
     return out
 
 
+def _browser_on() -> bool:
+    from fused_render.shell import prefs
+
+    return prefs.browser_enabled()
+
+
 def _templates_for(path: str, is_dir: bool, *, sniff_text: bool = True):
     """Returns (templates: list[dict], template_error: str|None) — SPEC PT-8.
 
@@ -688,6 +694,9 @@ def _templates_for(path: str, is_dir: bool, *, sniff_text: bool = True):
             error = error or err
             if names and not disabled:
                 builtin_names = names
+
+    if basename.lower().endswith(".fusedsite") and not _browser_on():
+        builtin_names = []   # Browser off: a plain text file, no site card (D1803)
 
     user_names, disabled = None, False
     user_reg, user_err = _load_registry(USER_REGISTRY, "registry.json")

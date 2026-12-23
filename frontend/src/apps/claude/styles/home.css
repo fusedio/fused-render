@@ -194,9 +194,10 @@
 .c-lists .c-list-panel + .c-list-panel {
   margin-top: 28px;
 }
-/* THE PANEL HOME'S TWO SECTIONS (D1682; Lists `split`): the open file's or
-   the selected node's chats, then its folder's or canvas's — each under its
-   own heading, the same gutter apart as two lists. */
+/* THE SECTIONS OF RECENT CHATS (D1682, D1819; `recent-sections.ts`): the open
+   file's or the selected node's chats, the folder's or canvas's, then each
+   project's below it — each under its own heading, the same gutter apart as
+   two lists. */
 .c-lists .c-list-section + .c-list-section {
   margin-top: 28px;
 }
@@ -254,6 +255,32 @@
 .c-head-count {
   font-weight: 400;
   letter-spacing: 0;
+}
+/* A project section (D1819) is the Tasks page's group (`.tasks-group`,
+   tasks.css), at the chat's zoom, the projects closer to each other than to the
+   list above. Short of room its path gives way first, then its name. */
+.c-lists .c-list-section.tasks-group + .c-list-section.tasks-group {
+  margin-top: 12px;
+}
+.c-lists .tasks-group-head {
+  font-size: calc(12px * var(--c-zoom, 1));
+}
+.c-lists .tasks-group-toggle,
+.c-lists .tasks-group-name,
+.c-lists .tasks-group-path {
+  min-width: 0;
+}
+.c-lists .tasks-group-name,
+.c-lists .tasks-group-path {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.c-lists .tasks-group-path {
+  flex-shrink: 1000;
+}
+.c-lists .tasks-group-add {
+  flex: 0 0 auto;
 }
 /* A list with nothing in it draws no heading, no empty state and no error —
    the count is what hides the section (T:18452-18477). This placeholder is

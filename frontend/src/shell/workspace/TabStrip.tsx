@@ -86,7 +86,7 @@ import {
   type ReactNode,
 } from "react";
 import { flushSync } from "react-dom";
-import { AppWindow, Bot, FileText, Folder, ListTodo, Search, Settings, Store, X } from "lucide-react";
+import { AppWindow, Bot, FileText, Folder, Globe, ListTodo, Mic, Search, Settings, Store, Video, X } from "lucide-react";
 import ContextMenu from "@platform/ui/ContextMenu";
 import { MenuIcons } from "@platform/ui/MenuIcons";
 import { PinAngle } from "@shell/claude-rail/RailPin";
@@ -95,6 +95,7 @@ import { CanvasTile } from "@apps/canvases/tile";
 import { GIT_ICON } from "@shell/nav-icons";
 import TabSearch from "./TabSearch";
 import { dragPlace, dragShift, pressMove, revealDelta, stripFull, tabFit, type DragBox, type TabKind } from "./workspace-lib";
+import { capturePhrase, DRIVEN_PHRASE, LISTENING_PHRASE, SHARING_PHRASE } from "./browser/browser-lib";
 
 /** A drag under way: the tab, its group (ids, left to right) and where in
  *  it the tab started, the pointer's start, the group's resting boxes, the
@@ -176,6 +177,8 @@ const KIND_ICON: Record<TabKind, ReactNode> = {
   // A Git view (`_mode=git`, WS-25): the rail and the head's Git glyph, at
   // the strip's size.
   git: cloneElement(GIT_ICON, { width: 14, height: 14, className: "ws-tab-icon" }),
+  // A browser tab (SPEC §58) before its site's own icon arrives.
+  web: <Globe {...LUCIDE} />,
   page: <FileText {...LUCIDE} />,
 };
 
@@ -195,11 +198,46 @@ export interface StripTab {
   /** Unsent annotation notes the panel chat holds for this tab's page (SPEC
    *  §56 WS-55): drawn as a small count on the icon's corner. */
   notes?: number;
+  /** The chat's browser tools are driving this tab's page (D1745): the tab
+   *  wears a full outline, whichever tab it is, shown or not. */
+  driven?: boolean;
+  /** Claude listens to this tab's call (D1781 / SPEC BT-26): the tab wears
+   *  the drive mark's twin, a dashed outline, while its Listen switch is on. */
+  listening?: boolean;
+  /** A page of this tab shares the screen (D1785): the same outline, in the
+   *  recording red, while the share is live. */
+  sharing?: boolean;
+  /** This tab's call has a new question or answer not seen yet (D1793): a
+   *  small accent dot on the icon's corner until the tab is shown. */
+  attention?: boolean;
+  /** A page of this tab uses the camera / the microphone now, as the engine
+   *  counts it (D1788): a small mark on the icon's corner, shown or not. */
+  camera?: boolean;
+  microphone?: boolean;
   /** Pinned: the left group, its icon alone, no ×. */
   pinned: boolean;
   /** A × is drawn: unpinned. */
   closable: boolean;
 }
+
+/** A tab's caption: its label, then its unsent notes, the drive mark and
+ *  the listen mark, the sharing mark and the in-use mark. */
+export function tabHint(t: Pick<StripTab, "label" | "notes" | "driven" | "listening" | "sharing" | "camera" | "microphone" | "attention">, sep: string): string {
+  return [
+    t.label,
+    t.attention ? ATTENTION_PHRASE : "",
+    t.notes ? notesPhrase(t.notes) : "",
+    t.driven ? DRIVEN_PHRASE : "",
+    t.listening ? LISTENING_PHRASE : "",
+    t.sharing ? SHARING_PHRASE : "",
+    capturePhrase({ camera: !!t.camera, microphone: !!t.microphone }),
+  ]
+    .filter(Boolean)
+    .join(sep);
+}
+
+/** A call's new question waits in the tab (D1793). */
+export const ATTENTION_PHRASE = "New question from the call";
 
 /** "1 unsent note" / "3 unsent notes", for the tab's accessible name. */
 export function notesPhrase(n: number): string {
@@ -220,8 +258,20 @@ export function TabIcon({ tab }: { tab: Pick<StripTab, "kind" | "icon" | "home" 
   if (tab.home || !tab.icon || broken === tab.icon) return <>{KIND_ICON[tab.home ? "home" : tab.kind]}</>;
   const src = tab.icon;
   // Not draggable: the browser's own image drag would cancel a tab's drag
-  // (WS-59) before it lifts.
-  return <img src={src} alt="" aria-hidden="true" className="ws-tab-icon" draggable={false} onError={() => setBroken(src)} />;
+  // (WS-59) before it lifts. A browser tab's icon is its SITE's (SPEC §58):
+  // asked for without a referrer, so the site never learns this window's
+  // address; every other tab's icon is asked for as before.
+  return (
+    <img
+      src={src}
+      alt=""
+      aria-hidden="true"
+      referrerPolicy={tab.kind === "web" ? "no-referrer" : undefined}
+      className="ws-tab-icon"
+      draggable={false}
+      onError={() => setBroken(src)}
+    />
+  );
 }
 
 // The tab search's rows wear the strip's own icons.
@@ -795,14 +845,17 @@ function TabStrip({
                 tabIndex={t.id === stopId ? 0 : -1}
                 // The whole title in the app's instant caption (platform/lib/hints),
                 // not the browser's slow `title` (D1688); none while a drag moves it.
-                data-hint={lift ? "" : t.notes ? t.label + " — " + notesPhrase(t.notes) : t.label}
-                aria-label={t.notes ? t.label + ", " + notesPhrase(t.notes) : t.pinned ? t.label : undefined}
+                data-hint={lift ? "" : tabHint(t, " — ")}
+                aria-label={t.notes || t.driven || t.listening || t.sharing || t.camera || t.microphone || t.attention ? tabHint(t, ", ") : t.pinned ? t.label : undefined}
                 className={
                   "ws-tab" +
                   (t.active ? " is-active" : "") +
                   (t.home ? " is-home" : "") +
                   (t.pinned ? " is-pinned" : "") +
                   (t.closable ? " is-closable" : "") +
+                  (t.driven ? " is-driven" : "") +
+                  (t.listening ? " is-listening" : "") +
+                  (t.sharing ? " is-sharing" : "") +
                   (lift?.id === t.id ? " is-dragged" : "")
                 }
                 onClick={() => {
@@ -844,6 +897,18 @@ function TabStrip({
                 {t.notes ? (
                   <span className="ws-tab-notes" aria-hidden="true">
                     {t.notes > 9 ? "9+" : t.notes}
+                  </span>
+                ) : null}
+                {/* A CALL'S NEW QUESTION (D1793): an accent dot in the notes
+                    count's corner (the count wins when both). */}
+                {t.attention && !t.notes ? <span className="ws-tab-attention" aria-hidden="true" /> : null}
+                {/* IN USE (D1788): one mark on the icon's lower corner, out of
+                    flow like the notes count, so it never costs the label a
+                    letter and stays on an icon-only or pinned tab; the camera
+                    when both, the caption says which. */}
+                {t.camera || t.microphone ? (
+                  <span className="ws-tab-capture" aria-hidden="true">
+                    {t.camera ? <Video size={8} strokeWidth={2.5} /> : <Mic size={8} strokeWidth={2.5} />}
                   </span>
                 ) : null}
                 <span className="ws-tab-label">{t.label}</span>

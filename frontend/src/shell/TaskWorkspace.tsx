@@ -25,7 +25,7 @@ import { closedToastText } from "@shell/teardown-notice";
 import { BulkBar, GroupCheck, RowCheck, useBulkArchive, type BulkSelect } from "@shell/TaskBulk";
 import { closePeek, openPeek, peekItemProps, PEEK_OPEN_CLASS, usePeekedKey, workspaceOwnsKey } from "@shell/task-peek-store";
 import { useNow } from "@platform/lib/clock";
-import { FileAct, IdChip, IdentityChip, PrNumChip, RingSeat, StatusIcon } from "@shell/ScheduleTaskViews";
+import { FileAct, IdChip, PrNumChip, RingSeat, StatusIcon, TaskPlaceChip } from "@shell/ScheduleTaskViews";
 import { Highlight, useSearchQuery } from "./search-highlight";
 import { queryKey } from "@platform/lib/search-query";
 import { SearchSnippet, searchLanding, TranscriptContext } from "./task-transcript-search";
@@ -36,7 +36,6 @@ import { MESSAGE_ANCHOR_PARAM, type SearchField } from "./tasks-lib";
 const WS_PRINTS: readonly SearchField[] = ["preview", "branch", "pr"];
 import {
   type FilingIntent,
-  basename,
   filingIntent,
   isDraftTask,
   liveJobRow,
@@ -47,10 +46,8 @@ import {
   spansProjects,
   taskColumn,
   taskWhenFor,
-  tildePath,
 } from "@shell/tasks-lib";
 import {
-  bgJobBadge,
   groupCollapsed,
   groupTasks,
   orderPrs,
@@ -303,7 +300,6 @@ function WorkspaceCard({
   // on task id and status thing, so fix that as well"): the List's a/b row's
   // two — Archive over the id (`.tasks-idslot`), and the ring as the icon
   // picker's button — in place of the mark slot's ring/Archive swap.
-  const bg = bgJobBadge(task);
   // The worktree counts collapse to one word badge (dirtyBadge); the exact counts
   // ride in its tooltip. "unknown" and the rest stay as text.
   const reasonList = visibleReasons(reasons, group);
@@ -318,7 +314,6 @@ function WorkspaceCard({
     .join(" · ");
   const clear = group === "clear";
   const hasPrs = prRefsOf(task).some((r) => r.repo);
-  const hasBg = bg !== null;
   // Why the task needs you, in the preview's seat: a stopped or waiting task's
   // last message is not what the reader needs to see first. Only the Needs-you
   // group says it; a queued task carrying a limit reason keeps its preview.
@@ -333,7 +328,7 @@ function WorkspaceCard({
   );
   // Line 2 exists for a preview/project chip or for real facts. "clear" alone
   // never opens it: it rides line 1's right edge instead.
-  const realFacts = hasPrs || hasBg || ports.length > 0 || dirty !== null || text !== "" || checking || branch !== null;
+  const realFacts = hasPrs || ports.length > 0 || dirty !== null || text !== "" || checking || branch !== null;
   const hasLine2 = hasContext || realFacts;
   const clearTag = clear ? <span className="ws-badge ws-clear" title="Nothing holds this task open, so it is safe to archive">safe to archive</span> : null;
   return (
@@ -399,7 +394,7 @@ function WorkspaceCard({
         <div className="ws-card-line2">
       {hasContext && (
         <div className="ws-card-ctx">
-          {showChip && <IdentityChip name={basename(task.project)} title={tildePath(task.project, home)} />}
+          {showChip && <TaskPlaceChip task={task} home={home} />}
           {preview && <span className="ws-preview"><Highlight text={preview} /></span>}
           {ask && (
             <span className="ws-preview ws-ask" title={ask}>
@@ -419,11 +414,6 @@ function WorkspaceCard({
             </span>
           )}
           <PrChips task={task} states={states} />
-          {bg && (
-            <span className="ws-badge ws-bg" title={bg.title}>
-              {bg.label}
-            </span>
-          )}
           {portBadges(ports).map((b) =>
             b.port !== undefined ? (
               <a
@@ -466,10 +456,13 @@ function WorkspaceCard({
       )}
       {/* Why the card matched, when its title does not say so (D1608): the
           conversation's best message, or a field it does not print. */}
-      <SearchSnippet task={task} title={task.title || ""} className="ws-why" also={WS_PRINTS} more={[preview, ask]} />
+      <SearchSnippet task={task} title={task.title || ""} className="ws-why" also={WS_PRINTS} more={[preview, ask]} hidden={showChip ? undefined : HIDDEN_SITE} />
     </li>
   );
 }
+
+/** No place pill, so a web chat's site is not printed (D1816). */
+const HIDDEN_SITE = ["site"] as const;
 
 export function TaskWorkspace({
   tasks: tasksIn,

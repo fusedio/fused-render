@@ -102,9 +102,23 @@ def _load(folder: str) -> Expert | None:
                       model=model, effort=effort, app=m.get("app") if isinstance(m.get("app"), str) else "")
 
 
+def _browser_expert_off() -> str:
+    """The shipped Browser expert's id while the Browser switch is off, else
+    "": it then stands in no list, helps no task and learns nothing (D1803).
+    Its home stays; the switch on brings it back as it was."""
+    from fused_render.shell import prefs
+
+    if prefs.browser_tabs_enabled():
+        return ""
+    ledger = hm.read_json(os.path.join(paths.state_root(), "shipped.json"), {})
+    rec = ledger.get("browser") if isinstance(ledger, dict) else None
+    return str(rec.get("id") or "") if isinstance(rec, dict) else ""
+
+
 def all() -> list[Expert]:  # noqa: A001
     found = (_load(f) for f in paths.scan().values())
-    return sorted((s for s in found if s), key=lambda s: s.name.lower())
+    hidden = _browser_expert_off()
+    return sorted((s for s in found if s and s.id != hidden), key=lambda s: s.name.lower())
 
 
 def get(spec_id: str) -> Expert | None:

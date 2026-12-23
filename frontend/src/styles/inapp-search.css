@@ -27,8 +27,11 @@
 
 /* The Cmd+K palette: a solid card on the app's own tokens (the `--search-*`
    glass is the native page's, and stays in tokens.css). The view's palette mode
-   (`.lv-palette`, styles/launcher-view.css) draws the rows. */
-.inapp-search {
+   (`.lv-palette`, styles/launcher-view.css) draws the rows. Its `--lv-*`
+   colours are shared by every in-app surface that draws Cmd+K's rows
+   (`.lv-app-tokens`: a browser tab's address suggestions, SPEC §58 BT-14). */
+.inapp-search,
+.lv-app-tokens {
   --lv-fg: var(--fg);
   --lv-fg-dim: var(--fg-muted);
   --lv-fg-faint: var(--fg-faint);
@@ -58,6 +61,9 @@
   --lv-tint-7: var(--task-c7);
   --lv-tint-8: var(--series-1);
   --lv-tint-9: var(--app-icon-brown);
+}
+
+.inapp-search {
   width: 680px;
   max-width: 100%;
   max-height: calc(100vh - 64px);

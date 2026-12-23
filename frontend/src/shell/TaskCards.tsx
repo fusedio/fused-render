@@ -53,7 +53,7 @@ import {
   OPEN_DOOR_LABEL,
   DraftChip,
   FileAct,
-  IdentityChip,
+  TaskPlaceChip,
   RingSeat,
   StatusIcon,
   StopJobButton,
@@ -77,7 +77,6 @@ import { RUN_BLOCKED_HINT, TASK_ACTION_LABELS, blockedActionLabel } from "@platf
 import { TASK_ICON_TRASH } from "@platform/ui/TaskActionIcons";
 import {
   CARD_PAGE,
-  basename,
   shortTaskId,
   cardKey,
   cardsForTasks,
@@ -99,6 +98,7 @@ import {
   taskColumn,
   taskHref,
   usageLimitCaption,
+  withAutoRetry,
   attentionCaption,
   taskUnreadLabel,
   taskWhen,
@@ -597,7 +597,7 @@ function TaskCard({
   // RingSeat).
   /** "Usage limit · resumes 4:00 AM" on a session the plan's window stopped, ""
    *  on every other card. */
-  const limit = usageLimitCaption(task);
+  const limit = withAutoRetry(usageLimitCaption(task), task);
   /** A live background job under this finished card (tasks-lib.jobBadge): the
    *  List row's badge words under the title, and a Stop among the doors (the
    *  Board's too; the List row has the badge only). */
@@ -786,12 +786,7 @@ function TaskCard({
               tasks-lib.filtersForView stopped dropping the facet here to match. */}
           {draft && <DraftChip draft={draft} onPick={onPickDraft} active={draftOn} />}
           {project && (
-            <IdentityChip
-              name={basename(task.project)}
-              title={tildePath(task.project, home)}
-              onPick={project.onPick && (() => project.onPick?.(task.project))}
-              active={project.pinned}
-            />
+            <TaskPlaceChip task={task} home={home} onPick={project.onPick} active={project.pinned} />
           )}
           <span className="task-card-when" title={when.title}>
             {when.text}

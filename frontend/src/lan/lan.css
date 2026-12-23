@@ -84,7 +84,7 @@ html[data-host="lan"] body:has(> #root > main.lan-grid) {
 }
 
 .lan-mono {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--app-font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
   font-variant-numeric: tabular-nums;
 }
 
@@ -271,11 +271,6 @@ html[data-host="lan"] body:has(> #root > main.lan-grid) {
 .lan-tasks .schedule-toolbar {
   flex-wrap: wrap;
   row-gap: 8px;
-}
-/* The Tasks page's own title ("Tasks") repeats the switch; the toolbar
-   (List / Board, filters, New task) stays and aligns to the page gutter. */
-.lan-tasks .schedule-page > header.schedule-header {
-  display: none;
 }
 /* The chat header on the phone: Back left of the face (ChatPane #cback), the
    iMessage toggle (Mac-side) gone, the header clear of the status bar. */

@@ -65,7 +65,7 @@ def test_host_code_copy_keeps_the_package_layout(agent):
         rel = os.path.relpath(host, pkg)
         assert os.path.isfile(os.path.join(root, rel)), backend
     for rel in ("claude_agent/agent.py", "templates/shared/appenv.py", "_wsl.py",
-                "permission_risk.py", "agent_backends/opencode_config.py"):
+                "permission_risk.py", "permission_policy.py", "agent_backends/opencode_config.py"):
         assert os.path.isfile(os.path.join(root, rel)), rel
     assert os.access(os.path.join(root, "claude_shell_prefix.sh"), os.X_OK)
     assert not [p for p in _tree(root) if "__pycache__" in p or p.endswith(".js")]
@@ -401,3 +401,33 @@ def test_file_prompt_falls_back_to_this_interpreter(agent, tmp_path, monkeypatch
 def test_every_host_adopts_the_servers_interpreter(host):
     src = open(os.path.join(os.path.dirname(AGENT_PATH), host + ".py")).read()
     assert 'agent._APP_PYTHON = req.get("app_python", "")' in src
+
+
+def test_the_copied_permission_server_finds_the_policy_and_everything_it_loads(
+        agent, tmp_path, monkeypatch):
+    """The server the CLI runs is the stable copy, not the packaged file: its
+    policy, the risk read and the shared AI client (with its sibling) all
+    resolve from beside it, and `decide` gets a real answer through them."""
+    monkeypatch.delenv("FUSED_RENDER_PERMISSION_RISK", raising=False)
+    path = agent._permission_server_path()
+    assert path.startswith(os.path.join(os.environ["FUSED_RENDER_HOME"], "host-runtime") + os.sep)
+    spec = importlib.util.spec_from_file_location("copied_permission_server", path)
+    srv = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(srv)
+
+    root = os.path.dirname(os.path.dirname(path))
+    policy = srv._policy()
+    assert policy.__file__.startswith(root + os.sep)
+    risk = policy._risk()
+    assert risk.__file__.startswith(root + os.sep)
+    assert risk._fused_ai().__file__.startswith(root + os.sep)
+
+    prompts = []
+    monkeypatch.setattr(risk, "_default_call", lambda prompt, system, timeout:
+                        prompts.append(prompt) or '{"severity": "low"}')
+    project = tmp_path / "proj"
+    project.mkdir()
+    (project / "run.py").write_text("print('SCRIPT_BODY')\n")
+    verdict = policy.decide("Bash", {"command": "python run.py"}, cwd=str(project))
+    assert verdict["action"] == "allow" and verdict["why"] == "model" and verdict["severity"] == "low"
+    assert "SCRIPT_BODY" in prompts[0]

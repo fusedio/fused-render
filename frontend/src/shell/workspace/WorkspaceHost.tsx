@@ -51,6 +51,7 @@ import {
   WS_ARM_BOOKMARK_EVENT,
   WS_BOOKMARKS_EVENT,
   WS_PANEL_CHAT_EVENT,
+  WS_PANEL_OPEN_EVENT,
   WS_SELECT_NODE_EVENT,
   WS_SEAM_DRAG_CLASS,
   type WsPublishedPlace,
@@ -67,8 +68,6 @@ import { displayName } from "@platform/lib/flavor";
 import { notifyArmedChanged, useFavicon } from "@platform/lib/hooks";
 import type { WsOpenTab } from "@platform/lib/workspace-bridge";
 import type { Config, CurrentAppEntry } from "@platform/lib/api";
-import { AgentMark } from "@platform/ui/AgentMark";
-import { useAgentBackends } from "@platform/lib/agent-backends";
 import { ClaudeRail, type NewTaskSeed } from "@shell/claude-rail/ClaudeRail";
 import { returnToCatalog, showOnMode, takeModeSwitch as takeModeSwitchOf, type ModeSwitchHost } from "./mode-switch-host";
 import NewTabMenu from "./NewTabMenu";
@@ -76,16 +75,18 @@ import InAppSearch from "@shell/search/InAppSearch";
 import { closeSearch, isSearchOpen, openSearch } from "@shell/search/search-store";
 import type { LauncherRow } from "../../launcher/launcher-lib";
 import { chordMatches, modalUpIn, searchBlockedIn, searchHotkey, type SearchChord } from "@platform/lib/search-key";
+import { ConfirmDialog } from "@apps/explorer/FsDialogs";
+import { OVERLAY_EXIT_MS } from "@platform/lib/exit-animation";
 import { TasksDialogHost } from "./TasksDialogHost";
 import { TasksDialogDesk, type DeskTell } from "./tasks-dialog-desk";
-import { TASKS_PATH, WS_TASKS_DIALOG_EVENT, type TasksDialogAnswer } from "@shell/tasks-tab-lib";
+import { TASKS_PATH, WS_TASKS_DIALOG_EVENT, isTasksUrl, type TasksDialogAnswer } from "@shell/tasks-tab-lib";
 import { isBotsPath } from "@apps/bots/routes";
-import { nodeName, placeRoot, type RailPlace } from "@shell/claude-rail/claude-rail-lib";
+import { nodeName, placeRoot, placeTabHref, railTabKey, webChatHref, type RailPlace } from "@shell/claude-rail/claude-rail-lib";
 import { botsTabsOf, type BotsTabs } from "@shell/claude-rail/rail-inbox";
 import { panelTakesDraft, type RailPanel, type RailPanelShows } from "@shell/claude-rail/rail-panel";
 import { PanelHomeContext, primePaneNoun, type AnnPage, type PanelHome } from "@apps/claude";
 import { useHomeFollow } from "./home-follow";
-import { readListing, readTasksRows, subscribeListing } from "@shell/tasksPulse";
+import { readListing, readTasksRows, subscribeListing, useTasksPulseRows } from "@shell/tasksPulse";
 import { taskChatDoor, taskChatTarget, taskHref } from "@shell/tasks-lib";
 import { folderHref } from "@shell/schedule-lib";
 import { railMenuTasks } from "@shell/claude-rail/rail-menu-tasks";
@@ -101,6 +102,17 @@ import { takeArmedHandoff, type ArmedBookmark } from "@platform/lib/bookmarks";
 import { dismissPopup, notify } from "@platform/lib/notifications";
 import { ONBOARDING_PATH } from "@shell/onboarding/state";
 import TabStrip from "./TabStrip";
+import { browserTabsActive } from "@platform/lib/browser-native";
+import { defaultProfileId, profileById, profilesOn, refreshProfiles } from "@platform/lib/browser-profiles";
+import { sitePlaceOf, type WebTabStart } from "@platform/lib/web-chat";
+import { noteSiteOpened } from "@apps/explorer/lib/browser-rows";
+import { attachBrowserChat } from "@platform/lib/api";
+import { stagePillFollowUp } from "@platform/lib/pill-run";
+import { browserPageUrl, chatOf, isStartPage, keptOf, profileOf, runningChats, webUrlOf } from "./browser/browser-lib";
+import { historyProfileOf } from "./browser/history-lib";
+import { BrowserHostController } from "./browser/browser-host";
+import { useListenOffered } from "./browser/ListenControl";
+import type { PanelListen } from "./browser/ListenLive";
 import { stampDeskOpen } from "./newtab-rows";
 import { DESK_MEMO_KEY, currentApps, deskAppOfEntryUrl, parseDeskMemo, type CurrentApp } from "@shell/current-apps-lib";
 import {
@@ -129,6 +141,7 @@ import {
   blankChat,
   homeFollowsTab,
   HOME_URL,
+  isBotsUrl,
   isHomeUrl,
   isNewTabUrl,
   isSpaUrl,
@@ -148,7 +161,9 @@ import {
   parseHostUrl,
   adoptedRun,
   asRailPlace,
+  withTabChat,
   placeOfUrl,
+  isBrowserUrl,
   parseRight,
   openMovesTab,
   planOpen,
@@ -179,6 +194,8 @@ import {
   panelPinLanding,
   panelPinMigration,
   samePinnedPage,
+  samePin,
+  pinKey,
   sameTab,
   settledWithin,
   splitArrival,
@@ -191,6 +208,8 @@ import {
   tabKindOf,
   tabLabel,
   urlFileLeaf,
+  panelWebLinkUrl,
+  webLinkProfile,
   type RightView,
 } from "./workspace-lib";
 
@@ -262,6 +281,10 @@ interface Tab {
   // alone, no ×; a page opened from it goes to a new tab, and it never leaves
   // its own page. Pinned tabs are always the strip's first ones.
   pinned: boolean;
+  // Which shared pin a pinned BROWSER tab is, by the list's address (D1796):
+  // the tab browses on and its `url` with it. Null on every other tab, and
+  // after a reload until the pins are applied.
+  pin: string | null;
 }
 
 // Per-frame wiring that dies with each document and is put back on each load.
@@ -284,6 +307,8 @@ interface HistoryWsState {
   wsTitles?: unknown;
   // …and its last published rail place (`Tab.place`), for the same reason.
   wsPlaces?: unknown;
+  // …and which shared pin it is (`Tab.pin`).
+  wsPins?: unknown;
 }
 
 // Ids ride history.state, so they must be unique beyond this document: a Back
@@ -295,7 +320,7 @@ function mintId(): string {
 }
 
 function makeTab(url: string, id?: string, title?: string, place?: RailPlace | null, pinned = false): Tab {
-  return { id: id ?? mintId(), url: stripHash(url), docTitle: title ?? "", icon: null, src: url, place: place ?? null, pinned };
+  return { id: id ?? mintId(), url: stripHash(url), docTitle: title ?? "", icon: null, src: url, place: place ?? null, pinned, pin: null };
 }
 
 /** The desk as the sidebar last fetched it (its first-paint memo,
@@ -336,7 +361,7 @@ function applyPins(st: Strip, list: readonly string[], orphan: (url: string) => 
   if (home === undefined) return null;
   const rest = after.flatMap((id) => {
     const t = st.tabs.get(id);
-    return t ? [{ id, url: t.url, pinned: t.pinned }] : [];
+    return t ? [{ id, url: t.url, pinned: t.pinned, pin: t.pin }] : [];
   });
   const r = reconcilePins(rest, list);
   let changed = false;
@@ -347,21 +372,24 @@ function applyPins(st: Strip, list: readonly string[], orphan: (url: string) => 
     changed = true;
     return t.id;
   });
-  for (const id of pinIds) {
+  pinIds.forEach((id, i) => {
     const t = st.tabs.get(id);
-    if (t && !t.pinned) {
+    if (!t) return;
+    t.pin = isBrowserUrl(list[i]) ? list[i] : null;
+    if (!t.pinned) {
       t.pinned = true;
       changed = true;
     }
-  }
+  });
   const gone: string[] = [];
   const kept: string[] = [];
   for (const id of r.orphans) {
     const t = st.tabs.get(id);
     if (!t) continue;
-    if (orphan(t.url) === "close") gone.push(id);
+    if (orphan(pinKey(t)) === "close") gone.push(id);
     else {
       t.pinned = false;
+      t.pin = null;
       kept.push(id);
       changed = true;
     }
@@ -382,6 +410,13 @@ function statePlaces(state: HistoryWsState | null, count: number): (RailPlace | 
   const places = state?.wsPlaces;
   if (!Array.isArray(places) || places.length !== count) return null;
   return places.map((x) => asRailPlace(x));
+}
+
+/** Each tab's `pin` as the entry kept it (null: none, or no such entry). */
+function statePins(state: HistoryWsState | null, count: number): (string | null)[] | null {
+  const pins = state?.wsPins;
+  if (!Array.isArray(pins) || pins.length !== count) return null;
+  return pins.map((x) => (typeof x === "string" && isBrowserUrl(x) ? x : null));
 }
 
 const pathOfUrl = (url: string) => url.split(/[?#]/, 1)[0];
@@ -457,6 +492,9 @@ export default function WorkspaceHost({
   onPagePath?: () => void;
 }) {
   const [, rerender] = useReducer((n: number) => n + 1, 0);
+  // The chats in their turn: a tab one of them drove keeps its dot till the
+  // turn ends (D1745). Read only while browser tabs are on.
+  const taskRows = useTasksPulseRows(browserTabsActive());
   // "Tasks on the left": the side the panel and the rail stand on (render, below).
   const tasksLeft = useTasksLeft();
   const railSeat = useRailSeat();
@@ -496,11 +534,14 @@ export default function WorkspaceHost({
     const ids = rawIds && one.kept.map((i) => rawIds[i]);
     const titles = rawTitles && one.kept.map((i) => rawTitles[i]);
     const places = rawPlaces && one.kept.map((i) => rawPlaces[i]);
+    const rawPins = statePins(entry, raw.tabs.length);
+    const pinOfTab = rawPins && one.kept.map((i) => rawPins[i]);
     // Before the first frame can change it (see `readFavicon`).
     defaultIconPath();
     const tabs = new Map<string, Tab>();
     const order = parsed.tabs.map((u, i) => {
       const t = makeTab(u, ids?.[i], titles?.[i], places?.[i], i < parsed.pinned);
+      if (t.pinned && isBrowserUrl(t.url)) t.pin = pinOfTab?.[i] ?? null;
       tabs.set(t.id, t);
       return t.id;
     });
@@ -513,13 +554,14 @@ export default function WorkspaceHost({
     // without them and then jumping.
     const urlPins = order.slice(1).flatMap((id) => {
       const t = tabs.get(id);
-      return t?.pinned ? [t.url] : [];
+      return t?.pinned ? [pinKey(t)] : [];
     });
     const known = sharedPins();
     if (known !== null) {
       const merged = mergePins(known, urlPins);
       applyPins(S.current, merged, () => "demote");
-      if (!sameIds(merged, known)) pinBoot.merge = urlPins;
+      // Only what the list lacks: a browser pin's address may have moved on.
+      if (!sameIds(merged, known)) pinBoot.merge = merged.filter((u) => !known.includes(u));
     } else if (urlPins.length) pinBoot.merge = urlPins;
   }
   const st = S.current;
@@ -548,6 +590,9 @@ export default function WorkspaceHost({
     // no other's. `hop` numbers the hops handed to a tab's own router.
     arms: new Map<string, PendingArm[]>(),
     hop: 0,
+    // Tabs whose call has a new question or answer not seen yet (D1793,
+    // `tabAttention`): the strip's accent dot until the tab is shown.
+    attention: new Set<string>(),
     // Each tab's OWN armed bookmark, as its document last said (`tabArmed`):
     // the sidebar marks the row for the tab on screen. Like a publication, it
     // is the document's, not the frame's.
@@ -648,9 +693,10 @@ export default function WorkspaceHost({
     const urls = st.order.map((id) => st.tabs.get(id)?.url ?? HOME_URL);
     const titles = st.order.map((id) => st.tabs.get(id)?.docTitle ?? "");
     const places = st.order.map((id) => st.tabs.get(id)?.place ?? null);
+    const pins = st.order.map((id) => st.tabs.get(id)?.pin ?? null);
     return {
       url: buildHostUrl(urls, idx, st.right, pinnedCount()),
-      state: { wsActive: idx, wsIds: st.order.slice(), wsTitles: titles, wsPlaces: places },
+      state: { wsActive: idx, wsIds: st.order.slice(), wsTitles: titles, wsPlaces: places, wsPins: pins },
     };
   };
 
@@ -672,7 +718,8 @@ export default function WorkspaceHost({
       cur?.wsActive === state.wsActive &&
       JSON.stringify(cur?.wsIds ?? null) === JSON.stringify(state.wsIds) &&
       JSON.stringify(cur?.wsTitles ?? null) === JSON.stringify(state.wsTitles) &&
-      JSON.stringify(cur?.wsPlaces ?? null) === JSON.stringify(state.wsPlaces);
+      JSON.stringify(cur?.wsPlaces ?? null) === JSON.stringify(state.wsPlaces) &&
+      JSON.stringify(cur?.wsPins ?? null) === JSON.stringify(state.wsPins);
     if (location.pathname + location.search === url && sameState) return;
     const path = location.pathname;
     history.replaceState({ ...(cur && typeof cur === "object" ? cur : null), ...state }, "", url);
@@ -1034,6 +1081,8 @@ export default function WorkspaceHost({
     if (!st.tabs.has(id)) return;
     const changed = st.active !== id;
     st.active = id;
+    // Shown: its call's new question is seen (D1793).
+    R.attention.delete(id);
     // TM-5 lazy mount: the frame exists once its tab has been shown.
     if (!st.mounted.includes(id)) st.mounted = [...st.mounted, id];
     for (const m of st.mounted) signalVisibility(m);
@@ -1042,6 +1091,8 @@ export default function WorkspaceHost({
     syncTitle();
     if (changed) focusPending.current = true;
     rerender();
+    // The one place the shown tab changes: a browser tab coming on screen syncs next frame.
+    browserCtl.current?.poke();
   };
 
   // AN APP OR A CANVAS OPENED IN A TAB is stamped on the desk, once (owner,
@@ -1061,6 +1112,12 @@ export default function WorkspaceHost({
     st.order = [...st.order, t.id];
     return t;
   };
+
+  // BROWSER TABS (SPEC §58), only where the feature is on: the controller that
+  // keeps the window's native web views in step with these tabs. Made and
+  // dropped with the bridge below.
+  const browserCtl = useRef<BrowserHostController | null>(null);
+  const appendTab = (url: string) => activate(addTab(url).id, "push");
 
   // Navigate a tab. When the tab's current page is one of this SPA's (it has a
   // router to hear it), the hop is handed to that router — the original call
@@ -1103,13 +1160,13 @@ export default function WorkspaceHost({
       // an open of that app or canvas, as a move of a loaded tab is
       // (`readTab`).
       stampOpen(t.url, url);
-      st.tabs.set(id, makeTab(url, t.id, t.docTitle, t.place, t.pinned));
+      st.tabs.set(id, { ...makeTab(url, t.id, t.docTitle, t.place, t.pinned), pin: t.pin });
       rerender();
     }
   };
 
   // The open rules (workspace-lib planOpen).
-  const open = (raw: string, opts?: { newTab?: boolean; call?: NavCall }) => {
+  const open = (raw: string, opts?: { newTab?: boolean; call?: NavCall; from?: Window }) => {
     // THE SIDEBAR'S ARM IS THIS OPEN'S OR NOBODY'S (WS-38, bookmarks
     // `takeArmedHandoff`): taken whatever this open turns out to be, so a
     // later open of the same address — the file tree, a search — follows no
@@ -1118,13 +1175,18 @@ export default function WorkspaceHost({
     const n = normalizeOpenUrl(raw, location.href);
     if (!n) return;
     if (n.kind === "foreign") {
-      window.open(n.href, "_blank", "noopener");
+      // Browser tabs on (SPEC §58): a web page opens as a tab of this window.
+      // …in the PROFILE of the web chat the right panel shows, when the link
+      // came from the panel (D1742; scope D3), else the last used.
+      if (browserCtl.current) browserCtl.current.open(n.href, { profile: webLinkProfile(!opts?.from || opts.from === window, panelWebProfile()) });
+      else window.open(n.href, "_blank", "noopener");
       return;
     }
     // `_side=git` is the page's Git mode in a tab (WS-25), read here once for
     // every open (a bookmark, a new tab's pick, a hop): one push, on the page
     // it ends on — and the arm that open took follows that address.
     const url = gitSideAsMode(n.url);
+    noteWebChatSite(url);
     const armed = taken && url !== n.url && taken.url === n.url ? { ...taken, url } : taken;
     // The setup wizard is the whole window (App), never a tab: an ordinary
     // push here (the sink lets it through), and App shows it.
@@ -1263,6 +1325,12 @@ export default function WorkspaceHost({
       if (url && !openInNewTab(url)) open(url, { newTab: true });
       return false;
     }
+    // A URL typed into Cmd+K opens a browser tab on it (not a blank page): the
+    // view offers `weburl` with the raw address; the browser page is built here.
+    if (row.kind === "weburl" && row.url) {
+      open(browserPageUrl(row.url, { profile: profileOf(location.href) }), { newTab: true });
+      return false;
+    }
     // A PAGE row (Cmd+K's Pages) that is a settings page (Preferences group,
     // Skills, Claude Code, Templates) opens the settings modal on it, as the
     // settings menu does, never a blank tab.
@@ -1360,7 +1428,7 @@ export default function WorkspaceHost({
   // the shared list, and every other window closes it too — told after it
   // left this strip, so the close stays one history step of its own. Only
   // here: a close the host makes on its own never unpins.
-  // The push is CHAINED (`closedChain`): a ⌥⇧T pressed right after waits for
+  // The push is CHAINED (`closedChain`): a ⌘⇧T pressed right after waits for
   // it, so it never pops an older entry.
   const closeByUser = (id: string) => {
     const t = st.tabs.get(id);
@@ -1370,7 +1438,15 @@ export default function WorkspaceHost({
       closedChain.current = closedChain.current.then(() => pushClosedTab(entry)).then(noop, noop);
     }
     close(id);
-    if (t?.pinned && index > 0) unshare(t.url);
+    if (t?.pinned && index > 0) unshare(pinKey(t));
+  };
+
+  // A TAB A CHAT IS WORKING IN (it wears the drive mark) asks first (D1818):
+  // the close stops that step.
+  const [closeAsked, setCloseAsked] = useState<string | null>(null);
+  const closeUnlessDriven = (id: string) => {
+    if (browserCtl.current?.drivenTabs(runningChats(taskRows)).has(id)) setCloseAsked(id);
+    else closeByUser(id);
   };
 
   // A CLOSE ASKED FOR (a ×, Delete on the strip, ⌘W): an unpinned tab goes; a
@@ -1387,14 +1463,14 @@ export default function WorkspaceHost({
     const ask = closeAsk(st.order.indexOf(id), st.order.length);
     if (ask !== "close") return ask === "hold";
     if (!t.pinned) {
-      closeByUser(id);
+      closeUnlessDriven(id);
       return true;
     }
     const armed = R.pinClose;
     if (armed && armed.id === id && Date.now() - armed.at < PINNED_CLOSE_MS) {
       R.pinClose = null;
       dismissPopup(armed.notice);
-      closeByUser(id);
+      closeUnlessDriven(id);
       return true;
     }
     if (armed) dismissPopup(armed.notice);
@@ -1416,27 +1492,29 @@ export default function WorkspaceHost({
     if (!t || t.pinned === on || st.order.indexOf(id) <= 0) return;
     // Only a page the list can hold, and not past its size.
     if (on && (!isPinnableUrl(t.url) || pinnedCount() - 1 >= MAX_SHARED_PINS)) return;
-    // Not a page already pinned in another of its modes (`samePinnedPage`):
+    // Not a page already pinned in another of its modes (`samePin`):
     // the list holds one pin per page, and a second pin here would lose to
     // that one at the next reconcile — closed, later, for no reason shown.
     if (on && pinnedElsewhere(id, t.url)) return;
     const rest = st.order.filter((x) => x !== id);
     const pins = rest.filter((x) => st.tabs.get(x)?.pinned).length;
+    const key = on ? t.url : pinKey(t);
     t.pinned = on;
+    t.pin = on && isBrowserUrl(t.url) ? t.url : null;
     rest.splice(pins, 0, id);
     st.order = rest;
-    if (on) shareAt(t.url, pins - 1);
-    else unshare(t.url);
+    if (on) shareAt(key, pins - 1);
+    else unshare(key);
     replaceMirror();
     rerender();
   };
 
   // Is `url`'s page pinned already — in the list, or by another tab here?
   const pinnedElsewhere = (id: string, url: string): boolean => {
-    if (sharedPins()?.some((u) => samePinnedPage(u, url))) return true;
+    if (sharedPins()?.some((u) => samePin(u, url))) return true;
     return st.order.some((x) => {
       const o = x === id ? undefined : st.tabs.get(x);
-      return !!o?.pinned && samePinnedPage(o.url, url);
+      return !!o?.pinned && samePin(pinKey(o), url);
     });
   };
 
@@ -1446,7 +1524,7 @@ export default function WorkspaceHost({
   // in the list's own spelling of a pin (`pinSpelling`).
   const shareAt = (url: string, at: number) => {
     const list = sharedPins();
-    if (list?.some((u) => samePinnedPage(u, url))) return;
+    if (list?.some((u) => samePin(u, url))) return;
     void changeSharedPins({ op: "add", url, index: Math.max(0, at) });
   };
   // `_panel` pin moves held until the list is read (`migratePanelPin`).
@@ -1468,8 +1546,12 @@ export default function WorkspaceHost({
   const shareOrder = () => {
     const pins = pinnedCount();
     const list = sharedPins();
+    const pinOf = (id: string) => {
+      const t = st.tabs.get(id);
+      return t ? pinKey(t) : "";
+    };
     const spell = (url: string) => pinSpellingsOf(url)[0] ?? pinSpelling(list, url);
-    const local = st.order.flatMap((x, i) => (i > 0 && i < pins ? [spell(st.tabs.get(x)?.url ?? "")] : []));
+    const local = st.order.flatMap((x, i) => (i > 0 && i < pins ? [spell(pinOf(x))] : []));
     void changeSharedPins({ op: "order", urls: local.filter(isPinnableUrl) });
   };
   // A RETIRED `_panel` PIN'S REDIRECT LET STAND (`readTab`): the list takes
@@ -1503,7 +1585,10 @@ export default function WorkspaceHost({
     if (!extra) return;
     pinBoot.merge = null;
     pinBoot.protect = extra;
-    void changeSharedPins({ op: "merge", urls: extra.filter(isPinnableUrl) }).then(() => {
+    // The list not read yet: a browser pin of the URL may be one of its own
+    // that browsed on (`mergePins`), so it is not added blind.
+    const known = sharedPins() !== null;
+    void changeSharedPins({ op: "merge", urls: extra.filter((u) => isPinnableUrl(u) && (known || !isBrowserUrl(u))) }).then(() => {
       if (pinBoot.protect === extra) pinBoot.protect = [];
     });
   };
@@ -1522,7 +1607,7 @@ export default function WorkspaceHost({
     for (const [from, to] of moves) migratePanelPin(from, to);
     const list = moves.length ? (sharedPins() ?? heard) : heard;
     const protect = how === "reverted" ? [...pinBoot.protect, ...kept] : pinBoot.protect;
-    const orphan = (url: string): "close" | "demote" => (protect.some((u) => samePinnedPage(u, url)) ? "demote" : "close");
+    const orphan = (url: string): "close" | "demote" => (protect.some((u) => samePin(u, url)) ? "demote" : "close");
     const before = st.order.slice();
     const done = applyPins(st, list, orphan);
     if (!done) return;
@@ -1551,7 +1636,7 @@ export default function WorkspaceHost({
     rerender();
   };
 
-  // ⌥⇧T (WS-61): the newest entry of the recently closed list — a tab back
+  // ⌘⇧T (WS-61): the newest entry of the recently closed list — a tab back
   // into THIS window's strip at its old place (`planReopen`: a page already
   // here is shown, never opened twice; a pin comes back a pin, in every
   // window), a window as a new window. True: the host takes the press
@@ -1571,10 +1656,14 @@ export default function WorkspaceHost({
   };
   const reopenTab = (entry: ClosedTab) => {
     const urls = st.order.map((x) => st.tabs.get(x)?.url ?? HOME_URL);
+    const keys = st.order.map((x) => {
+      const t = st.tabs.get(x);
+      return t ? pinKey(t) : HOME_URL;
+    });
     // Pinning past the cap does nothing (as the pin menu): a closed pin then
     // comes back as this window's own tab — only when it would ADD a pin; a
     // pin still standing on its page is shown.
-    let plan = planReopen(urls, pinnedCount(), entry);
+    let plan = planReopen(urls, pinnedCount(), entry, keys);
     if (plan.kind !== "activate" && entry.pinned && pinnedCount() - 1 >= MAX_SHARED_PINS) plan = planReopen(urls, pinnedCount(), { ...entry, pinned: false });
     if (plan.kind === "activate") {
       const id = st.order[plan.index];
@@ -1586,6 +1675,7 @@ export default function WorkspaceHost({
       const t = id ? st.tabs.get(id) : undefined;
       if (!id || !t) return;
       t.pinned = true;
+      t.pin = isBrowserUrl(t.url) ? t.url : null;
       st.order = moveItem(st.order, plan.index, plan.at);
       shareAt(t.url, plan.at - 1);
       activate(id, "push");
@@ -1594,6 +1684,7 @@ export default function WorkspaceHost({
     if (plan.pinned && !isPinnableUrl(entry.url)) return;
     stampOpen(null, entry.url);
     const t = makeTab(entry.url, undefined, undefined, undefined, plan.pinned);
+    if (plan.pinned && isBrowserUrl(t.url)) t.pin = t.url;
     st.tabs.set(t.id, t);
     const order = st.order.slice();
     order.splice(plan.at, 0, t.id);
@@ -1697,6 +1788,76 @@ export default function WorkspaceHost({
     });
   };
 
+  // A SUGGESTION PILL PRESSED ON A BROWSER TAB'S PAGE (D1784): the panel
+  // opens on the chat bound to that tab (its address's `chat=`) and the
+  // pill's prompt goes as its next message (`stagePillFollowUp`, taken by
+  // that chat once it is on screen); no chat bound, a new web chat on the
+  // tab's folder takes it as its first message — the staged ask,
+  // which starts it on the tab as the pill row's own click does.
+  const runTabPill = (win: Window, prompt: string) => {
+    const id = st.order.find((x) => frames.get(x)?.contentWindow === win);
+    const t = id ? st.tabs.get(id) : undefined;
+    if (!id || !t || !prompt.trim()) return;
+    const href = readFrameLoc(frames.get(id)) ?? t.url;
+    if (!isBrowserUrl(href)) return;
+    const said = liveInfo(R.places.get(id), frames.get(id))?.place as RailPlace | undefined;
+    const placeNow = said ?? t.place;
+    const folder = placeNow && placeNow.kind === "folder" ? placeNow.dir : config.fused_dir;
+    const sid = chatOf(href);
+    if (sid) {
+      const view = viewForSession(sid) ?? (folder ? { kind: "chat" as const, file: folder, query: "session_id=" + encodeURIComponent(sid) } : null);
+      if (view) {
+        stagePillFollowUp(sid, prompt);
+        void openRightView(view);
+        return;
+      }
+    }
+    if (folder) askClaude(folder, prompt);
+  };
+
+  // A CHAT A CALL STARTED FOR A BROWSER TAB (D1791/D1792): bound to the tab
+  // as a chat started on it is (`attachWebChat`).
+  const bindTabChat = (win: Window, sid: string) => {
+    const id = st.order.find((x) => frames.get(x)?.contentWindow === win);
+    const t = id ? st.tabs.get(id) : undefined;
+    if (!id || !t || !sid) return;
+    const href = readFrameLoc(frames.get(id)) ?? t.url;
+    if (!isBrowserUrl(href) || chatOf(href)) return;
+    // It works in the profile's folder (browser_call_chat `profile_folder`).
+    const profile = profileOf(href) ?? defaultProfileId();
+    attachWebChat(id, sid, profile, webUrlOf(href), profileById(profile)?.path ?? null);
+  };
+
+  // A CALL'S QUESTION IN A TAB NOT ON SCREEN (D1793): the strip marks it.
+  const tabAttention = (win: Window) => {
+    const id = st.order.find((x) => frames.get(x)?.contentWindow === win);
+    if (!id || id === st.active || R.attention.has(id)) return;
+    R.attention.add(id);
+    rerender();
+  };
+
+  // "OPEN IN CHAT" ON A QUESTION CARD (D1791): the panel on that chat.
+  const openTabChat = (win: Window, sid: string) => {
+    const id = st.order.find((x) => frames.get(x)?.contentWindow === win);
+    const t = id ? st.tabs.get(id) : undefined;
+    if (!id || !t || !sid) return;
+    const said = liveInfo(R.places.get(id), frames.get(id))?.place as RailPlace | undefined;
+    const placeNow = said ?? t.place;
+    const folder = placeNow && placeNow.kind === "folder" ? placeNow.dir : config.fused_dir;
+    const view = viewForSession(sid) ?? (folder ? { kind: "chat" as const, file: folder, query: "session_id=" + encodeURIComponent(sid) } : null);
+    if (view) void openRightView(view);
+  };
+
+  // AN ENDED CALL'S SUMMARY (D1792): the panel opens on it only when the
+  // tab is the one on screen and the panel is closed; otherwise the chat's
+  // own unread mark tells.
+  const openCallSummary = (tab: string | null, sid: string, shown: boolean) => {
+    if (!tab || !shown || tab !== st.active || parseRight(st.right)) return;
+    const frame = frames.get(tab);
+    const win = frame?.contentWindow;
+    if (win) openTabChat(win, sid);
+  };
+
   // A CANVAS TASK'S DOOR names only its session (classifyNav `session`): the
   // task is found in the shared listing (else the pulse) and its chat opens
   // on the right, with the door's other params (`query`: a `msg`, `run`,
@@ -1707,6 +1868,111 @@ export default function WorkspaceHost({
     if (!row) return null;
     const file = taskChatTarget(row);
     return file ? { kind: "chat", file, query: query || "session_id=" + encodeURIComponent(sid) } : null;
+  };
+
+  // A WEB CHAT STARTED ON TAB `id` (D1742, D1816, BT-16): the server learns its
+  // home (`folder`, where it was started) and its first page, and the tab's
+  // address carries the chat from now on. A tab closed meanwhile is only told
+  // to the server.
+  const attachWebChat = (id: string, sid: string, profile: string | null, web: string | null, folder: string | null) => {
+    // A chat started on a site: that site enters Recents (default D8) — not
+    // a blank or search start, the profile's own chat.
+    void attachBrowserChat({ session: sid, profile, url: web, folder })
+      .then((r) => {
+        if (r?.origin?.site) noteSiteOpened(r.origin.path);
+      })
+      .catch(() => undefined);
+    const t = st.tabs.get(id);
+    if (!t) return;
+    const frame = frames.get(id);
+    const win = frame?.contentWindow ?? null;
+    try {
+      // Same-origin path + query (`readFrameLoc`), as every tab url is kept.
+      const href = (win ? readFrameLoc(frame) : null) ?? t.url;
+      if (!isBrowserUrl(href) || chatOf(href) === sid) return;
+      const next = browserPageUrl(webUrlOf(href), { ...keptOf(href), chat: sid });
+      // The frame's own address (its replaceState reports to `readTab`), else
+      // the tab's, for a tab not loaded since a reload.
+      if (win) win.history.replaceState(win.history.state, "", next);
+      else {
+        t.url = next;
+        replaceMirror();
+      }
+    } catch {
+      /* frame mid-navigation: the server still knows */
+    }
+  };
+
+  // A CHAT OPENED FOR A SITE (default D8): every open of a web chat's tab
+  // (`/browser?…&chat=<session>`: a left rail ring, a Tasks row's double-click
+  // or Open, a place tag) puts its site in Recents.
+  const noteWebChatSite = (url: string) => {
+    if (!isBrowserUrl(url)) return;
+    const sid = chatOf(url);
+    if (!sid) return;
+    const row = readTasksRows().find((t) => t.session_id === sid) ?? readListing()?.find((t) => t.session_id === sid);
+    if (row?.web?.site && row.project) noteSiteOpened(row.project);
+  };
+
+  // THE PROFILE OF THE WEB CHAT THE RIGHT PANEL SHOWS (D1742; scope D3), or
+  // null: no chat there, or one that is no web chat.
+  const panelWebProfile = (): string | null => {
+    const v = parseRight(st.right);
+    const sid = v?.kind === "chat" ? new URLSearchParams(v.query).get("session_id") : null;
+    if (!sid) return null;
+    const row = readTasksRows().find((t) => t.session_id === sid) ?? readListing()?.find((t) => t.session_id === sid);
+    return row?.web?.profile ?? null;
+  };
+
+  // A CHAT DOOR THAT ASKED FOR BOTH PANES (`_pane=both`, classifyNav `both`):
+  // the file on the LEFT and the chat in the panel, the way a fresh arrival on
+  // the same URL splits (`splitArrival`) and the two steps the rail takes by
+  // hand (`showPlaceTab` + `openChat`). The left REUSES a tab already on that
+  // page whatever its query — the rail's `showPlaceTab` rule — so a press while
+  // that file is already open does not pile up a second tab of it each time
+  // (Akshil 2026-12-22); only a page not open yet makes a tab. One helper so
+  // the host's own doors (`openHref`) and a frame's hop (`takeHop`) agree.
+  const bothPanesPath = (u: string): string => {
+    const p = u.replace(/[?#].*$/, "").replace(/\/+$/, "");
+    try { return decodeURIComponent(p); } catch { return p; }
+  };
+  // A WEB CHAT'S PLACE is its browser tab (D1742; claude-rail `webChatHref`, the
+  // rail's own door), never its site's folder: that one turns itself into a
+  // `/browser` tab naming no chat (SiteFileGate), so no later press found it
+  // and each one made another tab. The open rules show the tab already on this
+  // chat, wherever it has browsed to since.
+  // One history step for both (`joinRightUntil`) when the left moved. Null: no
+  // chat in the door; else whether the panel went (`openRightView`).
+  const openChatBothPanes = (url: string): Promise<boolean> | null => {
+    const { keep, right } = splitArrival(url);
+    if (right?.kind !== "chat") return null;
+    const sid = new URLSearchParams(right.query).get("session_id");
+    // Either store may be the first to know the chat is a web one.
+    const rows = [...(readListing() ?? []), ...readTasksRows()].filter((t) => !!sid && t.session_id === sid);
+    const web = rows.map(webChatHref).find((href) => href !== null);
+    // A CANVAS CHAT'S PLACE is its canvas page, on its node when it has one
+    // (`placeTabHref`, the rail's door), not the clone's folder.
+    const canvasRow = rows.find((t) => t.canvas);
+    const canvas = canvasRow ? placeTabHref(canvasRow) : null;
+    const was = st.active;
+    let moved = false;
+    if (web) {
+      moved = chatOf(st.tabs.get(was)?.url ?? HOME_URL) !== sid;
+      if (moved) open(web);
+    } else if (canvas) {
+      // Already on screen: its view is left as it stands (`showPlaceTab`).
+      moved = bothPanesPath(st.tabs.get(was)?.url ?? HOME_URL) !== bothPanesPath(canvas);
+      if (moved) open(canvas);
+    } else {
+      const want = bothPanesPath(keep);
+      const on = (id: string) => bothPanesPath(st.tabs.get(id)?.url ?? HOME_URL) === want;
+      const onIt = on(st.active) ? st.active : st.order.find(on);
+      if (onIt === undefined) open(keep);
+      else if (onIt !== st.active) activate(onIt, "push");
+      moved = st.active !== was;
+    }
+    if (moved) R.joinRightUntil = performance.now() + 1500;
+    return openRightView(right);
   };
 
   // WHERE A URL GOES (WS-15): the host sink, the rail's and the panel's doors.
@@ -1744,8 +2010,15 @@ export default function WorkspaceHost({
       // it (a favourite that is a chat door) has nothing to ride
       // on: it goes here, as `open` takes it — or the next page opened at that
       // address would read as following the bookmark (WS-38).
+      // A WEB CHAT'S DOOR is a chat door like any other (D1742): the panel
+      // only; its tab comes with the doors that bring a chat's place
+      // (claude-rail `showPlaceTab`, `openPlaceAndChat`).
       if (place.side === "right") {
         takeArmedHandoff();
+        // Both panes when the door asked (`openChatBothPanes`): the file on the
+        // left without piling up a duplicate tab, the chat in the panel.
+        const both = place.both ? openChatBothPanes(n.url) : null;
+        if (both) return thenLeave(both);
         return thenLeave(openRightView(place.view));
       }
       if (place.side === "session") {
@@ -1851,6 +2124,11 @@ export default function WorkspaceHost({
     }
     const place = classifyNav(url);
     if (place.side === "right") {
+      // Both panes when the door asked (`_pane=both`): the panel's Recent chats
+      // press hops here as a frame (`role:"panel"`), where without this a chat
+      // door opened the panel ONLY and left the main pane where it was (Akshil
+      // 2026-12-22). `openChatBothPanes` reuses the file's tab, no duplicate.
+      if (place.both && openChatBothPanes(url)) return true;
       void openRightView(place.view);
       return true;
     }
@@ -2236,13 +2514,29 @@ export default function WorkspaceHost({
       }
     }
   }, [panelChatJson]);
+  // …AND WHETHER IT IS OPEN AT ALL (D1784): a browser tab's page draws its
+  // suggestion pills only while the panel is closed.
+  const panelIsOpen = !!parseRight(st.right);
+  useEffect(() => {
+    for (const f of frames.values()) {
+      const win = f.contentWindow;
+      if (!win) continue;
+      try {
+        win.dispatchEvent(new (win as Window & typeof globalThis).Event(WS_PANEL_OPEN_EVENT));
+      } catch {
+        /* frame mid-navigation */
+      }
+    }
+  }, [panelIsOpen]);
 
   // Handlers close over `st` and stable maps but are re-created per render, so
   // the effects below read them through a ref.
-  const live = useRef({ modeHost, onPopState, open, close, requestClose, openHref, openInNewTab, openRightView, takeHop, takeModeSwitch, adoptArrival, publishPlace, tabArmed, pageArm, hostUrl, replaceMirror, askClaude, newTab, searchKey, openTabs, switchToTab, askTasksDialog, closeTasksDialog, onShared, reopenClosed, reopenTab });
-  live.current = { modeHost, onPopState, open, close, requestClose, openHref, openInNewTab, openRightView, takeHop, takeModeSwitch, adoptArrival, publishPlace, tabArmed, pageArm, hostUrl, replaceMirror, askClaude, newTab, searchKey, openTabs, switchToTab, askTasksDialog, closeTasksDialog, onShared, reopenClosed, reopenTab };
+  const live = useRef({ modeHost, onPopState, open, close, requestClose, openHref, openInNewTab, openRightView, takeHop, takeModeSwitch, adoptArrival, publishPlace, tabArmed, pageArm, hostUrl, replaceMirror, askClaude, runTabPill, bindTabChat, tabAttention, openTabChat, openCallSummary, newTab, searchKey, openTabs, switchToTab, askTasksDialog, closeTasksDialog, onShared, reopenClosed, reopenTab, activate, appendTab });
+  live.current = { modeHost, onPopState, open, close, requestClose, openHref, openInNewTab, openRightView, takeHop, takeModeSwitch, adoptArrival, publishPlace, tabArmed, pageArm, hostUrl, replaceMirror, askClaude, runTabPill, bindTabChat, tabAttention, openTabChat, openCallSummary, newTab, searchKey, openTabs, switchToTab, askTasksDialog, closeTasksDialog, onShared, reopenClosed, reopenTab, activate, appendTab };
   // The rail's + (and a new tab's new chat), set where its target is known.
   const openHomeRef = useRef<(overTab?: boolean, carry?: string, landed?: () => void) => void>(noop);
+  // The active tab as a web tab, read at a panel chat's first send (D1742).
+  const webTabRef = useRef<() => WebTabStart | null>(() => null);
   // The strip's + menu is up (NewTabMenu).
   const [newMenu, setNewMenu] = useState(false);
   // …and its copy on the left bar ("Tasks on the left"; D1616).
@@ -2374,7 +2668,29 @@ export default function WorkspaceHost({
 
   // The sink, the bridge and the listeners exist exactly while this is mounted.
   useLayoutEffect(() => {
+    const browser = browserTabsActive()
+      ? new BrowserHostController({
+          // Live tabs only: a closed tab's frame kept for what it owes is none.
+          frames: () => Array.from(frames).filter(([id]) => st.tabs.has(id)),
+          activeTab: () => st.active,
+          frameShown,
+          tabs: () => st.order.map((id) => ({ id, url: st.tabs.get(id)?.url ?? "" })),
+          showTab: (id) => live.current.activate(id, "push"),
+          appendTab: (url) => live.current.appendTab(url),
+          closeTab: (id) => live.current.close(id),
+          openPage: (url) => live.current.open(url, { newTab: true }),
+          // The strip redraws a driven tab's mark (D1745), a listening
+          // tab's (D1781) and a sharing tab's (D1785).
+          driveChanged: () => rerender(),
+          callSummary: (tab, sid, shown) => live.current.openCallSummary(tab, sid, shown),
+        })
+      : null;
+    browserCtl.current = browser;
+    // The browser profiles (D1741), read once the tabs are on: the link
+    // rule opens a web page in the last-used one.
+    if (browser) void refreshProfiles();
     registerWorkspaceImpl({
+      ...(browser ? { browser, browserEvent: (e) => browser.onNative(e) } : {}),
       openPage: (url, opts) => live.current.open(String(url), { newTab: opts?.newTab }),
       openHref: (url, opts) => live.current.openHref(String(url), { newTab: opts?.newTab, from: opts?.from }),
       openInNewTab: (url) => live.current.openInNewTab(String(url)),
@@ -2409,6 +2725,11 @@ export default function WorkspaceHost({
       openClaudeHome: () => openHomeRef.current(),
       railCardPinned: () => railCardPinned.current,
       panelChat: () => panelChatOf(parseRight(S.current?.right ?? null)),
+      panelOpen: () => !!parseRight(S.current?.right ?? null),
+      runTabPill: (win, prompt) => live.current.runTabPill(win, String(prompt)),
+      bindTabChat: (win, session) => live.current.bindTabChat(win, String(session)),
+      tabAttention: (win) => live.current.tabAttention(win),
+      openTabChat: (win, session) => live.current.openTabChat(win, String(session)),
       tasksDialog: (win, req) => live.current.askTasksDialog(win, req),
       closeTasksDialog: (win, id) => live.current.closeTasksDialog(win, String(id)),
       pageUrl: () => {
@@ -2467,6 +2788,32 @@ export default function WorkspaceHost({
       live.current.open(n.url, { newTab: true });
     };
     document.addEventListener("click", onClick, true);
+    // A WEB LINK IN THE RIGHT PANEL'S CHAT (D1742) goes by the open rule, so
+    // it opens in the profile of the web chat shown there (`open`'s foreign
+    // arm) — never through the native link policy, which knows no profile.
+    // Bubble phase: a link a component took (a path, a remote link) is its own.
+    const onPanelLink = (e: MouseEvent) => {
+      if (!browserCtl.current) return;
+      const a = (e.target as Element | null)?.closest?.("a[href]") as HTMLAnchorElement | null;
+      if (!a || !a.closest(".ws-panel-chat")) return;
+      const href = panelWebLinkUrl({
+        type: e.type,
+        button: e.button,
+        metaKey: e.metaKey,
+        ctrlKey: e.ctrlKey,
+        altKey: e.altKey,
+        defaultPrevented: e.defaultPrevented,
+        href: a.getAttribute("href"),
+        resolved: a.href,
+        download: a.hasAttribute("download"),
+      });
+      // Only a web page: a link to the app's own pages is the new-tab rule's.
+      if (!href || normalizeOpenUrl(href, location.href)?.kind !== "foreign") return;
+      e.preventDefault();
+      live.current.open(href);
+    };
+    document.addEventListener("click", onPanelLink);
+    document.addEventListener("auxclick", onPanelLink);
     // A WINDOW OPENED ON AN APP OR A CANVAS opens it (`bootOpenStamp`): read
     // off the boot URL before the first mirror writes `_tabs` into it, once
     // for the document (a remount finds `_tabs` there, and the guard).
@@ -2497,10 +2844,14 @@ export default function WorkspaceHost({
     return () => {
       offPins();
       registerWorkspaceImpl(null);
+      browser?.dispose();
+      browserCtl.current = null;
       installNavSink(null);
       delete window._fusedClaudeAsk;
       window.removeEventListener("popstate", onPop);
       document.removeEventListener("click", onClick, true);
+      document.removeEventListener("click", onPanelLink);
+      document.removeEventListener("auxclick", onPanelLink);
       for (const id of Array.from(wiring.keys())) unwire(id);
     };
   }, []);
@@ -2525,6 +2876,28 @@ export default function WorkspaceHost({
     deskApps ??= currentApps(readDesk());
     return deskAppOfEntryUrl(t.url, deskApps);
   };
+  const drivenTabs = browserCtl.current?.drivenTabs(runningChats(taskRows));
+  // The close question goes when its tab does, or the chat is done with it.
+  // Not under a press already closing the dialog (its exit runs first).
+  const closeStands = closeAsked === null || (st.tabs.has(closeAsked) && !!drivenTabs?.has(closeAsked));
+  useEffect(() => {
+    if (closeStands) return;
+    const timer = window.setTimeout(() => {
+      setCloseAsked(null);
+      focusShownTab();
+    }, OVERLAY_EXIT_MS + 50);
+    return () => window.clearTimeout(timer);
+  }, [closeStands]);
+  // Tabs Claude listens to (D1781): the strip's dashed mark, the panel's row.
+  // Only while Listen is offered (both switches on): either going off drops
+  // every mark here at once, before native's own off events land.
+  const listenOn = useListenOffered();
+  // A call question's dot goes with it, and does not come back (D1815).
+  if (!listenOn) R.attention.clear();
+  const heardTabs = listenOn ? browserCtl.current?.listeningTabs() : undefined;
+  const sharingTabs = browserCtl.current?.sharingTabs();
+  // Tabs using the camera / microphone now, as the engine counts it (D1788).
+  const capturingTabs = browserCtl.current?.capturingTabs();
   const stripNow = st.order.map((id, i) => {
     const t = st.tabs.get(id)!;
     const kind = tabKindOf(t.url, t.place);
@@ -2543,12 +2916,37 @@ export default function WorkspaceHost({
       // other tab has one.
       closable: !t.pinned,
       ...(notes ? { notes } : {}),
+      ...(drivenTabs?.has(id) ? { driven: true } : {}),
+      ...(heardTabs && heardTabs.get(id) && heardTabs.get(id)?.state !== "error" ? { listening: true } : {}),
+      ...(sharingTabs?.has(id) ? { sharing: true } : {}),
+      ...(R.attention.has(id) && id !== st.active ? { attention: true } : {}),
+      ...(capturingTabs?.get(id)?.camera ? { camera: true } : {}),
+      ...(capturingTabs?.get(id)?.microphone ? { microphone: true } : {}),
     };
   });
   // THE SAME ARRAY WHILE THE STRIP SAYS THE SAME (2026-12-03): the host
   // re-renders for much that is not the strip's (a place published, the
   // panel's chat, a dialog), and a new array each time re-rendered every tab.
   // Plain data, so its JSON is its identity.
+  // The panel's "Claude is listening" row (D1781): the first tab of this
+  // window whose switch is on; plain data so the memoed panel keeps it.
+  // …and its live view (D1786): a listening tab first, else one that
+  // cannot listen (its reason stays in sight until dismissed).
+  const heardList = heardTabs ? Array.from(heardTabs) : [];
+  const heardFirst = heardList.find(([, m]) => m.state !== "error") ?? heardList[0];
+  const panelListenJson = heardFirst
+    ? JSON.stringify({ tab: heardFirst[0], view: heardFirst[1].view, site: heardFirst[1].site ?? "this tab", state: heardFirst[1].state, detail: heardFirst[1].detail })
+    : "";
+  const panelListenAll = useMemo(() => (panelListenJson ? (JSON.parse(panelListenJson) as PanelListen & { tab: string }) : null), [panelListenJson]);
+  const panelListening = useMemo<PanelListen | null>(
+    () => (panelListenAll ? { view: panelListenAll.view, site: panelListenAll.site, state: panelListenAll.state, detail: panelListenAll.detail } : null),
+    [panelListenAll],
+  );
+  const listenTabRef = useRef<string | null>(null);
+  listenTabRef.current = panelListenAll?.tab ?? null;
+  const stopPanelListening = useCallback(() => {
+    if (listenTabRef.current) browserCtl.current?.stopListening(listenTabRef.current);
+  }, []);
   const stripJson = JSON.stringify(stripNow);
   const stripTabs = useMemo(() => JSON.parse(stripJson) as typeof stripNow, [stripJson]);
   // The window's own icon follows the shown page's, as it did before tabs.
@@ -2575,6 +2973,9 @@ export default function WorkspaceHost({
     [activeUrl, activeKnownJson],
   );
   const railPlace = (activePub?.place as RailPlace | undefined) ?? urlPlace ?? NO_PLACE;
+  // What the rail lists by: a browser tab's attached chat with it (D1816).
+  const seatPlaceJson = JSON.stringify(withTabChat(activeUrl, railPlace));
+  const seatPlace = useMemo(() => JSON.parse(seatPlaceJson) as RailPlace, [seatPlaceJson]);
   // EVERY OTHER TAB'S PLACE (WS-27), in strip order: what its page published,
   // else what its URL names (a tab not loaded since a reload has published
   // nothing). One per place, none the active tab's. Keyed by its JSON, so the
@@ -2584,28 +2985,29 @@ export default function WorkspaceHost({
       .filter((id) => id !== st.active)
       .map((id) => {
         const info = liveInfo(R.places.get(id), frames.get(id));
-        if (info) return info.place as RailPlace;
-        // Not loaded: the place its page last said, else its URL's best guess.
         const t = st.tabs.get(id);
-        return t ? (t.place ?? placeOfUrl(t.url)) : null;
+        // Not loaded: the place its page last said, else its URL's best guess.
+        const at = info ? (info.place as RailPlace) : t ? (t.place ?? placeOfUrl(t.url)) : null;
+        return t ? withTabChat(t.url, at) : at;
       }),
   );
   const railRoot = placeRoot(railPlace);
-  // THE BOTS TABS (rail-inbox `botsTabsOf`; D1673): every tab's URL, the
-  // active one's included — while one shows the Bots page the inbox's bots
-  // stay, as a tab's tasks do.
+  // THE BOTS TABS (rail-inbox `botsTabsOf`; D1673, D1719): every tab's URL,
+  // the active one's included — the bot a Bots tab shows is listed in the
+  // inbox.
   const botsTabsJson = JSON.stringify(botsTabsOf(st.order.map((id) => st.tabs.get(id)?.url ?? "")));
   const botsTabs = useMemo(() => JSON.parse(botsTabsJson) as BotsTabs, [botsTabsJson]);
+  const seatKey = railTabKey(seatPlace);
   const otherPlaces = useMemo(() => {
-    const roots = new Set([railRoot]);
+    const keys = new Set([seatKey]);
     const out: RailPlace[] = [];
     for (const p of JSON.parse(othersJson) as (RailPlace | null)[]) {
-      if (!p || roots.has(placeRoot(p))) continue;
-      roots.add(placeRoot(p));
+      if (!p || keys.has(railTabKey(p))) continue;
+      keys.add(railTabKey(p));
       out.push(p);
     }
     return out;
-  }, [othersJson, railRoot]);
+  }, [othersJson, seatKey]);
   // The +'s target meanwhile: the folder or file that URL names.
   const urlTask = useMemo((): NewTaskSeed => {
     const target = !urlPlace ? null : urlPlace.kind === "folder" ? urlPlace.dir : urlPlace.kind === "file" ? urlPlace.file : null;
@@ -2685,8 +3087,6 @@ export default function WorkspaceHost({
   // that tab, like fused-render or application"): the canvas, else the
   // folder (a file's own folder) — "Fused" for the default workspace and for
   // every page with no place of its own.
-  // The agent a new chat opens on: its mark is the tab bar's "Ask AI".
-  const askAgent = useAgentBackends().default;
   const newTaskTag = useMemo(() => {
     const trim = (p: string) => p.replace(/\/+$/, "");
     const last = (p: string) => p.slice(p.lastIndexOf("/") + 1);
@@ -2746,8 +3146,8 @@ export default function WorkspaceHost({
   // prop of TabStrip, WorkspacePanel and the rail new on every host render,
   // so nothing below could skip one. These are made once and read the
   // render's own through a ref — written here, before anything can call them.
-  const now = useRef({ activate, close, closeByUser, requestClose, setPinned, reorder, open, openHref, openRightView, showPage, selectInTab, pubModes });
-  now.current = { activate, close, closeByUser, requestClose, setPinned, reorder, open, openHref, openRightView, showPage, selectInTab, pubModes };
+  const now = useRef({ activate, close, closeUnlessDriven, requestClose, setPinned, reorder, open, openHref, openRightView, showPage, selectInTab, pubModes });
+  now.current = { activate, close, closeUnlessDriven, requestClose, setPinned, reorder, open, openHref, openRightView, showPage, selectInTab, pubModes };
   const doors = useRef({
     onSelect: (id: string) => now.current.activate(id, "push"),
     onClose: (id: string) => {
@@ -2756,7 +3156,7 @@ export default function WorkspaceHost({
       // (Home).
       if (st.order.length <= 1) focusFrameAfterClose.current = true;
     },
-    onMenuClose: (id: string) => now.current.closeByUser(id),
+    onMenuClose: (id: string) => now.current.closeUnlessDriven(id),
     onReorder: (id: string, to: number) => now.current.reorder(id, to),
     onPin: (id: string, on: boolean) => now.current.setPinned(id, on),
     onHide: () => void now.current.openRightView(null),
@@ -2830,7 +3230,24 @@ export default function WorkspaceHost({
     railPlace.kind === "canvas" && railNewTask.target && /\.(py|json|md|html)$/.test(railNewTask.target)
       ? nodeName(railNewTask.target.slice(railNewTask.target.lastIndexOf("/") + 1))
       : null;
-  const newTaskWord = !railNewTask.target ? null : newTaskNode ? `${newTaskTag}/${newTaskNode}` : newTaskTag;
+  // …and on a file's tab, the file: its new task works on it (D1698), so
+  // the row says `folder/file` as a canvas says `canvas/node`.
+  const newTaskFile =
+    railPlace.kind === "file" && railNewTask.target && railPlace.file.replace(/\/+$/, "") === railNewTask.target.replace(/\/+$/, "")
+      ? railNewTask.target.slice(railNewTask.target.lastIndexOf("/") + 1) || null
+      : null;
+  // THE ROW SAYS WHERE IT LANDS (Akshil, 2026-12-15: "+ new task in
+  // what?"): a page with a place whose folder is not known yet (a canvas
+  // whose clone is not here, or synced by another process) opens the default
+  // folder — so it says "Fused", not the canvas. Only a page with no place
+  // of its own (Home, Tasks, Bots…) leaves the name off.
+  const newTaskWord = railNewTask.target
+    ? newTaskNode || newTaskFile
+      ? `${newTaskTag}/${newTaskNode || newTaskFile}`
+      : newTaskTag
+    : railRoot === placeRoot(NO_PLACE)
+      ? null
+      : "Fused";
   // …AND TO THE PANEL'S CHAT SUCH A PAGE STANDS ON THAT DEFAULT FOLDER
   // (D1689; Akshil, 2026-12-15: "empty state fused on home, tasks etc …
   // if i click on new task here it takes me nowhere"): a Fused chat there is
@@ -2839,9 +3256,48 @@ export default function WorkspaceHost({
   const noPlaceRoot = placeRoot(NO_PLACE);
   const panelRoot =
     railRoot === noPlaceRoot && config.fused_dir ? placeRoot({ kind: "folder", dir: config.fused_dir }) : railRoot;
+  // THE ACTIVE TAB AS A WEB TAB (D1742, BT-16; contract §5), read when a
+  // panel chat's first message goes: its folder (the place its page
+  // published: its site's, or its profile's; D1816), the profile's name, the
+  // site — and the attach the start owes it: the server told, and the tab's
+  // address stamped with
+  // `chat=<session>` (the only tab state that is kept: reload, restore and
+  // reopen-closed-tab bring it back attached).
+  webTabRef.current = (): WebTabStart | null => {
+    const id = st.active;
+    const t = st.tabs.get(id);
+    if (!t || !browserCtl.current || !profilesOn()) return null;
+    const href = readFrameLoc(frames.get(id)) ?? t.url;
+    if (!isBrowserUrl(href)) return null;
+    const said = liveInfo(R.places.get(id), frames.get(id))?.place as RailPlace | undefined;
+    const placeNow = said ?? t.place;
+    if (!placeNow || placeNow.kind !== "folder") return null;
+    const profile = profileOf(href) ?? defaultProfileId();
+    const row = profileById(profile);
+    if (!row) return null;
+    const web = webUrlOf(href);
+    return {
+      folder: placeNow.dir,
+      profile,
+      name: row.name,
+      site: sitePlaceOf(placeNow.dir)?.site ?? null,
+      url: web,
+      start: isStartPage(href),
+      attach: (sid) => attachWebChat(id, sid, profile, web, placeNow.dir),
+    };
+  };
+  // A profile's History page: its home is the profile's, by name alone.
+  const onHistory = historyProfileOf(st.tabs.get(st.active)?.url ?? "") !== null;
   const newTaskHere = useMemo(
-    (): NewTaskHere => ({ word: newTaskWord, open: (carry, landed) => openHomeRef.current(false, carry, landed) }),
-    [newTaskWord],
+    (): NewTaskHere => ({
+      word: newTaskWord,
+      fallback: !railNewTask.target && newTaskWord !== null,
+      target: railNewTask.target || null,
+      open: (carry, landed) => openHomeRef.current(false, carry, landed),
+      webTab: () => webTabRef.current(),
+      history: onHistory,
+    }),
+    [newTaskWord, railNewTask.target, onHistory],
   );
 
   // THE PANEL'S STATE PICKS THE RAIL'S MODE (WS-41): open, the rail drives
@@ -2881,6 +3337,7 @@ export default function WorkspaceHost({
   const plusOf = (open: boolean, setOpen: (open: boolean) => void, rail: boolean, at: MenuAt) => (
       <NewTabMenu
         home={home}
+        browser={!rail && browserTabsActive()}
         open={open}
         onOpenChange={(next) => {
           // Opened at its + (its door's click): not at an earlier
@@ -2986,26 +3443,40 @@ export default function WorkspaceHost({
   // would open what stands. Another folder's new chat (a chat's Back) is not
   // this one, so the button stays live there; nor is a chat known only by
   // its run (a first send, before its session id exists).
+  // IT SAYS "New task", IN A BORDER (D1710; user, 2026-12-18: "we just want
+  // a simple way for the user to create a new task for what they are
+  // seeing"): on a soft plate, so it reads as a button, in the seat Ask AI had
+  // ("don't move the button"). No folder name on it: names look alike
+  // (canvas_47, canvas_48).
   const askStands = !!view && view.kind === "chat" && blankChat(view.query) && view.file === homeOf;
+  // …nor on Home (user, 2026-12-18: "same with home page, remove the button
+  // there as well").
+  const onTasksPage = isTasksUrl(activeUrl) || isBotsUrl(activeUrl) || isHomeUrl(activeUrl);
   const stripTail = useMemo(
     () =>
-      tasksLeft ? (
+      // NOT ON THE TASKS PAGE (D1711; user, 2026-12-18: "remove the new task
+      // button when in task list page"; "same with bots page"): the page has
+      // its own.
+      tasksLeft && !onTasksPage ? (
         <button
           type="button"
           className="ws-strip-ask"
           data-ws-ask=""
           // Its name, also while the bar is full and it is its mark alone
           // (D1680, workspace.css `.is-full`).
-          aria-label="Ask AI"
+          aria-label="New task for this tab"
           title={`New task in ${newTaskTag}`}
           disabled={askStands}
           onClick={() => openHomeRef.current()}
         >
-          <AgentMark backend={askAgent} />
-          <span className="ws-strip-ask-label">Ask AI</span>
+          <svg width="13" height="13" viewBox="0 0 22 22" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M10 4.5H5.5A1.5 1.5 0 0 0 4 6v10.5A1.5 1.5 0 0 0 5.5 18H16a1.5 1.5 0 0 0 1.5-1.5V12" />
+            <path d="m15.5 3.8 2.7 2.7L11 13.7l-3.2.5.5-3.2z" />
+          </svg>
+          <span className="ws-strip-ask-label">New task</span>
         </button>
       ) : null,
-    [tasksLeft, newTaskTag, askAgent, askStands],
+    [tasksLeft, newTaskTag, askStands, onTasksPage],
   );
 
   // THE ACTIVE TAB'S HOME, SAID TO THE PANEL (D1682): its new chat's target
@@ -3037,7 +3508,17 @@ export default function WorkspaceHost({
       onShowPage={doors.onShowPage}
       onPageNotes={onPageNotes}
       pageRoot={panelRoot}
-      newTaskHere={newTaskHere}
+      // NO "THIS TASK IS FOR …" ON THE TASKS PAGE (D1704; Akshil,
+      // 2026-12-15): every task listed there belongs to it, so a panel chat
+      // opened from it is not on "another place".
+      newTaskHere={isTasksUrl(activeUrl) ? null : newTaskHere}
+      // …NOR A BACK (D1711; user, 2026-12-18: "remove the back button when in
+      // tasks list page"; "same with bots page"): the list a chat's Back would
+      // go to is the page.
+      noBack={isTasksUrl(activeUrl) || isBotsUrl(activeUrl)}
+      listening={panelListening}
+      onStopListening={stopPanelListening}
+      onOpenNotes={(path) => void openInNewTab(urlForFsPath(path))}
     />
   );
 
@@ -3103,7 +3584,7 @@ export default function WorkspaceHost({
         key={tasksLeft ? `left-${railSeatCount()}` : "right"}
         seat={tasksLeft ? railSeat : null}
         navTop={railTopSeat ? undefined : railPlus}
-        place={railPlace}
+        place={seatPlace}
         newTask={railNewTask}
         activeSessionId={rightSession(view)}
         onOpenChat={doors.onOpenChat}
@@ -3124,6 +3605,24 @@ export default function WorkspaceHost({
           had it is gone. */}
       <InAppSearch home={config.home} onPick={openSearchRow} afterPick={focusShownTab} fallbackFocus={focusShownTab} />
       <TasksDialogHost dialog={R.desk.current} onAnswer={answerTasksDialog} />
+      {closeAsked && st.tabs.has(closeAsked) && (
+        <ConfirmDialog
+          title="Claude is working in this tab"
+          message="Closing it stops that step. The chat can open the page again."
+          confirmLabel="Close tab"
+          cancelLabel="Keep"
+          onConfirm={() => {
+            setCloseAsked(null);
+            // The dialog had the keyboard: the shown frame takes it.
+            focusFrameAfterClose.current = true;
+            closeByUser(closeAsked);
+          }}
+          onCancel={() => {
+            setCloseAsked(null);
+            focusShownTab();
+          }}
+        />
+      )}
     </div>
   );
 }

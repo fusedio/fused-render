@@ -625,7 +625,7 @@
   min-width: 0;
   font-size: 13px;
   font-weight: 500;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--app-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

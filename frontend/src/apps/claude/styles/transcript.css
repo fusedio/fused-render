@@ -323,6 +323,11 @@
 .chat-root .turn.user .bubble .user-md p {
   margin: 6px 0;
 }
+/* The arguments after a slash-command chip: the wrapper must not open its own
+   block, or the first paragraph lands on the line below the chip. */
+.chat-root .turn.user .bubble .user-md-rest {
+  display: contents;
+}
 .chat-root .turn.user .bubble .user-md-rest > p:first-child {
   display: inline;
 }
@@ -340,10 +345,108 @@
   background: none;
   color: inherit;
   padding: 0;
+  font-size: inherit;
 }
 .chat-root .turn.user .bubble .user-md a {
   color: inherit;
   text-decoration: underline;
+}
+/* A BUBBLE'S OWN TYPE SCALE. A pasted report brings headings, lists, fences
+   and tables into a box that is 80% of the column; without these rules they
+   wear UA defaults (a 2em h1, a 40px list indent, an unboxed fence). Headings
+   step from the body size by small amounts only, since a message has little
+   structure to skim, and h4–h6 become dim sub-labels. Sizes are em of the
+   bubble's own text, so they follow chat zoom and compact mode. */
+.chat-root .turn.user .bubble .user-md :is(h1, h2, h3, h4, h5, h6) {
+  color: var(--c-fg-strong);
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: 0;
+  margin: 14px 0 4px;
+}
+.chat-root .turn.user .bubble .user-md h1 {
+  font-size: 1.1em;
+}
+.chat-root .turn.user .bubble .user-md h2 {
+  font-size: 1.04em;
+}
+.chat-root .turn.user .bubble .user-md h3 {
+  font-size: 1em;
+}
+.chat-root .turn.user .bubble .user-md :is(h4, h5, h6) {
+  font-size: 0.93em;
+  color: var(--c-dim);
+}
+.chat-root .turn.user .bubble .user-md :is(ul, ol) {
+  margin: 6px 0;
+  padding-inline-start: 1.25rem;
+}
+.chat-root .turn.user .bubble .user-md li > :is(ul, ol) {
+  margin: 2px 0;
+}
+.chat-root .turn.user .bubble .user-md li + li {
+  margin-top: 2px;
+}
+.chat-root .turn.user .bubble .user-md li::marker {
+  color: var(--c-faint);
+}
+.chat-root .turn.user .bubble .user-md li:has(> input[type="checkbox"]) {
+  list-style: none;
+  margin-left: -18px;
+}
+.chat-root .turn.user .bubble .user-md :is(b, strong) {
+  color: var(--c-fg-strong);
+  font-weight: 600;
+}
+.chat-root .turn.user .bubble .user-md blockquote {
+  margin: 6px 0;
+  padding: 0 0 0 10px;
+  border-left: 3px solid var(--c-border-strong);
+  color: var(--c-dim);
+}
+.chat-root .turn.user .bubble .user-md hr {
+  height: 0;
+  margin: 12px 0;
+  border: 0;
+  border-top: 1px solid var(--c-border);
+}
+.chat-root .turn.user .bubble .user-md pre {
+  margin: 6px 0;
+  padding: 8px 10px;
+  border: 1px solid var(--c-border);
+  border-radius: 8px;
+  background: var(--c-pre-bg);
+  color: var(--c-pre-fg);
+  white-space: pre;
+  font-size: 0.9em;
+  line-height: 1.5;
+}
+.chat-root .turn.user .bubble .user-md code {
+  font-size: 0.9em;
+}
+.chat-root .turn.user .bubble .user-md img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 6px 0;
+  border-radius: 6px;
+}
+.chat-root .turn.user .bubble .user-md table {
+  border-collapse: collapse;
+  margin: 0;
+  font-size: 0.9em;
+}
+.chat-root .turn.user .bubble .user-md :is(th, td) {
+  border: 1px solid var(--c-border);
+  padding: 4px 8px;
+  text-align: left;
+  vertical-align: top;
+  word-break: normal;
+  overflow-wrap: normal;
+}
+.chat-root .turn.user .bubble .user-md th {
+  color: var(--c-fg-strong);
+  font-weight: 600;
 }
 /* AN ANNOTATED SEND (Turn.tsx, UserBubbleBody): the typed words, then one block
    per comment. The letter prefix shows only when there are two or more, and is
@@ -394,7 +497,7 @@
   overflow: auto;
   border-radius: 4px;
   background: var(--c-pre-bg);
-  font-family: "SF Mono", Menlo, Monaco, "Cascadia Mono", monospace;
+  font-family: var(--app-font-mono, "SF Mono", Menlo, Monaco, "Cascadia Mono", monospace);
   font-size: calc(11.5px * var(--c-zoom, 1));
   white-space: pre;
   text-align: left;
@@ -831,6 +934,18 @@
 .chat-root .turn.note .eye {
   color: var(--c-dim);
 }
+/* A markdown note (an ended call's line): one compact row, no block margins. */
+.chat-root .turn.note.is-md {
+  align-items: center;
+}
+.chat-root .turn.note.is-md .eye {
+  display: inline-flex;
+}
+.chat-root .turn.note .note-md,
+.chat-root .turn.note .note-md p {
+  margin: 0;
+  min-width: 0;
+}
 
 /* ── compaction divider ─────────────────────────────────────────────────── */
 .chat-root .turn.compact {
@@ -889,7 +1004,7 @@
   gap: 6px;
   min-height: 24px;
   color: var(--c-dim);
-  font-size: calc(14px * var(--c-zoom, 1));
+  font-size: calc(var(--c-fs-read) * var(--c-zoom, 1));
   line-height: 1.5;
 }
 /* The mark fills the same 16px box a tool row's icon does. */
@@ -979,7 +1094,7 @@
    the elastic part and ellipsizes first. */
 .chat-root .turn.working .meta {
   color: var(--c-faint);
-  font-size: calc(12px * var(--c-zoom, 1));
+  font-size: calc(var(--c-fs-meta) * var(--c-zoom, 1));
   flex: none;
   margin-inline-start: 4px;
   /* Tool rows reserve a chevron cell (12px icon + 6px gap) after the time; the
@@ -995,7 +1110,7 @@
   border-radius: 5px;
   color: var(--c-dim);
   font: inherit;
-  font-size: calc(12px * var(--c-zoom, 1));
+  font-size: calc(var(--c-fs-meta) * var(--c-zoom, 1));
   padding: 1px 7px;
   cursor: pointer;
 }
@@ -1835,7 +1950,7 @@
   border-radius: 0;
   background: none;
   font: inherit;
-  font-size: calc(14px * var(--c-zoom, 1));
+  font-size: calc(var(--c-fs-read) * var(--c-zoom, 1));
   line-height: 1.5;
   text-align: left;
   color: var(--c-faint);
@@ -1892,7 +2007,7 @@
 .chat-root .row-meta,
 .chat-root .row-stamp {
   flex: none;
-  font-size: calc(12px * var(--c-zoom, 1));
+  font-size: calc(var(--c-fs-meta) * var(--c-zoom, 1));
   color: var(--c-faint);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -1901,6 +2016,13 @@
   margin-inline-start: 4px;
   cursor: default;
   user-select: none;
+}
+/* A row with nothing to open keeps the chevron's slot, so every row's meta and
+   clock end at one right edge whether or not it can be opened. */
+.chat-root .row-chev-slot {
+  flex: none;
+  width: 12px;
+  height: 12px;
 }
 .chat-root .row-chev {
   flex: none;
@@ -1924,7 +2046,7 @@
 }
 .chat-root .row-fail {
   flex: none;
-  font-size: calc(12px * var(--c-zoom, 1));
+  font-size: calc(var(--c-fs-read) * var(--c-zoom, 1));
 }
 /* A RUNNING row: a slow light sweep across the words, no spinner. */
 .chat-root .toolrow.is-running .row-label,
@@ -1999,9 +2121,28 @@
   color: var(--c-dim);
   font-size: calc(12px * var(--c-zoom, 1));
 }
+/* The note on a call Ask when risky ran without asking. */
+.chat-root .toolchip .chip-auto {
+  margin: 2px 0 2px var(--c-chip-gutter);
+  color: var(--c-dim);
+  font-size: calc(12px * var(--c-zoom, 1));
+}
 .chat-root .toolchip .chip-denied-why {
   min-width: 0;
   overflow-wrap: anywhere;
+}
+/* The risk read reuses the card's pill and summary; the pill's colours come
+   from the same --gate-* variables, pointed at the chat's palette here. */
+.chat-root .toolchip .chip-denied-risk {
+  --gate-ok: var(--c-ok);
+  --gate-warn: var(--warning, #d29922);
+  --gate-err: var(--c-error);
+  --gate-muted: var(--c-dim);
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-width: 0;
 }
 .chat-root .toolchip .chip-denied-btn {
   font: inherit;
@@ -2042,7 +2183,7 @@
   word-break: break-word;
 }
 .chat-root .toolchip .chip-label.chip-label-path {
-  font-family: "SF Mono", Menlo, Monaco, "Cascadia Mono", monospace;
+  font-family: var(--app-font-mono, "SF Mono", Menlo, Monaco, "Cascadia Mono", monospace);
   color: var(--c-faint);
 }
 .chat-root .toolchip .chip-flag {
@@ -2088,7 +2229,7 @@
 .chat-root .perm .toolchip .chip-body pre.perm-pre {
   white-space: pre;
   word-break: normal;
-  font-family: "SF Mono", Menlo, Monaco, "Cascadia Mono", monospace;
+  font-family: var(--app-font-mono, "SF Mono", Menlo, Monaco, "Cascadia Mono", monospace);
   max-height: none;
   overflow-x: auto;
   overflow-y: hidden;
@@ -2274,7 +2415,7 @@
   margin-top: 2px;
   color: var(--c-dim);
   font-size: calc(12px * var(--c-zoom, 1));
-  font-family: "SF Mono", Menlo, Monaco, "Cascadia Mono", monospace;
+  font-family: var(--app-font-mono, "SF Mono", Menlo, Monaco, "Cascadia Mono", monospace);
   white-space: pre-wrap;
   word-break: break-word;
 }
@@ -2311,7 +2452,7 @@
   border-radius: 0;
   background: none;
   font: inherit;
-  font-size: calc(14px * var(--c-zoom, 1));
+  font-size: calc(var(--c-fs-read) * var(--c-zoom, 1));
   line-height: 1.5;
   text-align: left;
   color: var(--c-faint);
@@ -2333,13 +2474,14 @@
 .chat-root .seg-notice.is-agent > button.seg-notice-row:hover {
   background: color-mix(in srgb, var(--c-accent) 20%, transparent);
 }
-/* The status word and clock match the tool row's .row-meta / .row-stamp, so a
-   subagent notice and a "Ran …" row stacked together read at one size. */
+/* The status word and clock are the tool row's .row-meta / .row-stamp size
+   (--c-fs-meta), so a subagent notice and a "Ran …" row stacked together read
+   at one size. */
 .chat-root .seg-notice-word,
 .chat-root .seg-notice-time {
   flex: none;
   white-space: nowrap;
-  font-size: calc(12px * var(--c-zoom, 1));
+  font-size: calc(var(--c-fs-meta) * var(--c-zoom, 1));
   font-variant-numeric: tabular-nums;
   color: var(--c-faint);
 }
@@ -2656,6 +2798,15 @@
   word-break: normal;
   overflow-wrap: normal;
 }
+/* …and nothing INSIDE a cell breaks a word either. A link with an icon
+   (chat.css `.c-link-lead`) sets `overflow-wrap: anywhere`, a URL link
+   `word-break: break-all`, and either one under auto layout lets the column
+   squeeze "#3025" to "#302 / 5". A cell wraps only between words; a table that
+   is still too wide scrolls in `.md-tablewrap`. */
+.chat-root :is(.assistant, .perm .plan-body) :is(th, td) * {
+  word-break: normal;
+  overflow-wrap: normal;
+}
 .chat-root .assistant th,
 .chat-root .perm .plan-body th {
   color: var(--c-fg-strong);
@@ -2931,6 +3082,7 @@
   border-radius: 4px;
   background: var(--c-surface);
   color: var(--c-fg-strong);
+  margin-right: 0.35em;
 }
 
 /* ── heads-up note (side-check suggestion, drawn in the recap slot) ─────── */
@@ -3280,7 +3432,7 @@
   border-radius: 0;
   background: none;
   font: inherit;
-  font-size: calc(13px * var(--c-zoom, 1));
+  font-size: calc(var(--c-fs-read) * var(--c-zoom, 1));
   line-height: 1.4;
   color: var(--c-faint);
   font-variant-numeric: tabular-nums;
@@ -3334,7 +3486,7 @@
   gap: calc(5px * var(--c-zoom, 1));
   color: var(--c-faint);
   font: inherit;
-  font-size: calc(12px * var(--c-zoom, 1));
+  font-size: calc(var(--c-fs-meta) * var(--c-zoom, 1));
   line-height: 1.5;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -3478,15 +3630,20 @@
   gap: 2px;
 }
 .chat-root .agent-card-title {
-  font-size: calc(13px * var(--c-zoom, 1));
-  font-weight: 500;
+  font-size: calc(var(--c-fs-read) * var(--c-zoom, 1));
+  font-weight: 400;
+  color: var(--c-faint);
+  transition: color 0.12s ease-out;
   line-height: 1.4;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.chat-root .agent-card:hover .agent-card-title {
+  color: var(--c-dim);
+}
 .chat-root .agent-card-detail {
-  font-size: calc(12px * var(--c-zoom, 1));
+  font-size: calc(var(--c-fs-meta) * var(--c-zoom, 1));
   line-height: 1.4;
   color: var(--c-faint);
   overflow: hidden;
@@ -3501,7 +3658,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: calc(12px * var(--c-zoom, 1));
+  font-size: calc(var(--c-fs-meta) * var(--c-zoom, 1));
   color: var(--c-faint);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -3564,12 +3721,9 @@
 }
 
 /* THE LIVE BLOCK (a running card and the working line under it) reads as one
-   object: the card's title drops to regular weight (the working verb is the one
-   500-weight line), and the two sit 2px apart (only while BOTH
+   object: the card's title is always regular weight (the working verb is the
+   one 500-weight line), and the two sit 2px apart (only while BOTH
    exist). No connecting rail: it was dropped on review. */
-.chat-root .agent-card.is-running .agent-card-title {
-  font-weight: 400;
-}
 .chat-root .turn.assistant:has(> .body > .agent-card-wrap:last-child > .agent-card.is-running):has(~ .chat-tailpin > .turn.working) {
   margin-bottom: 0;
 }
@@ -3801,4 +3955,21 @@
   .chat-root .chat-rail-nav {
     transition: none;
   }
+}
+
+/* A message a call sent (D1791/D1792): a small "From the call" tag on its own
+   line above the words. */
+.chat-root .turn.user .chat-call-tag {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: fit-content;
+  margin-bottom: 4px;
+  padding: 1px 6px;
+  font-size: calc(11px * var(--c-zoom, 1));
+  line-height: calc(16px * var(--c-zoom, 1));
+  color: var(--c-fg-muted, var(--fg-muted));
+  border: 1px solid var(--c-border);
+  border-radius: 999px;
+  background: var(--c-surface);
 }

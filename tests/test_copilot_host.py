@@ -1473,7 +1473,7 @@ def test_no_approve_drops_the_approval_tool(tmp_path):
         s.close()
     s, names = _tools([tmp_path / "perm", tmp_path / "state"])
     try:
-        assert names == ["approve", "app_state"], "without the flag nothing changes"
+        assert names == ["approve", "request_secret", "app_state"], "without the flag nothing changes"
     finally:
         s.close()
 
@@ -1586,3 +1586,41 @@ def test_the_host_kills_the_cli_tree_on_windows(host_mod, windows, tree_ok, tree
                                  cli=_Cli())
     host_mod._Host._kill_cli(host)
     assert seen == tree and host.cli.killed is killed
+
+
+def test_a_browser_call_raises_the_hosts_card(start):
+    """D1765: the browser tools ask on Copilot's own request, as any tool does; Auto's `allow_all` sends none."""
+    s = start(fake_args=["--perm-mcp", "fused_render-browser_click"])
+    s.say("click")
+    assert _wait_for(lambda: s.perm_requests())
+    card = s.perm_requests()[0]
+    assert card["tool"] == "mcp__fused_render__browser_click" and card["tool_use_id"] == "call-perm"
+    s.decide(card["id"], decision="deny")
+    s.wait_results(1)
+    assert _perm_answers(s, _perm_rpc_id(s))[0]["result"]["outcome"]["optionId"] == "o-no"
+
+
+def _risky_gate(s):
+    with open(os.path.join(s.run_dir, "risky.json"), "w") as fh:
+        json.dump({"cwd": s.cwd}, fh)
+
+
+def test_ask_when_risky_answers_an_in_project_edit_without_a_card(start):
+    s = start(fake_args=["--perm-edit", "there.txt"])
+    _risky_gate(s)
+    s.say("edit")
+    s.wait_results(1)
+    assert [r for r in s.perm_requests() if not r.get("auto")] == []
+    assert [r["auto"] for r in s.perm_requests()]
+    answers = _perm_answers(s, _perm_rpc_id(s))
+    assert [a["result"]["outcome"]["optionId"] for a in answers] == ["o-once"]
+
+
+def test_ask_when_risky_still_raises_a_card_for_a_hard_rule(start):
+    s = start(fake_args=["--perm"])
+    _risky_gate(s)
+    s.say("clean")
+    assert _wait_for(lambda: s.perm_requests())
+    assert s.perm_requests()[0]["tool"] == "Bash"
+    s.decide(s.perm_requests()[0]["id"], decision="deny")
+    s.wait_results(1)

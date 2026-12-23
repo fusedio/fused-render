@@ -12,6 +12,7 @@
 //     as its contents, never as "[object Object]".
 import { expertCard, expertOf, expertToolLabel } from "../experts/tool-labels";
 import { canvasToolLabel } from "../experts/view-card";
+import { SECRET_FALLBACK_LABEL, secretAsk, secretOutcomeOfOutput, secretReceipt } from "../ui/secret-card-state";
 import type {
   PermissionMode,
   PermissionRow,
@@ -28,6 +29,9 @@ export const ANSWERABLE_TOOL = "AskUserQuestion";
 /** The open-canvas ask's card (D1471; agent.CANVAS_OPEN_TOOL): no real tool,
  *  so its card is OpenCanvasCard, not an approval. */
 export const CANVAS_OPEN_TOOL = "OpenCanvas";
+/** The private secret ask (agent.SECRET_TOOL): its card takes a value the
+ *  server files away, and the agent only ever gets a path. */
+export const SECRET_TOOL = "request_secret";
 
 /** T:13743-13745 — where "allow all of these for the rest of the reply" is a
  *  proportionate offer. Everything else gets Allow/Deny only. */
@@ -41,7 +45,7 @@ export const WHOLE_TOOL_GRANTABLE: ReadonlySet<string> = new Set([
 ]);
 
 /** T:13756 — modes a card may switch the RUNNING session into. */
-export const SWITCHABLE_MODES: ReadonlySet<string> = new Set<SwitchableMode>(["acceptEdits", "auto"]);
+export const SWITCHABLE_MODES: ReadonlySet<string> = new Set<SwitchableMode>(["acceptEdits", "auto", "risky"]);
 
 /** T:11845 — the picker's words for a mode, reused by a resolved perm card. */
 export { PERMISSION_LABELS } from "@platform/lib/permission-modes";
@@ -309,6 +313,21 @@ export function permChoices(
     });
   }
   choices.push({ text: "Deny", decision: "deny", scope: "once", mode: "", primary: false });
+  // Only Claude's own cards can move a live session into Ask when risky: the
+  // other agents' hosts take the mode from the picker.
+  if (agent === "Claude" && (liveMode || DEFAULT_PERMISSION) === "prompt") {
+    choices.push({
+      text: "Allow, and ask only when risky",
+      decision: "allow",
+      scope: "once",
+      mode: "risky",
+      primary: false,
+      secondary: true,
+      title:
+        "Runs safe and low-risk actions on its own from here and holds the rest, " +
+        "and anything dangerous, for you.",
+    });
+  }
   // Never mid-plan: this button's whole job is to loosen a strict mode, and
   // doing that from a side-door tool card would leave plan mode through a door
   // that is not the plan card.
@@ -488,8 +507,14 @@ function host(url: string): string {
   }
 }
 
+/** The name `request_secret` goes by in a transcript: bare, or behind its MCP server. */
+export function isSecretTool(name: unknown): boolean {
+  const raw = String(name ?? "");
+  return raw === SECRET_TOOL || raw.endsWith("__" + SECRET_TOOL);
+}
+
 export function toolRowLabel(
-  seg: Pick<ToolSegment, "name" | "input"> & { status?: string },
+  seg: Pick<ToolSegment, "name" | "input"> & { status?: string; output?: string | null },
   opts: { cwd?: string | null } = {},
 ): ToolRowLabel {
   const raw = String(seg.name || "tool");
@@ -512,6 +537,14 @@ export function toolRowLabel(
     return out(verb, target, { isPath: !!target, meta, title: path ? verb + " " + path : verb });
   };
   const v = (done: string, doing: string) => (running ? doing : done);
+  if (isSecretTool(raw)) {
+    // The call's output names a file path; the row shows the receipt instead.
+    const { label } = secretAsk(inp);
+    const text = running
+      ? "Asking for " + (label || SECRET_FALLBACK_LABEL)
+      : secretReceipt(label, secretOutcomeOfOutput(seg.output, seg.status));
+    return out(text, "", { title: text });
+  }
   switch (raw) {
     case "Read":
       return pathOut(v("Read", "Reading"), str(inp.file_path || inp.path));

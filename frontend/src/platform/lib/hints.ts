@@ -30,6 +30,7 @@
 // a component and a piece of state per mark is a lot of machinery to say a file
 // path.
 
+import { midSplit, SITE_CUT_FROM } from "./mid-split";
 import { LEFT_BAR_GAP, railOnLeft } from "@platform/lib/rail-side";
 
 /** How far the panel sits from the cursor's hotspot. Below and right, like the
@@ -403,6 +404,38 @@ const ROW_COUNT_ICON =
  *  `data-hint-count` and `data-hint-when` are the facts,
  *  `data-hint-window` the window the ring opens
  *  ("a" | "b" — the one the scrim dims, tasks.css). */
+/** A name cut in its middle when short of room (shell PlaceTags `MidName`'s
+ *  markup and classes, claude-rail.css `.mid-name`). */
+function midNameEl(name: string, cutFrom?: number): HTMLSpanElement {
+  const [head, tail] = midSplit(name, cutFrom);
+  const out = document.createElement("span");
+  out.className = "mid-name";
+  if (!tail) {
+    out.textContent = name;
+    return out;
+  }
+  const h = document.createElement("span");
+  h.className = "mid-name-head";
+  h.textContent = head;
+  const t = document.createElement("span");
+  t.className = "mid-name-tail";
+  t.textContent = tail;
+  out.append(h, t);
+  return out;
+}
+
+/** The web pill's site, wrapped out of its one-line pill (the profile and
+ *  the site cannot both stand even cut): dropped, so the pill is the
+ *  profile alone and no wider than its words. */
+function cutRowSite(p: HTMLElement): void {
+  const pill = p.querySelector<HTMLElement>(".hint-row-place.is-web");
+  const name = pill?.querySelector<HTMLElement>(":scope > .hint-row-place-name");
+  const rest = pill?.querySelector<HTMLElement>(":scope > .hint-row-place-site");
+  if (!name || !rest) return;
+  const n = name.getBoundingClientRect();
+  if (rest.getBoundingClientRect().top >= n.top + n.height / 2) rest.remove();
+}
+
 function renderRowHint(p: HTMLDivElement, el: Element): boolean {
   if (!el.hasAttribute("data-hint-row")) return false;
   const title = (el.getAttribute("data-hint-title") || "").trim();
@@ -421,7 +454,19 @@ function renderRowHint(p: HTMLDivElement, el: Element): boolean {
   // `name / title` string ("we have the pill thing, let's have it
   // consistent").
   const place = (el.getAttribute("data-hint-place") || "").trim();
-  if (place) row.append(span("place-tag hint-row-place", place));
+  // A WEB CHAT'S PILL (D1742): its profile, cut in its middle when long, then
+  // its site — whole, cut only when the host is long, and dropped first
+  // when both cannot stand (`cutRowSite`, once the panel is laid out).
+  const site = (el.getAttribute("data-hint-site") || "").trim();
+  if (place && site) {
+    const pill = span("place-tag hint-row-place is-web", "");
+    const name = span("hint-row-place-name", "");
+    name.append(midNameEl(place));
+    const rest = span("hint-row-place-site", "");
+    rest.append(span("hint-row-place-slash", "/"), midNameEl(site, SITE_CUT_FROM));
+    pill.append(name, rest);
+    row.append(pill);
+  } else if (place) row.append(span("place-tag hint-row-place", place));
   row.append(span("hint-row-title", title));
   const count = (el.getAttribute("data-hint-count") || "").trim();
   if (count) {
@@ -544,6 +589,7 @@ function show(el: Element, x: number, y: number): void {
   if (!task) p.classList.remove("is-reply");
   p.classList.add("is-on");
   markRowDim();
+  if (row) cutRowSite(p);
   sizeOnce(p);
   if (anchoredSide(el)) {
     placeBeside(el);

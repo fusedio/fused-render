@@ -52,7 +52,7 @@
   font-size: calc(11.5px * var(--c-zoom, 1));
   font-weight: 400;
   color: var(--c-faint, #888);
-  font-family: "SF Mono", Menlo, Monaco, "Cascadia Mono", monospace;
+  font-family: var(--app-font-mono, "SF Mono", Menlo, Monaco, "Cascadia Mono", monospace);
 }
 .c-filepreview-modal .c-fp-btn {
   padding: 3px 10px;

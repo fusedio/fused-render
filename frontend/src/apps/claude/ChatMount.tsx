@@ -219,7 +219,7 @@ export interface ChatMountProps {
   placeInHead?: boolean;
   /** ClaudeChat `newTaskHere` (the panel: the active tab's new task). */
   newTaskHere?: NewTaskHere;
-  /** ClaudeChat `noBack` (a pane with no ← in its head). */
+  /** ClaudeChat `noBack`. */
   noBack?: boolean;
   /** `session_id` on the frame URL (cards, peek). */
   sessionId?: string;
@@ -284,6 +284,9 @@ export interface ChatMountProps {
    *  opened from; they ride on its first send. See ClaudeChat. */
   breakout?: boolean;
   breakoutContext?: BreakoutContext;
+  /** With `breakout`: this breakout ALREADY EXISTS (a call question's): show
+   *  its transcript and resume that session (`breakout: "resume"`). */
+  breakoutSession?: string;
   /** With `breakout`: sent once as the first message on mount. */
   breakoutPrompt?: string;
   onBreakoutPromptSent?: () => void;
@@ -382,7 +385,8 @@ export function ChatMount(props: ChatMountProps) {
   // arrives LATER is pushed in as a write, which is what it is.
   const [memory] = useState(() => {
     const seed: ParamsSnapshot = {};
-    if (props.sessionId) seed.session_id = props.sessionId;
+    const sid = props.sessionId || props.breakoutSession;
+    if (sid) seed.session_id = sid;
     if (props.msgAnchor) seed.msg = props.msgAnchor;
     // …and the run settings, seeded and then left alone — see `model` above for
     // why these two are not in `useHostIds` beside the ids.
@@ -422,7 +426,7 @@ export function ChatMount(props: ChatMountProps) {
         // (ui/composer-defaults `seedCounts`).
         {...(props.model || props.effort ? { hostSeededSettings: true } : {})}
         {...(props.settingsFixed ? { settingsFixed: true } : {})}
-        {...(props.sessionId ? { initialSessionId: props.sessionId } : {})}
+        {...(props.sessionId || props.breakoutSession ? { initialSessionId: props.sessionId || props.breakoutSession } : {})}
         {...(props.initialAsk ? { initialAsk: props.initialAsk } : {})}
         // `_preview=1` and `_nofocus=1` are the two host facts that mean "do not
         // take the keyboard": a thumbnail is display-only, and focus inside a
@@ -433,6 +437,7 @@ export function ChatMount(props: ChatMountProps) {
         {...(props.onHidePane ? { onHidePane: props.onHidePane } : {})}
         {...(props.breakout ? { breakout: true } : {})}
         {...(props.breakoutContext ? { breakoutContext: props.breakoutContext } : {})}
+        {...(props.breakout && props.breakoutSession ? { breakoutSession: props.breakoutSession } : {})}
         {...(props.breakoutPrompt ? { breakoutPrompt: props.breakoutPrompt } : {})}
         {...(props.onBreakoutPromptSent ? { onBreakoutPromptSent: props.onBreakoutPromptSent } : {})}
         {...(props.onBreakout ? { onBreakout: props.onBreakout } : {})}

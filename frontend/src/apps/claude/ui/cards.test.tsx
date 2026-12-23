@@ -146,6 +146,7 @@ test("PermCard offers permChoices in order and sends the click's verdict", async
     "Approve",
     "Always approve",
     "Deny",
+    "Allow, and ask only when risky",
     "Allow, and let Claude decide from here",
   ]);
   expect(textOf(withClass(r, "gate-head")[0])).toBe("Claude wants to use Edit");
@@ -170,6 +171,18 @@ test("PermCard shows the model's risk read above the payload, a placeholder whil
     const r = mount(<PermCard row={row({ risk_state: state })} onDecide={noop} />);
     expect(withClass(r, "gate-risk")).toHaveLength(0);
   }
+});
+
+test("PermCard shows the severity as soon as it is known and the summary when it arrives", () => {
+  const sev = mount(<PermCard row={row({ severity: "medium", risk_state: "severity" })} onDecide={noop} />);
+  expect(textOf(withClass(sev, "gate-pill")[0])).toBe("Medium risk");
+  expect(textOf(withClass(sev, "gate-sum")[0])).toBe("Describing…");
+  const done = mount(
+    <PermCard row={row({ severity: "medium", risk_summary: "Runs tests.", risk_state: "ready" })} onDecide={noop} />,
+  );
+  expect(textOf(withClass(done, "gate-sum")[0])).toBe("Runs tests.");
+  const noSummary = mount(<PermCard row={row({ severity: "low", risk_state: "ready" })} onDecide={noop} />);
+  expect(withClass(noSummary, "gate-sum")).toHaveLength(0);
 });
 
 test("PermCard puts the leftover input in a collapsed Details disclosure, under the payload", () => {
@@ -1279,4 +1292,12 @@ test("a one-question card: the composer's line is sent as its typed answer, a bl
   });
   const q = oneQ.questions[0].question;
   expect(sent).toEqual([["req-1", { [q]: ["mine"] }, { [q]: "mine" }]]);
+});
+
+test("a card offers Ask when risky only from Ask every time", () => {
+  const live = (mode: "prompt" | "risky" | "auto") =>
+    labels(mount(<PermCard row={row()} liveMode={mode} onDecide={noop} />)).includes("Allow, and ask only when risky");
+  expect(live("prompt")).toBe(true);
+  expect(live("risky")).toBe(false);
+  expect(live("auto")).toBe(false);
 });

@@ -56,10 +56,16 @@ import {
 
 /** T:17988-18052 — the payload as transcript rows. Indexed keys, because a
  *  restored turn has no seat of its own and `uuid` is optional. */
+// A MESSAGE THE USAGE LIMIT MADE US SEND AGAIN arrives here once: agent.py
+// `_collapse_limit_resends` keeps the latest copy and carries the dropped
+// copies' uuids as `aliases` (D1707), so a `?msg=` naming one still lands.
 export function historyToTurns(resp: HistoryResponse): Turn[] {
   const rows = Array.isArray(resp?.turns) ? resp.turns : [];
-  const last = rows.length - 1;
-  return rows.map((t: HistoryTurn, i: number) => {
+  // The last CONVERSATION turn: an ended call's line merged in after the reply
+  // (agent.py `HISTORY_EXTRAS`) never takes the reply's stop note away.
+  let last = rows.length - 1;
+  while (last > 0 && rows[last]?.role === "call") last--;
+  return rows.map((t: HistoryTurn, i: number): Turn => {
     if (t.role === "user") {
       return {
         role: "user" as const,
@@ -67,6 +73,7 @@ export function historyToTurns(resp: HistoryResponse): Turn[] {
         text: stripBlocks(t.text),
         raw: t.text,
         ...(t.uuid ? { uuid: t.uuid } : {}),
+        ...(Array.isArray(t.aliases) && t.aliases.length ? { aliases: t.aliases } : {}),
         // WHEN they said it — carried straight through, already epoch seconds
         // (agent.py `_row_ts` does the one ISO parse, server side). The guard
         // is `typeof === "number"` and not truthiness: it has to survive an
@@ -88,9 +95,6 @@ export function historyToTurns(resp: HistoryResponse): Turn[] {
         key: "h:" + i,
         text: t.text || "",
         kind: troubleFromMessage(t.text || "", true, undefined, resp.backend).kind,
-        // A transcript's error row is only ever the CLI's own end of a run
-        // (`ErrorTurn.runEnd`), with or without a stamp of its own.
-        runEnd: true,
         ...(t.quota ? { quota: t.quota } : {}),
         ...(typeof t.at === "number" ? { at: t.at } : {}),
       };
@@ -105,6 +109,16 @@ export function historyToTurns(resp: HistoryResponse): Turn[] {
         ...(t.trigger ? { trigger: t.trigger } : {}),
         ...(typeof t.pre_tokens === "number" ? { preTokens: t.pre_tokens } : {}),
         ...(typeof t.post_tokens === "number" ? { postTokens: t.post_tokens } : {}),
+      };
+    }
+    // An ended call's line — a note, never the model's prose.
+    if (t.role === "call") {
+      return {
+        role: "note" as const,
+        key: t.uuid || "h:" + i,
+        text: t.text || "",
+        glyph: "\u260e" as const,
+        md: true as const,
       };
     }
     if (t.stopped && i !== last && typeof console !== "undefined") {

@@ -23,6 +23,11 @@
 // there as harmless — it is `??=`-based, so a call here first makes every
 // later one a no-op) rather than losing that self-documentation; this file
 // is the actual fix, they are now redundant belt-and-braces.
+import { seedBrowserOn } from "@platform/lib/browser-flag";
 import { installDomShim } from "@platform/lib/testDomShim";
 
 installDomShim();
+
+// The browser family's suites read it as built: both its switches on. Its off
+// state (D1803) is `shell/browser-off.test.tsx`'s, which seeds it off itself.
+seedBrowserOn({ browser_tabs_enabled: true, browser_assist_enabled: true });

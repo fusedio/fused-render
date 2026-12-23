@@ -55,7 +55,7 @@ export const CLAUDE_FALLBACK: AgentBackendRow = {
   ],
   default_model: "sonnet",
   efforts: ["low", "medium", "high", "xhigh", "max"],
-  modes: ["plan", "prompt", "acceptEdits", "auto"],
+  modes: ["plan", "prompt", "risky", "acceptEdits", "auto"],
   caps: ALL_CAPS,
   health: null,
 };
@@ -89,7 +89,7 @@ export const COPILOT_FALLBACK: AgentBackendRow = {
   ],
   default_model: "auto",
   efforts: ["low", "medium", "high", "xhigh", "max"],
-  modes: ["prompt", "acceptEdits", "auto"],
+  modes: ["prompt", "risky", "acceptEdits", "auto"],
   caps: {
     plan_mode: false,
     live_model_switch: false,
@@ -134,7 +134,7 @@ export const CODEX_FALLBACK: AgentBackendRow = {
   ],
   default_model: "gpt-6-luna",
   efforts: ["low", "medium", "high", "xhigh", "max"],
-  modes: ["prompt", "acceptEdits", "auto"],
+  modes: ["prompt", "risky", "acceptEdits", "auto"],
   caps: {
     plan_mode: false,
     live_model_switch: true,
@@ -172,7 +172,7 @@ export const GEMINI_FALLBACK: AgentBackendRow = {
   ],
   default_model: "auto",
   efforts: [],
-  modes: ["prompt", "acceptEdits", "auto"],
+  modes: ["prompt", "risky", "acceptEdits", "auto"],
   caps: {
     plan_mode: false,
     live_model_switch: true,
@@ -207,7 +207,7 @@ export const OPENCODE_FALLBACK: AgentBackendRow = {
   ],
   default_model: "anthropic/claude-sonnet-5-5",
   efforts: [],
-  modes: ["prompt", "acceptEdits", "auto"],
+  modes: ["prompt", "risky", "acceptEdits", "auto"],
   caps: {
     plan_mode: false,
     live_model_switch: true,
@@ -239,7 +239,7 @@ export const CURSOR_FALLBACK: AgentBackendRow = {
   models: [{ id: "auto", label: "Auto (Cursor picks)", reasoning: false }],
   default_model: "auto",
   efforts: [],
-  modes: ["prompt", "acceptEdits", "auto"],
+  modes: ["prompt", "risky", "acceptEdits", "auto"],
   caps: {
     plan_mode: false,
     live_model_switch: true,

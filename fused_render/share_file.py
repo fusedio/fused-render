@@ -288,6 +288,17 @@ def _resolve_path(path: str) -> tuple[str | None, str | None]:
         return None, "path must be an absolute file path"
     if not os.path.isfile(path):
         return None, f"no such file: {path}"
+    # Browser profiles (D1741 / D1742, scope J2): a domain file is a profile's
+    # browsing record, and nothing in a profile folder is shareable
+    # (`is_private`: with the switch off, a `browser/` folder of the user's
+    # own shares as before).
+    from fused_render.shell import browser_profiles, browser_sites
+
+    from fused_render.browser_voices import is_voices_file
+
+    # Remembered voices are never shared, wherever they lie (D1798).
+    if path.lower().endswith(browser_sites.EXT) or browser_profiles.is_private(path) or is_voices_file(path):
+        return None, "browser profile files cannot be shared"
     return path, None
 
 
@@ -550,7 +561,7 @@ def api_share_file_publish(body: dict = Body(...), x_fused: str | None = Header(
         key = _record_key(file_id)
         name = os.path.basename(abspath)
         previous = get_record(key) or {}
-        request = {"action": "publish", "share_id": file_id, "viewer_token": rule["token"],
+        request = {"action": "publish", "share_id": file_id, "viewer": share_file_rules.viewer_ref(rule),
                    "name": name, "previous_remote": previous.get("remote"), "mode": mode}
         if s3_uri:
             request["remote"], request["s3_uri"] = remote, s3_uri

@@ -210,22 +210,69 @@ describe("visibility", () => {
     expect(secs).toEqual(["Appearance", "Windows & updates", "Keyboard", "Tools"]);
   });
 
-  test("the Chromium engine row is drawn only where the server says it is available", () => {
+  test("the Browser row is drawn only where the server says browser tabs can run (D1801)", () => {
     const off = ctx({}, { chromium_windows: { available: false, enabled: false } } as unknown as Partial<Prefs>);
-    expect(visibleSettings(off).map((s) => s.id)).not.toContain("chromium-windows");
-    expect(visibleSettings(ctx()).map((s) => s.id)).not.toContain("chromium-windows");
+    expect(visibleSettings(off).map((s) => s.id)).not.toContain("browser");
+    expect(visibleSettings(ctx()).map((s) => s.id)).not.toContain("browser");
     const on = ctx({}, { chromium_windows: { available: true, enabled: false } } as unknown as Partial<Prefs>);
-    expect(visibleSettings(on).map((s) => s.id)).toContain("chromium-windows");
+    expect(visibleSettings(on).map((s) => s.id)).toContain("browser");
   });
 
-  test("Experimental flags: one card, each row only when available; Tasks on the left and its inbox are not switches (D1686)", () => {
-    const on = ctx({}, { chromium_windows: { available: true, enabled: false } } as unknown as Partial<Prefs>);
+  test("Browser on Linux: drawn when native windows are in use; the call rows are Mac rows", () => {
+    const linux = ctx({ mac: false }, { browser: { enabled: true, linux: true } } as unknown as Partial<Prefs>);
+    const rows = sectionsOf(visibleSettings(linux), "features")[0].entries.map((e) => e.id);
+    expect(rows).toEqual(["browser", "browser-assist"]);
+    const none = ctx({}, { browser: { enabled: false, linux: false } } as unknown as Partial<Prefs>);
+    expect(visibleSettings(none).map((s) => s.id)).not.toContain("browser");
+  });
+
+  test("Experimental flags: ONE Browser switch (D1801), Assisted calls and suggested actions under it (D1815); Tasks on the left and its inbox are not switches (D1686)", () => {
+    const on = ctx({}, { chromium_windows: { available: true, enabled: true, engine: { state: "ready" } } } as unknown as Partial<Prefs>);
     const secs = sectionsOf(visibleSettings(on), "features");
     expect(secs.map((s) => s.section)).toEqual(["Other"]);
-    expect(secs[0].entries.map((e) => e.id)).toEqual(["chromium-windows"]);
+    const drawn = (c: ReturnType<typeof ctx>) => sectionsOf(visibleSettings(c), "features")[0].entries.map((e) => e.id);
+    const state = (browser: boolean, engine = "ready", assist = false) =>
+      ctx({}, {
+        chromium_windows: { available: true, enabled: true, engine: { state: engine } },
+        browser: { enabled: browser },
+        browser_assist: { enabled: assist },
+      } as unknown as Partial<Prefs>);
+    // Browser off: its row alone.
+    expect(drawn(state(false))).toEqual(["browser"]);
+    // Browser on: "Assisted calls and suggested actions" under it, nothing else (D1815)…
+    expect(drawn(state(true))).toEqual(["browser", "browser-assist"]);
+    // …and with that on, its two ordinary call settings.
+    expect(drawn(state(true, "ready", true))).toEqual(["browser", "browser-assist", "browser-listen-voices", "browser-call-lookup-model"]);
+    expect(drawn(state(false, "ready", true))).toEqual(["browser"]);
+    // Browser on but no engine on disk: nothing under it.
+    expect(drawn(state(true, "missing"))).toEqual(["browser"]);
+    // …and while voices are still saved their row stays, to delete them.
+    const left = (browser: boolean) => {
+      const c = state(browser);
+      return { ...c, prefs: { ...c.prefs, browser_listen_voices: { enabled: false, stored: true } } as Prefs };
+    };
+    expect(drawn(left(true))).toEqual(["browser", "browser-assist", "browser-listen-voices"]);
+    expect(searchSettings(searchableSettings(left(true)), "voices").map((e) => e.id)).toEqual(["browser-listen-voices"]);
+    expect(drawn(left(false))).toEqual(["browser"]);
+    // The per-feature switches are gone (D1801).
+    const ids = SETTINGS.map((s) => s.id as string);
+    for (const gone of ["chromium-windows", "browser-tabs", "browser-learn", "browser-pills", "browser-listen", "browser-calls", "browser-live-pills", "browser-call-answers", "browser-call-lookup-tools", "browser-call-wake", "browser-call-screen", "browser-call-notes"]) {
+      expect(ids).not.toContain(gone);
+    }
+    // Browser off, search finds the switch as a browser and nothing of what it
+    // would bring (D1803); on, the switch under it; that on, its two rows too.
+    const find = (on: boolean, q: string, assist = false) =>
+      searchSettings(searchableSettings(state(on, "ready", assist)), q).map((e) => e.id).filter((id) => id.startsWith("browser"));
+    for (const q of ["browser", "chromium", "tabs"]) expect(find(false, q)[0]).toBe("browser");
+    for (const q of ["pills", "listen", "calls", "voices", "voice signature", "sonnet", "lookup", "transcript", "wake word"]) {
+      expect(find(false, q)).toEqual([]);
+    }
+    for (const q of ["pills", "listen", "suggestions", "transcript"]) expect(find(true, q)).toEqual(["browser-assist"]);
+    for (const q of ["voices", "sonnet"]) expect(find(true, q)).toEqual([]);
+    expect(find(true, "voices", true)).toEqual(["browser-listen-voices"]);
+    expect(find(true, "sonnet", true)).toEqual(["browser-call-lookup-model"]);
     // Without a capability its row is simply missing, and so is the group.
     expect(visibleGroups(visibleSettings(ctx())).map((g) => g.id)).not.toContain("features");
-    const ids = SETTINGS.map((s) => s.id as string);
     expect(ids).not.toContain("tasks-left");
     expect(ids).not.toContain("tasks-inbox");
   });

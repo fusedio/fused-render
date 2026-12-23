@@ -133,13 +133,19 @@ def test_every_registered_runner_appears_in_loaders():
     seen |= set(formats.loaders(
         repo_id="x/y", names={formats.LAYA_AGENT_CONFIG},
         dirnames={formats.LAYA_ENCODER_DIR}, config={}, torch_weights=False))
+    # Laya's ONNX export (`laya-onnx*`, D1804): a `laya` config section beside an
+    # `onnx/` folder; early return too.
+    seen |= set(formats.loaders(
+        repo_id="x/y", names={"config.json"}, dirnames={formats.LAYA_ONNX_DIR},
+        config={formats.LAYA_CONFIG_SECTION: {"max_len": 512}},
+        torch_weights=False, onnx_weights=True))
     seen |= set(formats.loaders(
         repo_id="x/y", names={"config.json", "model.safetensors"},
         dirnames={formats.QWEN3_TTS_TOKENIZER_DIR},
         config={"model_type": formats.QWEN3_TTS_MODEL_TYPE}, torch_weights=True))
     # Kokoro on sherpa-onnx: three root files plus the espeak-ng data folder.
     seen |= set(formats.loaders(
-        repo_id="x/y", names=set(formats.KOKORO_FILES) | {"lexicon-us-en.txt"},
+        repo_id="x/y", names=set(formats.KOKORO_FILES) | {formats.KOKORO_WEIGHTS[0], "lexicon-us-en.txt"},
         dirnames={formats.KOKORO_DATA_DIR, formats.KOKORO_DICT_DIR}, config={},
         torch_weights=False, onnx_weights=True))
     missing = _codes() - seen
@@ -1472,6 +1478,18 @@ def test_modular_only_and_library_name_snapshots_have_no_diffusers_loader(names,
     assert not formats.is_diffusers_snapshot(names)
 
 
+def test_only_the_render_gated_modular_repo_has_a_diffusers_loader():
+    """`_load_modular` is gated per repo (`formats.MODULAR_LOADABLE`): the same
+    layout under any other id (MiniMax H3's) still has no loader."""
+    for repo in formats.MODULAR_LOADABLE:
+        assert formats.loaders(
+            repo_id=repo, names={"modular_model_index.json"}, dirnames=set(),
+            config={}, torch_weights=False) == formats.DIFFUSERS_RUNNERS
+    assert formats.loaders(
+        repo_id="org/other", names={"modular_model_index.json"}, dirnames=set(),
+        config={}, torch_weights=False) == ()
+
+
 def test_admission_is_wider_than_the_loading_predicate():
     """Admission is the Hub-metadata net; only the flat index is loadable."""
     from fused_render.ai import hub_architecture
@@ -1649,6 +1667,23 @@ def test_a_kokoro_snapshot_needs_its_three_files_and_espeak_data():
         (KOKORO_NAMES - {"lexicon-us-en.txt"}) | {"lexicon-zh.txt"}, {"espeak-ng-data", "dict"})
 
 
+def test_the_int8_kokoro_export_is_a_kokoro_snapshot_too():
+    """`csukuangfj/kokoro-int8-multi-lang-v1_1` ships `model.int8.onnx` where the
+    fp32 repo ships `model.onnx`; everything else in the tree is the same."""
+    int8 = (KOKORO_NAMES - {"model.onnx"}) | {"model.int8.onnx"}
+    assert formats.is_kokoro_snapshot(int8, {"espeak-ng-data", "dict"})
+    assert formats.kokoro_weights(int8) == "model.int8.onnx"
+    assert formats.kokoro_weights(KOKORO_NAMES) == "model.onnx"
+    assert formats.kokoro_weights({"voices.bin"}) is None
+    # Neither weights file: not Kokoro's, whatever else is there.
+    assert not formats.is_kokoro_snapshot(
+        KOKORO_NAMES - {"model.onnx"}, {"espeak-ng-data", "dict"})
+    kwargs = dict(repo_id="csukuangfj/kokoro-int8-multi-lang-v1_1", names=int8,
+                  dirnames={"espeak-ng-data", "dict"}, config={}, torch_weights=False,
+                  onnx_weights=True)
+    assert formats.loaders(**kwargs) == ("sherpa-tts",)
+
+
 def test_kokoro_claims_only_the_sherpa_tts_runner():
     kwargs = dict(repo_id="csukuangfj/kokoro-multi-lang-v1_1", names=KOKORO_NAMES,
                   dirnames={"espeak-ng-data", "dict"}, config={}, torch_weights=False,
@@ -1684,3 +1719,37 @@ def test_speech_options_default_a_kokoro_voice_and_accept_either_language():
     chosen = formats.speech_options("org/kokoro", formats.kokoro_traits(),
                                     {"voice": "ZF_001", "language": "Chinese"})
     assert chosen == {"voice": "zf_001", "language": "chinese"}
+
+
+def test_laya_onnx_snapshot_maps_to_the_onnx_runner_only():
+    """The onnx-community Laya export is a ModernBERT config beside
+    `onnx/model.onnx` — what `onnx-embed` claims. It must not."""
+    config = {"model_type": "modernbert", formats.LAYA_CONFIG_SECTION: {"max_len": 512}}
+    found = formats.loaders(
+        repo_id="onnx-community/laya-ONNX", names={"config.json"},
+        dirnames={formats.LAYA_ONNX_DIR}, config=config,
+        torch_weights=False, onnx_weights=True)
+    assert set(found) == {"laya-onnx"}
+    assert not any(code.startswith("onnx-embed") for code in found)
+    assert "laya-mlx" not in found
+
+
+def test_laya_mlx_snapshot_maps_to_laya_mlx_only():
+    found = formats.loaders(
+        repo_id="x/y", names={formats.LAYA_AGENT_CONFIG},
+        dirnames={formats.LAYA_ENCODER_DIR}, config={}, torch_weights=False)
+    assert "laya-mlx" in found
+    assert "laya-onnx" not in found
+
+
+def test_a_plain_modernbert_onnx_repo_is_still_an_embedder_not_laya():
+    config = {"model_type": "siglip"}
+    assert not formats.is_laya_onnx_snapshot(config, {"onnx"})
+    assert not formats.is_laya_onnx_snapshot({}, {"onnx"})
+    assert not formats.is_laya_onnx_snapshot({formats.LAYA_CONFIG_SECTION: {}}, set())
+
+
+def test_laya_onnx_download_scope_is_the_fp16_pair_and_never_fp32():
+    assert formats.LAYA_ONNX_GRAPH in formats.LAYA_ONNX_FILES
+    assert formats.LAYA_ONNX_GRAPH + "_data" in formats.LAYA_ONNX_FILES
+    assert not any("conversion" in f or f.endswith("model.onnx") for f in formats.LAYA_ONNX_FILES)

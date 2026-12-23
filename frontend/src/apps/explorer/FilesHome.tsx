@@ -3,6 +3,7 @@
 // one accent moment) over card grids for the two things worth jumping to:
 // bookmarks and recent files. Entering any target navigates into
 // /explorer/view/... (the explorer proper).
+import { siteLabel, useWebPlaceWords } from "@platform/lib/web-chat";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { navigate, navigateUrl, replaceSearch, spaLinkProps } from "@platform/lib/router";
@@ -287,20 +288,22 @@ function FileRow({
   const pathPos = display.endsWith(hit.rel)
     ? positionsWithin(marks, 0, hit.rel.length).map((p) => p + display.length - hit.rel.length)
     : [];
-  const name = basename(hit.path);
+  const name = siteLabel(basename(hit.path));
+  // A browser site says its profile and site, never its file.
+  const web = useWebPlaceWords(hit.path);
   return (
     <li role="option" id={id} aria-selected={active}>
       <a
         className={"fh-result" + (active ? " is-active" : "")}
-        title={hit.path}
+        title={web ?? hit.path}
         onMouseMove={onHover}
         {...spaLinkProps(hit.path, { isDir: hit.is_dir })}
       >
         <span className="fh-result-icon" aria-hidden="true">
-          {iconForEntry(name, hit.is_dir)}
+          {iconForEntry(basename(hit.path), hit.is_dir)}
         </span>
         <span className="fh-result-name">{renderHighlight(name, namePos)}</span>
-        <span className="fh-result-path">{renderHighlightPath(display, pathPos)}</span>
+        <span className="fh-result-path">{web ?? renderHighlightPath(display, pathPos)}</span>
         <span className="fh-result-meta">
           {hit.is_dir ? "" : formatSize(hit.size)}
           {hit.mtime !== null && (

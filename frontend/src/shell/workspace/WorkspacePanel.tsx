@@ -33,7 +33,10 @@
 // NO OPEN/CLOSE SLIDE: a width animation reflows every tab frame on every
 // frame of it (stage 2's brief: never), and a transform slide would need the
 // tabs to stop at the panel's final edge from the first frame — not cheap.
+import { useBrowserAssist } from "@platform/lib/browser-flag";
 import type { NewTaskHere } from "@platform/lib/chat-focus";
+import { ListenLive, type PanelListen } from "./browser/ListenLive";
+import { ComposerTop } from "@apps/claude/ui/composer-top";
 import { memo, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { getPanelWidth, PANEL_MIN_W, setPanelWidth, usePanelWidth } from "./panel-width";
 import type { PanelParamsHost } from "./panel-params";
@@ -103,8 +106,18 @@ export interface WorkspacePanelProps {
    *  does (ChatView `pageRoot`; owner, 2026-12-04). */
   pageRoot: string | null;
   /** The active tab's place by name and the new chat there (ChatView
-   *  `newTaskHere`). Stable while the name stands (the panel is memoed). */
-  newTaskHere: NewTaskHere;
+   *  `newTaskHere`). Stable while the name stands (the panel is memoed).
+   *  Null on the Tasks page: its chats are no other place's (D1704). */
+  newTaskHere: NewTaskHere | null;
+  /** The active tab is the Tasks page: a chat's head has no Back (D1711). */
+  noBack: boolean;
+  /** A tab of this window Claude listens to (D1781 / SPEC BT-26): the live
+   *  view above the composer says so, with Stop, while its switch is on
+   *  (D1786). */
+  listening: PanelListen | null;
+  onStopListening: () => void;
+  /** "Open notes" on an ended call's line (D1792). */
+  onOpenNotes?: (path: string) => void;
 }
 
 /** A kept chat's seat: shown, or hidden in place and inert. */
@@ -140,6 +153,7 @@ export const WorkspacePanel = memo(function WorkspacePanel(p: WorkspacePanelProp
   // the rail measured, never the frames, so a drag reflows nothing extra.
   const [layout, setLayout] = useState<{ overlay: boolean; width: number; right: number }>({ overlay: false, width: PANEL_MIN_W, right: 0 });
   const tasksLeft = useTasksLeft();
+  const assistOn = useBrowserAssist();
   useLayoutEffect(() => {
     const row = boxRef.current?.parentElement;
     if (!drawn || !row) return;
@@ -322,6 +336,9 @@ export const WorkspacePanel = memo(function WorkspacePanel(p: WorkspacePanelProp
   };
 
   if (!drawn) return null;
+  // CLAUDE IS LISTENING, LIVE (D1786): above the shown chat's composer; gone
+  // with "Assisted calls and suggested actions" (D1815), an ended call's line too.
+  const listenView = assistOn ? <ListenLive mark={p.listening} onStop={p.onStopListening} onOpenNotes={p.onOpenNotes} /> : null;
   let body: ReactNode = null;
   if (!v) {
     body = null;
@@ -369,6 +386,7 @@ export const WorkspacePanel = memo(function WorkspacePanel(p: WorkspacePanelProp
           const q = new URLSearchParams(seat.query);
           return (
             <Keep key={seat.id} shown={shown}>
+              <ComposerTop.Provider value={shown ? listenView : null}>
               <ChatView
                 mount={seat.id}
                 shown={shown}
@@ -387,12 +405,16 @@ export const WorkspacePanel = memo(function WorkspacePanel(p: WorkspacePanelProp
                 onShowPage={p.onShowPage}
                 onPageNotes={p.onPageNotes}
                 pageRoot={p.pageRoot}
-                newTaskHere={p.newTaskHere}
+                {...(p.newTaskHere ? { newTaskHere: p.newTaskHere } : {})}
+                noBack={p.noBack}
               />
+              </ComposerTop.Provider>
             </Keep>
           );
         })}
         {body}
+        {/* No chat shown (a mode view): the live view stands at the foot. */}
+        {v?.kind !== "chat" ? listenView : null}
       </div>
     </div>
   );

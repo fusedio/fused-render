@@ -169,6 +169,7 @@ from fused_render.agent_backends import roots as agent_roots
 from fused_render.server.common import _error, _require_fused, ws_origin_ok
 from fused_render.server.routers import claude_sessions as sessions
 from fused_render.server.routers import schedule as schedule_api
+from fused_render.shell import browser_profiles, browser_sites
 from fused_render.shell import prefs as shell_prefs
 
 
@@ -451,6 +452,8 @@ def reset_cache() -> None:
     _FULL.clear()
     _WINDOW.clear()
     _RETIRED_MEMO.clear()
+    _error_tail_cache.clear()
+    _resay_cache.clear()
     _reset_recaps()
     with _GZ_LOCK:
         _GZ_CACHE.clear()
@@ -593,6 +596,11 @@ _TRUE_VALUES = ("true", " true")
 # "your 5-hour limit" / "weekly limit": the CLI's newer sentences ("You've hit your
 # 5-hour limit · resets 9pm", "…your weekly limit…").
 _LIMIT_HINTS = ("usage limit", "session limit", "your 5-hour limit", "weekly limit")
+# …and the CLI's PER-MODEL sentence ("You've hit your Fable limit · resets Dec
+# 17 at 8:30pm (Asia/Calcutta). Switch to another model to continue."), which
+# names the model instead of the window: any "hit your <x> limit" but a rate
+# limit (D1707). schedule.py and agent.py hold the same pattern, pinned equal.
+_HIT_LIMIT_RE = re.compile(r"\bhit your ([\w .\-]{1,40}?)(?<!\brate) limit\b")
 _ASSISTANT_VALUES = ('"assistant"', ' "assistant"')
 _TEXT_VALUES = ('"text"', ' "text"')
 _USER_VALUES = ('"user"', ' "user"')
@@ -678,7 +686,8 @@ def _limit_hit(line: str) -> bool:
     Asked only of a line `_line_verdict` has already called an error, so the test
     is just which KIND. See `_LIMIT_HINTS` for why it is a substring."""
     text = line.lower()
-    return any(hint in text for hint in _LIMIT_HINTS)
+    return (any(hint in text for hint in _LIMIT_HINTS)
+            or bool(_HIT_LIMIT_RE.search(text)))
 
 
 def _mark_fate(prompts: list[dict], fate: bool, line: str = "") -> None:
@@ -726,6 +735,16 @@ def _limit_facts(line: str) -> tuple[bool, float]:
     except (TypeError, ValueError):
         resets_at = 0.0
     return words or limits.get("status") == "rejected", resets_at
+
+
+def _raw_limit_reset(prompt: dict | None) -> float:
+    """When this prompt's usage-limit failure reopens, by the transcript alone
+    — kept past the reset, unlike `limited` (D1717: the background job retries
+    at that time) — 0.0 when it did not end on the limit or the row named no
+    reset. Cleared, like `failed`, by any later reply."""
+    if not prompt or not prompt.get("failed") or not prompt.get("limit"):
+        return 0.0
+    return float(prompt.get("resets_at") or 0.0)
 
 
 def _limit_resolved(prompt: dict, now: float | None = None) -> bool:
@@ -1585,6 +1604,7 @@ def _scheduled_message(entry: dict, at: float, ran_at: float,
         # One shape for both kinds: true when the transcript says this run
         # ended on the plan's usage limit (see above).
         "limited": limited,
+        "limit_resets_at": _raw_limit_reset(prompt),
         # When the turn's verdict LANDED — 0.0 until it has (and for entries a
         # pre-stamp version of the store wrote). `ran_at` is when the run
         # started; this is when it was pronounced over, which is the moment
@@ -1678,6 +1698,7 @@ def _chat_message(prompt: dict, held: bool = False) -> dict:
         # turns it into `blocked_reason: "usage_limit"` and `resumes_at`; the
         # verdict itself stays `error`, because the turn really did not finish.
         "limited": bool(fate) and bool(prompt.get("limit")),
+        "limit_resets_at": _raw_limit_reset(prompt),
         "anchor": prompt["anchor"],
     }
 
@@ -1772,6 +1793,11 @@ def _fold_sent_mark(messages: list[dict], mark: dict) -> bool:
     return True
 
 
+# How far outside an entry's own run (`fired` … `turn_at`) a prompt's timestamp
+# may sit and still be the prompt that entry became: clocks and write order.
+_MERGE_SLACK_S = 60.0
+
+
 def _merge(prompts: list[dict], entries: list[dict]) -> list[dict]:
     """One thread, oldest first, with the scheduled entries joined onto the
     prompts they became.
@@ -1804,8 +1830,25 @@ def _merge(prompts: list[dict], entries: list[dict]) -> list[dict]:
         if str(entry.get("state") or "") in _IN_TRANSCRIPT:
             body = _body_key(entry.get("message"))
             best = None
+            # THE PROMPT AN ENTRY BECAME SITS INSIDE ITS OWN RUN (D1717): not
+            # before the send (`fired`), not after the turn's verdict
+            # (`turn_at`). Body alone joined a re-ask's old, answered entry
+            # onto the same words typed again later ("again"), so a prompt
+            # that had just failed read Done and was never retried.
+            verdict_at = (tasks_store.epoch(entry.get("turn_at")) or 0.0
+                          if entry.get("turn") else 0.0)
+            # The lower bound is the entry's FIRST possible send: a claim put
+            # back (`_LEAVE_PENDING`) and claimed again stamps `fired` anew,
+            # after a prompt the first claim may already have delivered.
+            made = tasks_store.epoch(entry.get("created")) or 0.0
+            sent_from = min(ran_at, made) if ran_at and made else ran_at
             for j, prompt in enumerate(prompts):
                 if j in taken or _body_key(prompt["body"]) != body:
+                    continue
+                asked = prompt["at"] or 0.0
+                if asked and ((sent_from and asked < sent_from - _MERGE_SLACK_S)
+                              or (verdict_at
+                                  and asked > verdict_at + _MERGE_SLACK_S)):
                     continue
                 distance = abs((prompt["at"] or 0.0) - at)
                 if best is None or distance < best[0]:
@@ -2301,6 +2344,9 @@ def _attention_of(agent, perm: dict) -> dict:
     if tool == getattr(agent, "CANVAS_OPEN_TOOL", None):
         # The open-canvas ask (D1471) is not a tool the user knows: the line
         # alone ("Open demo to take a screenshot") says what it waits on.
+        return {"tool": "", "summary": agent._tool_detail(tool, inp)}
+    if tool == getattr(agent, "SECRET_TOOL", None):
+        # A secret ask is not a tool call either: "Needs sudo password".
         return {"tool": "", "summary": agent._tool_detail(tool, inp)}
     if tool == getattr(agent, "ANSWERABLE_TOOL", "AskUserQuestion"):
         questions = inp.get("questions")
@@ -3651,7 +3697,7 @@ def _collect_pass() -> dict[str, dict]:
             if _is_task(task) and not _deleted(task, deleted)
             and not _breakout(task, breakouts)
             and not _bot_session(task) and not _merge_session(task)
-            and not _expert_session(task)}
+            and not _expert_session(task) and not _call_breakout_session(task)}
 
 
 def _bot_session(task: dict) -> bool:
@@ -3687,6 +3733,17 @@ def _expert_session(task: dict) -> bool:
                          sp_paths.hidden_from_tasks)
     except Exception:  # noqa: BLE001 — "cannot tell" must not hide a task
         return False
+
+
+def _call_breakout_session(task: dict) -> bool:
+    """A call question's breakout (D1793): a read-only side session run in
+    `<home>/call-breakouts/<tab>`, never a task; the same cwd test as
+    `_merge_session` (`browser_call_answers.is_breakout_workdir`)."""
+    if not task["path"]:
+        return False
+    from fused_render import browser_call_answers  # noqa: PLC0415
+    return _cwd_fact("call-breakout", _head(task["path"])[0],
+                     lambda cwd: browser_call_answers.is_breakout_workdir(cwd, realpath=_realpath))
 
 
 def _merge_session(task: dict) -> bool:
@@ -3995,6 +4052,94 @@ def _task_entry_of(target: str) -> str:
     return entry
 
 
+def _web_of(task: dict) -> dict | None:
+    """The row's `web` field (contract §5, D1742): `{profile, profile_name,
+    profile_colour, site, last_url, sites}`, `site` the chat's home site (None:
+    the profile's own chat, D1816), for a session `web.json` knows or a task
+    in a profile's or a site's folder — None for every other row and while the Browser is
+    off."""
+    if not browser_profiles.enabled():
+        return None
+    rec = browser_sites.web_record(task.get("session_id"))
+    if rec is None:
+        return _web_of_folder(str(task.get("project") or ""))
+    profile = browser_profiles.get(rec.get("profile"))
+    return {"profile": rec.get("profile"),
+            # A deleted profile's chat names it by its last known name.
+            "profile_name": (profile["name"] if profile
+                             else browser_profiles.last_known_name(rec.get("profile"))),
+            "profile_colour": profile["colour"] if profile else None,
+            "site": browser_sites.home_site(rec),
+            "last_url": str(rec.get("last_url") or ""),
+            "sites": [x for x in rec.get("sites") or [] if isinstance(x, str)]}
+
+
+def _web_home(task: dict) -> None:
+    """A WEB CHAT WHOSE TRANSCRIPT HAS NOT REACHED ITS SITE'S FOLDER YET (it
+    ran while the sites became folders; `browser_sites.move_chats`, D1816) is
+    listed under its site and opened where the transcript is; one that has,
+    but whose scheduled entry still names the profile, opens in its site."""
+    rec = browser_sites.web_record(task.get("session_id")) if browser_profiles.enabled() else None
+    home = str((rec or {}).get("origin") or "")
+    if not rec or not browser_sites.home_site(rec) or not _fs("isdir", home):
+        return
+    profile = os.path.dirname(home)
+    if rec.get("moving") and task["project"] == profile:
+        task["project"], task["target"] = home, profile
+    elif task["project"] == home and task["target"] == profile:
+        task["target"] = home
+
+
+_SITE_FRONT = re.compile(r"([a-z0-9.-]+?)(?:_(\d+))?")
+
+
+def _site_front_page(site: str) -> str:
+    """A site key's front page (the client's `siteOpenUrl`): `host_port` reads
+    http with the port; an IPv6 or hashed key names no host → ""."""
+    m = _SITE_FRONT.fullmatch(site or "")
+    if not m:
+        return ""
+    host, port = m.groups()
+    if "." not in host and host != "localhost":
+        return ""
+    return f"http://{host}:{port}/" if port else f"https://{host}/"
+
+
+def _web_of_folder(folder: str) -> dict | None:
+    """A chat with NO `web.json` record that works in a profile's folder or a
+    site's (started from the explorer's "New task here", or the task form) is
+    that profile's web chat all the same (D1742, D1816): its `web` derived —
+    the profile from the folder's marker, the site and its last page from the
+    record, else the site's front page; in the profile's own folder, neither."""
+    if not browser_profiles.is_under_browser(folder, resolve=False):
+        return None
+    at_site = browser_profiles.is_site_folder(folder)
+    if not at_site and not browser_profiles.is_profile_folder(folder):
+        return None
+    at, marker = browser_profiles.profile_at(folder)
+    data = browser_sites.read_file(folder) if at_site else None
+    site = data["site"] if data else None
+    last = (data["last_url"] or _site_front_page(site)) if data else ""
+    profile = browser_profiles.get(marker["id"])
+    return {"profile": marker["id"],
+            "profile_name": profile["name"] if profile else os.path.basename(at),
+            "profile_colour": profile["colour"] if profile else marker["colour"],
+            "site": site,
+            "last_url": last,
+            "sites": [site] if site else []}
+
+
+def _in_browser_profiles(task_or_row: dict) -> bool:
+    """A task whose folder is under `<fused_dir>/browser/` (a browser profile,
+    D1741) carries no repo, branch or PR tags: a repo above the workspace
+    would otherwise lend them to every web chat. Only while the Browser tabs
+    switch is on: with it off a `browser/` folder of the user's own keeps its
+    tags (the spelling first, so the switch is read only for those rows)."""
+    return browser_profiles.is_under_browser(
+        str(task_or_row.get("project") or task_or_row.get("target") or ""),
+        resolve=False) and browser_profiles.enabled()
+
+
 def _place(task: dict) -> None:
     """Fill in a task's project, target and creation order.
 
@@ -4064,7 +4209,12 @@ def _place(task: dict) -> None:
             cwd = sessions._decode_project_dir(
                 os.path.basename(os.path.dirname(task["path"])))
             task["project_guessed"] = bool(cwd)
-    task["project"] = tasks_store.project_of(cwd or "")
+    # A PROFILE RENAMED WHILE THIS CHAT RAN (D1741): its transcript still
+    # names the old folder until the reconcile carries it; the chat is the
+    # profile's all the same — its current folder, never "missing".
+    task["project"] = browser_profiles.current_path(tasks_store.project_of(cwd or ""))
+    target = browser_profiles.current_path(target)
+    pane = browser_profiles.current_path(pane or "")
     # AN ENTRY'S TARGET THAT IS GONE falls back to its folder too (Akshil,
     # 2026-11-08), the rule the pane file below already follows: a scheduled or
     # page-made task whose file a turn renamed or split still opens — and
@@ -4080,6 +4230,10 @@ def _place(task: dict) -> None:
             target = parent
     task["target"] = target or (
         pane if pane and _fs("isfile", pane) else task["project"])
+    # A CHAT STARTED ON A WEB TAB (D1742, D1816) is a chat of its site's
+    # folder, or of its profile's; its row names both.
+    _web_home(task)
+    task["web"] = _web_of(task)
     if first_ts is None and entries:
         first_ts = (tasks_store.epoch(entries[0].get("created"))
                     or _entry_at(entries[0]))
@@ -5021,7 +5175,9 @@ def _row(task: dict, number: str, triage: dict, read: dict, now: float,
                        else 0.0)
     if not surfaced and task["entries"]:
         surfaced = _entry_at(task["entries"][-1])
-    prs = _row_prs(task["session_id"], rec, settings, persist=not _adopted(task))
+    web_place = _in_browser_profiles(task)
+    prs = [] if web_place else _row_prs(task["session_id"], rec, settings,
+                                        persist=not _adopted(task))
     title, source = _title(task, rec, task["first_prompt"],
                            tasks_store.session_title(settings or {},
                                                      task["session_id"]))
@@ -5162,7 +5318,9 @@ def _row(task: dict, number: str, triage: dict, read: dict, now: float,
         # The branches this task's work sits on (`_row_branches`): what the
         # Detailed view's branch chip prints, here so the search can find a
         # task by it in every view.
-        "branches": _row_branches(rec, prs),
+        "branches": [] if web_place else _row_branches(rec, prs),
+        # The web chat's profile and site (`_web_of`, D1742), None otherwise.
+        "web": task.get("web"),
         # Deferred by §12 — Claude Code stores no summary, so filling this needs
         # an LLM call. Read from the entry so a store that grows the field later
         # starts working without a change here.
@@ -7042,6 +7200,11 @@ def _build_task_rows(only: frozenset | set | None = None) -> list[dict]:
 
 def _build_rows(only: frozenset | set | None = None) -> list[dict]:
     t0 = time.monotonic()
+    # A browser profile folder renamed or moved in Finder is found again by
+    # its id and its chats carried along FIRST (D1741), before this build
+    # could call their folder missing and file them away. Throttled.
+    if browser_profiles.enabled():
+        browser_profiles.reconcile()
     triage = sessions._load_state("triage.json")
     read = tasks_store.read_state()
     now = time.time()
@@ -7148,6 +7311,17 @@ def _build_rows(only: frozenset | set | None = None) -> list[dict]:
         except (OSError, ValueError, KeyError, TypeError):
             continue  # one unreadable task, not an unreadable page
         rows.append(row)
+    # WHICH BLOCKED ROWS THE BACKGROUND JOB WILL RETRY (D1717): the page says
+    # "Retries automatically" only on these. One read of the switch.
+    # False for a standing reason too (the switch, an agent switched off, a
+    # streak past seven days): the words are never a promise the job breaks.
+    retry_ctx = (retry_context(entries)
+                 if shell_prefs.auto_retry_blocked_enabled() else None)
+    # By the same rule the job's road takes (a limit past its reset that
+    # reads done included).
+    for row in rows:
+        row["auto_retry"] = (retry_ctx is not None
+                             and bool(auto_retry_road(row, now, retry_ctx)[0]))
     t_rows = time.monotonic() - t2
     if recap_wants is not None:
         _recap_feed(recap_wants,
@@ -7279,10 +7453,13 @@ def _build_rows(only: frozenset | set | None = None) -> list[dict]:
                 # put the gone folder's app back on the desk off a row that
                 # is about to vanish.
                 row["status"] = _FILED
+                # Filed is never retried: the flag follows (CodeRabbit #3065).
+                row["auto_retry"] = False
                 auto_filed.add(row["key"])
         # `repo`: the PR view's "which repository" (and its link), read once
         # here rather than by every window.
-        row["repo"] = _repo_slug(row.get("project") or row.get("target"))
+        row["repo"] = ("" if _in_browser_profiles(row)
+                       else _repo_slug(row.get("project") or row.get("target")))
         row["row_hash"] = _row_hash(row)
     if auto_filed:
         tasks_watch.notify(auto_filed)
@@ -7821,6 +7998,9 @@ _PULSE_FIELDS = (
     # The rail's favourites (`_row`): the Claude rail paints its star list off
     # the pulse, so the two booleans ride it.
     "starred", "starred_open", "starred_at",
+    # A web chat's profile and site (`_web_of`, D1742): the rail and the
+    # Notifications rows name it and open its tab without a listing fetch.
+    "web",
 )
 
 
@@ -8832,7 +9012,7 @@ _VALID_EFFORTS = ("", "low", "medium", "high", "xhigh", "max")
 _MODEL_SHAPE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 
 
-_VALID_PERMISSIONS = ("plan", "prompt", "acceptEdits", "auto")
+_VALID_PERMISSIONS = ("plan", "prompt", "risky", "acceptEdits", "auto")
 
 
 class SettingsPatch(BaseModel):
@@ -8956,7 +9136,7 @@ def api_task_settings(patch: SettingsPatch,
             model)
         if foreign is not None:
             raise HTTPException(status_code=400, detail=foreign["error"])
-    permission = patch.permission.strip()
+    permission = agent_roots.canonical_permission_mode(patch.permission.strip())
     if permission and permission not in _VALID_PERMISSIONS:
         raise HTTPException(
             status_code=400,
@@ -10764,6 +10944,18 @@ def _wire_manager() -> None:
 _wire_manager()
 
 
+def _start_auto_retry() -> None:
+    # Deferred: `auto_retry` imports this router.
+    from fused_render.server import auto_retry
+
+    auto_retry.start()
+
+
+# The background retry of blocked tasks (D1717) is a machine duty: one process
+# runs it, the one that runs the scheduler (`queue_manager.on_duties`).
+queue_manager.on_duties("auto_retry", _start_auto_retry)
+
+
 @router.post("/api/tasks/queue/admit")
 def api_queue_admit(body: dict = Body(...),
                     x_fused: str | None = Header(default=None)):
@@ -11340,24 +11532,708 @@ def api_queue_skip(body: dict = Body(...),
             "ahead_target": place["ahead_target"]}
 
 
+# How far back from a transcript's end `_limit_resend_words` reads for the
+# prompt the limit stopped, widest last. A prompt row can carry a pasted
+# screenshot, so the first window may cut it.
+_RESEND_WINDOWS = (256 * 1024, 8 * 1024 * 1024)
+
+
+def _tail_window(path: str, size: int) -> tuple[list[str] | None, bool]:
+    """(the non-blank lines of the last `size` bytes of `path`, whether that
+    is the whole file). A mid-file seek's partial first line is dropped.
+    (None, True) when the file cannot be read."""
+    try:
+        with open(path, "rb") as fh:
+            fh.seek(0, os.SEEK_END)
+            total = fh.tell()
+            whole = total <= size
+            # One byte BEFORE the window too: a window that opens right on a
+            # line boundary then starts with that "\n", and dropping the
+            # first (partial) piece drops only "" — never a complete line.
+            fh.seek(0 if whole else total - size - 1)
+            chunk = fh.read().decode("utf-8", "replace")
+    except OSError:
+        return None, True
+    lines = chunk.split("\n")
+    if not whole and lines:
+        lines = lines[1:]
+    return [ln for ln in lines if ln.strip()], whole
+
+
+# An assistant row with one of these `stop_reason`s ended its turn; any other
+# (`tool_use`, or none) was Claude still at work (D1707, `_resend_from`).
+_TURN_END_REASONS = frozenset({"end_turn", "stop_sequence", "max_tokens"})
+# …and the system rows the CLI writes once a turn is over.
+_TURN_END_SUBTYPES = frozenset({"stop_hook_summary", "turn_duration"})
+
+
+# The continue prompts (a comeback, a retry's resume): a turn that started on
+# one is a continue still, never the reader's own words (D1707, D1717).
+_CONTINUE_SAID = frozenset({schedule._said(schedule.COMEBACK_PROMPT),
+                            schedule._said(schedule.RETRY_CONTINUE_PROMPT)})
+
+
+def _resend_from(lines: list[str], whole: bool = False, *,
+                 any_error: bool = False,
+                 seen: set[str] | None = None) -> str | None:
+    """`_limit_resend_words` over one window, newest row first: the words, ""
+    for "not that case", None when the window ran out before the turn's start
+    (`whole`: the window is the whole file, so its start is the turn's).
+
+    `any_error` (`resay_words`, D1717): the turn broke on anything — an API
+    error row of any kind, or a run that died with no reply — not only the
+    usage limit. `seen` collects the uuids of the prompts whose words are
+    returned.
+
+    THE WHOLE TURN, not just its newest prompt (D1707): a prompt sent mid-run
+    (a steer) after Claude had already worked on an earlier prompt of the
+    same turn is not "the limit stopped it before any reply" — resending the
+    steer alone would drop the task. So the walk goes on past the prompts above
+    the limit row to the turn's start (a finished turn's last reply, the CLI's
+    turn-end system row, an earlier API error that ended an attempt, or the
+    file's start), and any work of Claude's in between is a task to continue.
+    Two prompts with nothing between them (one queued behind the other) are
+    sent together, oldest first."""
+    # With `any_error` the turn is taken as broken from the start: the walk
+    # only asks whether Claude did anything in it.
+    limited = any_error
+    prompts: list[str] = []
+
+    def turn_start() -> str:
+        return "\n\n".join(reversed(prompts)) if prompts else ""
+
+    for line in reversed(lines):
+        try:
+            obj = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(obj, dict) or obj.get("isSidechain"):
+            continue
+        kind = obj.get("type")
+        if kind == "system":
+            if prompts and obj.get("subtype") in _TURN_END_SUBTYPES:
+                return turn_start()
+            continue
+        if kind == "assistant":
+            if obj.get("isApiErrorMessage") is True:
+                # The newest assistant row must be the limit's own; an older
+                # API error (a retried 529) said nothing either.
+                if not limited:
+                    if not _limit_facts(line)[0]:
+                        return ""
+                    limited = True
+                    continue
+                if prompts:
+                    # An earlier attempt's end: the turn starts below it.
+                    return turn_start()
+                continue
+            message = obj.get("message")
+            stop = (message.get("stop_reason")
+                    if isinstance(message, dict) else None)
+            if limited and prompts and stop in _TURN_END_REASONS:
+                # The PREVIOUS turn's last reply: nothing of this one's.
+                return turn_start()
+            # Claude said something — a word or a tool call — in this turn
+            # before the limit stopped it: there IS a task to continue.
+            return ""
+        if kind != "user":
+            continue
+        if _interrupt_at(obj) is not None:
+            # Under the turn's prompts: the turn before was stopped there.
+            return turn_start()
+        message = obj.get("message")
+        raw = tasks_store.first_text(message.get("content")
+                                     if isinstance(message, dict) else "")
+        if not obj.get("isMeta") and tasks_store.slash_command(raw):
+            # A command — asked BEFORE `_prompt`, which files its envelope as
+            # machinery and would let the walk cross it to an older prompt
+            # the command replaced. Between the limited prompt and the limit
+            # row (no prompt collected yet) it replaced that prompt: continue,
+            # never resend. ABOVE the prompt (a `/model fable` switch, then
+            # "yohoo") it ended the turn before it: the prompt is the turn's
+            # start and is resent.
+            return turn_start()
+        prompt = _prompt(obj)
+        if prompt is None:
+            continue
+        if not limited:
+            return ""  # a prompt AFTER the limit row: not the limited turn
+        words = tasks_store.strip_machinery(raw).strip()
+        if not words or schedule._said(words) in _CONTINUE_SAID:
+            return ""
+        prompts.append(words)
+        if seen is not None and isinstance(obj.get("uuid"), str):
+            seen.add(obj["uuid"])
+    if whole:
+        # The file's first turn: the chat's very first message.
+        return turn_start()
+    return None
+
+
+def _limit_resend_words(path: str) -> str:
+    """The words to send again on Retry now (D1707): the reader's own prompt
+    when the usage limit stopped it BEFORE Claude said anything, else "" (the
+    scheduler then sends the continue prompt).
+
+    "Continue the task you were working on" into a turn that never started is
+    answered "Nothing in progress to resume" (2026-12-16, a chat on Fable whose
+    first message hit the limit). What the reader wants is their message
+    answered. Only their own words qualify: not the continue prompt itself (a
+    comeback the limit stopped again is still a continue), not a slash
+    command, not a send with no words (a screenshot alone — the text is all
+    that is carried; attachments of the original send are not re-sent)."""
+    if not path:
+        return ""
+    for size in _RESEND_WINDOWS:
+        lines, whole = _tail_window(path, size)
+        if lines is None:
+            return ""
+        found = _resend_from(lines, whole)
+        if found is not None:
+            return found
+        if whole:
+            return ""
+    return ""
+
+
+def resay_words(path: str, anchor: str = "") -> str | None:
+    """What the Retry of a typed message whose run broke sends (D1717) — the
+    press (`/api/schedule/resay`) and the background job alike, by the rule
+    Retry now uses (D1707): the reader's own words, IN FULL from the
+    transcript (never the listing's cut body), when the turn broke before
+    Claude replied or called a tool; else `schedule.RETRY_CONTINUE_PROMPT`, so
+    work already done is resumed, not restarted. Attachments are not carried
+    (as Retry now's).
+
+    `anchor` is the failed prompt's record uuid (the listing message's): own
+    words that are not that prompt's are not trusted. None when the
+    transcript cannot be read or the prompt is not found in it."""
+    return resay_reading(path, anchor)[0]
+
+
+#: `resay_reading`'s whys.
+RESAY_UNREADABLE = "unreadable"
+RESAY_MISMATCH = "mismatch"
+
+
+def resay_reading(path: str, anchor: str = "") -> tuple[str | None, str]:
+    """`(words, why)` — `resay_words` and why it has none: `RESAY_UNREADABLE`
+    (no transcript, or the turn's start not found) or `RESAY_MISMATCH` (the
+    broken turn's prompt is not `anchor`'s: another ask, a re-ask, came
+    since). The press falls back to its own words only when unreadable
+    (D1717)."""
+    if not path:
+        return None, RESAY_UNREADABLE
+    for size in _RESEND_WINDOWS:
+        lines, whole = _tail_window(path, size)
+        if lines is None:
+            return None, RESAY_UNREADABLE
+        seen: set[str] = set()
+        found = _resend_from(lines, whole, any_error=True, seen=seen)
+        if found is not None:
+            if not found:
+                return schedule.RETRY_CONTINUE_PROMPT, ""
+            if anchor and anchor not in seen:
+                return None, RESAY_MISMATCH
+            return found, ""
+        if whole:
+            return None, RESAY_UNREADABLE
+    return None, RESAY_UNREADABLE
+
+
+# ---- the background retry's reading of a row (D1717) -------------------------
+
+#: How old a blocked streak may be and still be retried by the background job.
+AUTO_RETRY_MAX_AGE_S = 7 * 24 * 3600.0
+
+#: The background job's small store (`auto_retry`, in `tasks_store.STATE_DIR`):
+#: `since` — when each task's current blocked streak began — `once`, `worded`
+#: and `declined` (task key -> the streak start they belong to: its one
+#: task-level retry spent, its first re-ask made, a person's Cancel of one)
+#: and `accounts`.
+AUTO_RETRY_FILE = "auto_retry.json"
+
+# The marks every retry road stamps on the message it makes (D1707, D1716,
+# D1717): a message carrying one is a retry, never a new ask.
+_RETRY_MARKS = ("retry_of", "resent_from", "resay_of")
+#: Message states whose message never ran (`_streak_marks`).
+#: ("skipped": a cancelled or missed occurrence of a series, `_entry_state`.)
+_NOT_RUN_STATES = (schedule.PENDING, schedule.CANCELLED, schedule.MISSED,
+                   "skipped")
+
+
+def _failed_message(row: dict) -> dict:
+    """The row's newest message that RAN — the failed turn — past any
+    message still waiting (a send booked for tomorrow is listed first)."""
+    for m in row.get("messages") or []:
+        if isinstance(m, dict) and not (
+                not m.get("ran_at") and m.get("state") in _NOT_RUN_STATES):
+            return m
+    return {}
+
+
+class RetryContext:
+    """What `auto_retry_road` reads beside the row, read once per listing build
+    or job pass: the scheduler's entries by id, the ids already asked again
+    (`resent_from`), the stored streak starts, the enabled agents (None: all)."""
+
+    def __init__(self, entries: list[dict], since: dict,
+                 backends: set[str] | None, once: dict | None = None,
+                 declined: dict | None = None) -> None:
+        self.by_id = {str(e.get("id") or ""): e for e in entries}
+        self.reasked = {str(e.get("resent_from")) for e in entries
+                        if e.get("resent_from")}
+        self.since = since
+        self.backends = backends
+        #: task key -> the streak start its one task-level retry was spent on
+        self.once = once if once is not None else {}
+        #: task key -> the streak start a person cancelled a job's re-ask in
+        self.declined = declined if declined is not None else {}
+
+
+def retry_context(entries: list[dict] | None = None) -> RetryContext:
+    if entries is None:
+        entries = schedule.list_entries()
+    state = tasks_store.load_state(AUTO_RETRY_FILE)
+
+    def part(name: str) -> dict:
+        value = state.get(name)
+        return value if isinstance(value, dict) else {}
+
+    try:
+        backends: set[str] | None = set(agent_registry.enabled_ids())
+    except Exception:  # noqa: BLE001 — unknown agents: none is held back
+        backends = None
+    return RetryContext(entries, part("since"), backends, part("once"),
+                        part("declined"))
+
+
+# ---- what kind of failure blocked the row (D1717) ----------------------------
+#
+# ACCOUNT: the account or the service refused (the limit, a login, no seat, an
+# overload, the network) — the probe cycle retries it, no cap. TASK: anything
+# else (a run that died, a request the API rejected as such, an unrecognised
+# error) — ONE automatic retry per blocked streak. LOCAL: a retry cannot even
+# start (the CLI missing, the agent switched off) — it waits until that is
+# seen fixed, then gets its one retry.
+FAIL_ACCOUNT = "account"
+FAIL_TASK = "task"
+FAIL_LOCAL = "local"
+
+# The API-error row's own type (`error`) and status (`apiErrorStatus`) decide
+# first (D1717). Seen on real rows: `rate_limit` 429 (the plan's limit),
+# `oauth_org_not_allowed` 403 (no seat), `authentication_failed`,
+# `server_error` (529 overloaded, ENOTFOUND) — the account or the service;
+# `invalid_request` ("Prompt is too long"), `model_not_found` 404 — the task.
+_ACCOUNT_ERROR_TYPES = frozenset({
+    "rate_limit", "oauth_org_not_allowed", "authentication_failed",
+    "authentication_error", "permission_error", "billing_error",
+    "server_error", "overloaded_error", "api_error", "timeout_error"})
+_TASK_ERROR_TYPES = frozenset({
+    "invalid_request", "invalid_request_error", "model_not_found",
+    "not_found_error", "request_too_large"})
+#: The words, only when the row carries neither: tight phrases, never a bare
+#: "network" or "rate limit" in free text.
+_SERVICE_RE = re.compile(
+    r"api error:\s*(429|5\d\d)\b|\boverloaded\b|too many requests"
+    r"|can.t use your claude subscription|can.t use your \w+ subscription"
+    r"|can.t reach the api|could not reach the api|connection error"
+    r"|econnrefused|econnreset|etimedout|enotfound|fetch failed"
+    r"|socket hang up|unable to connect to (the )?api|request timed out")
+_LOCAL_RE = re.compile(r"cli not found|backend_disabled|switched off")
+
+# How far before the failed prompt's own time its error row may be stamped
+# and still be that prompt's (clocks, write order).
+_ERROR_SLACK_S = 2.0
+# path -> ((mtime_ns, size), the facts, when cached (wall s))
+_error_tail_cache: dict[str, tuple[tuple, dict | None, float]] = {}
+
+
+def _tail_error(path: str) -> dict | None:
+    """The transcript's broken turn's API-error row — `{"at", "words",
+    "type", "status"}` — when its newest main-thread assistant row is one AND
+    no prompt of the person's came after it; None otherwise or unreadable.
+    Read again only when the file moved."""
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    sig = (st.st_mtime_ns, st.st_size)
+    held = _error_tail_cache.get(path)
+    if held is not None and held[0] == sig:
+        return held[1]
+    facts: dict | None = None
+    for line in reversed(session_liveness._tail_lines(path) or []):
+        try:
+            obj = json.loads(line)
+        except ValueError:
+            continue
+        if (not isinstance(obj, dict) or obj.get("isSidechain")
+                or obj.get("isMeta")):
+            continue
+        if obj.get("type") == "user":
+            message = obj.get("message")
+            content = message.get("content") if isinstance(message, dict) else None
+            if isinstance(content, list) and any(
+                    isinstance(b, dict) and b.get("type") == "tool_result"
+                    for b in content):
+                continue  # a tool's answer, inside the turn
+            break  # a prompt after any error row: none is this turn's
+        if obj.get("type") != "assistant":
+            continue
+        if obj.get("isApiErrorMessage") is True:
+            message = obj.get("message")
+            try:
+                at = schedule.parse_due(str(obj.get("timestamp") or "")).timestamp()
+            except ValueError:
+                at = 0.0
+            status = obj.get("apiErrorStatus")
+            facts = {"at": at,
+                     "words": tasks_store.first_text(
+                         message.get("content") if isinstance(message, dict)
+                         else "") or "API error",
+                     "type": str(obj.get("error") or ""),
+                     "status": status if isinstance(status, int)
+                     and not isinstance(status, bool) else 0}
+        break
+    _error_tail_cache[path] = (sig, facts, time.time())
+    return facts
+
+
+def prune_error_cache(older_than: float) -> None:
+    """Drop cached transcript readings made before `older_than` (wall s) —
+    the job's seven-day sweep (D1717)."""
+    for cache in (_error_tail_cache, _resay_cache):
+        for key, held in list(cache.items()):
+            if held[2] < older_than:
+                cache.pop(key, None)
+
+
+def _error_after(session: str, asked: float) -> dict | None:
+    """The session's broken turn's API-error row (`_tail_error`) when it
+    belongs to the failed prompt itself — stamped after it (`asked`, the
+    prompt's own time; 0: unknown, any). An older row (a limit, a refusal) a
+    later run left untouched is never this failure's (D1717)."""
+    path = session_liveness.transcript_path(session) if session else ""
+    facts = _tail_error(path) if path else None
+    if facts is None:
+        return None
+    if asked and facts["at"] and facts["at"] < asked - _ERROR_SLACK_S:
+        return None
+    return facts
+
+
+def _failure(row: dict, ctx: RetryContext) -> dict:
+    """What the row's failed turn said: its own API-error row
+    (`_error_after`), else the scheduler entry's error — `{"words", "type",
+    "status"}`, all empty when neither."""
+    newest = _failed_message(row)
+    try:
+        asked = float(newest.get("ran_at") or newest.get("at") or 0.0)
+    except (TypeError, ValueError):
+        asked = 0.0
+    entry = ctx.by_id.get(str(newest.get("entry_id") or "")) \
+        if newest.get("entry_id") else None
+    session = str(row.get("session_id") or "")
+    if entry is not None:
+        session = str(entry.get("claude_session_id") or entry.get("session_id")
+                      or "")
+        asked = tasks_store.epoch(entry.get("fired")) or asked
+    facts = _error_after(session, asked)
+    if facts is not None:
+        return facts
+    return {"words": str((entry or {}).get("error") or ""), "type": "",
+            "status": 0}
+
+
+def _cli_found(backend: str) -> bool:
+    """Is the agent's CLI there now (its own resolver does not raise)?"""
+    try:
+        from fused_render.claude_agent import agent as claude_agent
+
+        resolve = getattr(claude_agent, f"_{backend}_bin", None)
+        if resolve is None:
+            return True
+        resolve()
+        return True
+    except Exception:  # noqa: BLE001 — not found, or unreadable: not fixed
+        return False
+
+
+def failure_kind(row: dict, ctx: RetryContext) -> str:
+    """`FAIL_ACCOUNT`, `FAIL_TASK` or `FAIL_LOCAL` for a blocked row — off
+    the failed turn's OWN error (D1717): the API-error row's type and status
+    first, its words only when it carries neither; a run that died with no
+    error row of its own is TASK. A LOCAL failure whose cause is seen fixed
+    (the CLI found again; a switched-off agent is not listed eligible at all
+    until it is back) reads TASK: its one retry."""
+    if row.get("blocked_reason") == "usage_limit" or limit_resets_at(row):
+        return FAIL_ACCOUNT
+    backend = str(row.get("backend") or "claude")
+    failed = _failure(row, ctx)
+    words = failed["words"]
+    low = words.lower()
+    if _LOCAL_RE.search(low):
+        if "cli not found" in low and not _cli_found(backend):
+            return FAIL_LOCAL
+        return FAIL_TASK
+    kind, status = failed["type"], failed["status"]
+    if kind in _ACCOUNT_ERROR_TYPES:
+        return FAIL_ACCOUNT
+    if kind in _TASK_ERROR_TYPES:
+        return FAIL_TASK
+    if status in (401, 403, 429) or 500 <= status <= 599:
+        return FAIL_ACCOUNT
+    if status:
+        return FAIL_TASK
+    try:
+        spec = agent_registry.get(backend)
+        markers = tuple(spec.account_error_markers) + tuple(spec.limit_error_markers)
+    except Exception:  # noqa: BLE001 — an unknown agent: the shared words only
+        markers = ()
+    if (any(m in low for m in markers) or _SERVICE_RE.search(low)
+            or (words and _limit_hit(words))):
+        return FAIL_ACCOUNT
+    return FAIL_TASK
+
+
+def in_streak(record: dict, row: dict, ctx: RetryContext) -> bool:
+    """Does `record` (task key -> a streak start, the job's store) hold this
+    row's CURRENT blocked streak?"""
+    value = record.get(str(row.get("key") or ""))
+    return (isinstance(value, (int, float)) and not isinstance(value, bool)
+            and value >= blocked_since(row, ctx) - 1.0)
+
+
+def once_spent(row: dict, ctx: RetryContext) -> bool:
+    """Has this row's one task-level automatic retry been spent on its
+    current blocked streak (kept on disk: a restart grants no second)?"""
+    return in_streak(ctx.once, row, ctx)
+
+
+def _streak_marks(row: dict, ctx: RetryContext) -> tuple[float, float]:
+    """`(the newest listed ask that is NOT a retry — its run time; 0.0 when
+    every listed message is one, the oldest listed message's time)`. A retry
+    is a message one of the retry roads made (`_RETRY_MARKS`) or a continue
+    prompt (a comeback, a resume)."""
+    oldest = 0.0
+    for m in row.get("messages") or []:
+        if not m.get("ran_at") and m.get("state") in _NOT_RUN_STATES:
+            # Waiting, cancelled or missed: it never ran, so it starts no
+            # streak (CodeRabbit #3065).
+            continue
+        at = float(m.get("ran_at") or m.get("at") or 0.0)
+        entry = ctx.by_id.get(str(m.get("entry_id") or "")) \
+            if m.get("entry_id") else None
+        retry = (bool(entry) and any(k in entry for k in _RETRY_MARKS)) \
+            or schedule._said(m.get("body")) in _CONTINUE_SAID
+        if not retry and at:
+            return at, at
+        if at:
+            oldest = min(oldest, at) if oldest else at
+    return 0.0, oldest
+
+
+def blocked_since(row: dict, ctx: RetryContext) -> float:
+    """When this task's CURRENT blocked streak began (D1717) — what the seven
+    days are counted from, never `last_active`, which every failed retry
+    moves. The stored first sighting (`auto_retry` writes it, so it outlives
+    restarts and a retry chain longer than the listing's window), unless the
+    person has asked something new since; with nothing stored, the newest ask
+    that is not a retry, else the oldest listed message, else `last_active`."""
+    person, oldest = _streak_marks(row, ctx)
+    stored = ctx.since.get(str(row.get("key") or ""))
+    if isinstance(stored, (int, float)) and not isinstance(stored, bool) \
+            and stored > 0 and not person > stored + 1.0:
+        return float(stored)
+    return person or oldest or float(row.get("last_active") or 0.0)
+
+
+def _resend_road(row: dict, entry_id: str, ctx: RetryContext) -> tuple[str, str]:
+    """The resend road for this entry, or none. Only an entry whose run
+    learned THIS row's session: `_resend` continues that conversation. One
+    that never got a session (an error before the CLI minted one) would make a
+    NEW conversation and leave this row blocked, so it is asked again at most
+    once — never when any re-ask of it exists, by a press or a pass, and never
+    when it is itself a re-ask (no chain of new conversations)."""
+    entry = ctx.by_id.get(entry_id)
+    if entry is None:
+        return "", ""
+    learned = str(entry.get("claude_session_id") or "")
+    if learned:
+        same = learned == str(row.get("session_id") or "")
+        return ("resend", entry_id) if same else ("", "")
+    if entry_id in ctx.reasked or entry.get("resent_from"):
+        return "", ""
+    if entry.get("session_id"):
+        # A follow-up that NAMED a conversation and failed before its run
+        # learned one: `resend` copies only the learned id, so its re-ask
+        # would open a new conversation and leave this one blocked
+        # (CodeRabbit #3065). Its Retry button stays the way.
+        return "", ""
+    return "resend", entry_id
+
+
+def limit_resets_at(row: dict) -> float:
+    """When the usage limit the row's newest message ended on reopens (the
+    CLI's own `resetsAt`), past the reset too; 0.0 when that message did not
+    end on the limit or the limit named no time (D1717)."""
+    try:
+        return float(_failed_message(row).get("limit_resets_at") or 0.0)
+    except (TypeError, ValueError, AttributeError):
+        return 0.0
+
+
+def auto_retry_road(row: dict, now: float,
+                    ctx: RetryContext | None = None) -> tuple[str, str]:
+    """`(road, ref)` the background job retries this row by (`_retry_road`),
+    or `("", "")` — also for a failure a retry cannot start past
+    (`FAIL_LOCAL`) and a task-level one whose one retry is spent
+    (`once_spent`, D1717)."""
+    ctx = ctx if ctx is not None else retry_context()
+    road, ref = _retry_road(row, now, ctx)
+    if not road:
+        return "", ""
+    if in_streak(ctx.declined, row, ctx):
+        # A person cancelled one of the job's re-asks of this streak: they
+        # declined, and the job never asks again until a new streak (D1717).
+        return "", ""
+    kind = failure_kind(row, ctx)
+    if kind == FAIL_LOCAL or (kind == FAIL_TASK and once_spent(row, ctx)):
+        return "", ""
+    if road == "resay" and not _resay_readable(
+            session_liveness.transcript_path(str(row.get("session_id") or "")),
+            ref):
+        # Nothing the job could say: never promised, never attempted.
+        return "", ""
+    return road, ref
+
+
+# (path, anchor) -> ((mtime_ns, size), readable, when cached (wall s))
+_resay_cache: dict[tuple[str, str], tuple[tuple, bool, float]] = {}
+
+
+def _resay_readable(path: str, anchor: str) -> bool:
+    """Has `resay_words` something to say for this prompt — read again only
+    when the transcript moved (every listing build asks)."""
+    try:
+        st = os.stat(path) if path else None
+    except OSError:
+        st = None
+    if st is None:
+        return False
+    sig = (st.st_mtime_ns, st.st_size)
+    held = _resay_cache.get((path, anchor))
+    if held is not None and held[0] == sig:
+        return held[1]
+    readable = resay_words(path, anchor) is not None
+    _resay_cache[(path, anchor)] = (sig, readable, time.time())
+    return readable
+
+
+def job_permission(row: dict, ctx: RetryContext | None = None) -> str:
+    """The permission mode a background retry of this row runs in (D1717):
+    the chat's OWN — the Approvals pill it recorded
+    (`tasks_store.session_permission`), else the mode of the message that
+    started the conversation — else "prompt", never lifted to the
+    scheduler's "auto" by a retry nobody pressed; and never above the
+    scheduler's default either way."""
+    session = str(row.get("session_id") or "")
+    mode = tasks_store.session_permission(tasks_store.settings_state(),
+                                          session) if session else ""
+    if not mode and session and ctx is not None:
+        mode = next((str(e.get("permission_mode") or "")
+                     for e in ctx.by_id.values()
+                     if str(e.get("claude_session_id") or "") == session
+                     and not e.get("session_id") and not e.get("follow_of")
+                     and not any(k in e for k in _RETRY_MARKS)), "")
+    return schedule.least_permissive(mode or "prompt",
+                                     schedule._SCHEDULED_PERMISSION_MODE)
+
+
+def _retry_road(row: dict, now: float,
+                ctx: RetryContext | None = None) -> tuple[str, str]:
+    """`(road, ref)`: how the background job retries this listing row —
+    the road its Retry button takes (D1716) — or `("", "")` when it does not.
+
+      * `("limit", "")`: paused on the usage limit — `limit_retry`, Retry now;
+      * `("resend", <entry>)`: a scheduled message's run broke — `schedule.resend`
+        (`_resend_road` says which entries);
+      * `("resay", <anchor>)`: a typed message's run broke — `schedule.resay`
+        with `resay_words` read off the transcript by the prompt's uuid.
+
+    Only a BLOCKED row (never running, waiting on a card, queued, done or
+    archived) of an enabled agent whose blocked streak began at most
+    `AUTO_RETRY_MAX_AGE_S` ago (`blocked_since`). A failed row with a message
+    still waiting (`next_run`) is left to it; a limited row's comeback booked
+    for later does not stop it (Retry now leaves the comeback where it is),
+    one already due does. The re-run reads the same messages `rerunAction`
+    (tasks-lib) does, newest first."""
+    resets = limit_resets_at(row)
+    # A LIMIT PAST ITS RESET, STILL UNANSWERED, reads `done` (the chat stops
+    # drawing the limit row then, `_limit_resolved`) yet is the job's to send
+    # at that time (D1717): the transcript still ends on the limit.
+    if row.get("status") != "blocked" and not (
+            row.get("status") == "done" and resets and now >= resets):
+        return "", ""
+    ctx = ctx if ctx is not None else retry_context()
+    if ctx.backends is not None \
+            and str(row.get("backend") or "claude") not in ctx.backends:
+        return "", ""
+    if now - blocked_since(row, ctx) > AUTO_RETRY_MAX_AGE_S:
+        return "", ""
+    messages = row.get("messages") or []
+    if any(m.get("state") == schedule.SENDING for m in messages):
+        return "", ""
+    reason = str(row.get("blocked_reason") or "")
+    next_run = float(row.get("next_run") or 0.0)
+    if reason == "usage_limit" or resets:
+        if not row.get("session_id") or (next_run and next_run <= now):
+            return "", ""
+        return "limit", ""
+    if reason not in ("failed", "") or next_run:
+        return "", ""
+    for m in messages:
+        state = m.get("state")
+        if state in (schedule.PENDING, schedule.SENDING):
+            continue
+        if m.get("entry_id"):
+            if state in (schedule.SENT, schedule.ERROR):
+                return _resend_road(row, str(m["entry_id"]), ctx)
+            continue
+        if (m.get("kind") == "chat" and m.get("anchor")
+                and str(m.get("body") or "").strip()
+                and row.get("session_id")
+                and (row.get("target") or row.get("project"))):
+            return "resay", str(m["anchor"])
+    return "", ""
+
+
 @router.post("/api/tasks/limit/retry")
 def api_limit_retry(body: dict = Body(...),
                     x_fused: str | None = Header(default=None)):
     """RETRY NOW on a conversation the plan's usage limit paused (Akshil,
     2026-11-23: "add retry / force start when I have a message queued because
     I hit my session limit — I can switch Claude accounts and then the wait is
-    gone"). `{key}` → `{"ok", "entry", "note", "queued", "comeback"}`.
+    gone"). `{key, model?, effort?}` → `{"ok", "entry", "note", "queued",
+    "comeback"}`.
 
-    Sends the continue prompt NOW, into the same session, and leaves the booked
-    comeback in place: `schedule.retry_after_limit` says why that is what keeps
-    one comeback whichever way the retry goes. `note` is the scheduler's
-    sentence when the message could not go this second (a turn is still
-    closing, the folder is held — `queued`) and "" when it went.
+    Sends a message NOW, into the same session, and leaves the booked comeback
+    in place: `schedule.retry_after_limit` says why that is what keeps one
+    comeback whichever way the retry goes. `note` is the scheduler's sentence
+    when the message could not go this second (a turn is still closing, the
+    folder is held — `queued`) and "" when it went.
+
+    WHAT GOES, ON WHICH MODEL (D1707): the reader's own words again when the
+    limit stopped their prompt before Claude said anything
+    (`_limit_resend_words`), else the continue prompt; on the press's `model`
+    / `effort`, else the task row's (`_row_settings`), else the comeback's.
 
     A conversation with no comeback booked may still be retried, but only one
-    the transcript says the limit stopped (`_scan`'s newest prompt): this
-    endpoint sends a fixed "continue" prompt, which into any other chat is a
-    message nobody wrote.
+    the transcript says the limit stopped (`_scan`'s newest prompt): into any
+    other chat this would be a message nobody wrote. A SECOND PRESS — the
+    retry (or the chat's own "send it again") already going out, or the run
+    still going — is a 200 "already retrying", never an error.
 
     404 for no such task, 409 for one that is not paused on the limit, 400 for
     a body without a key or a key with no conversation behind it yet."""
@@ -11367,31 +12243,103 @@ def api_limit_retry(body: dict = Body(...),
     key = str(body.get("key") or body.get("session_id") or "").strip()
     if not key:
         return _error("key: required", status=400)
+    return limit_retry(key, body)
+
+
+def limit_retry(key: str, body: dict, tasks: dict[str, dict] | None = None, *,
+                message: str = "", permission_mode: str = "",
+                auto: bool = False):
+    """`api_limit_retry` past its guard: the 200 payload, or the error
+    response. ONE ROAD for the press and the background job (D1716, D1717):
+    `auto_retry` calls this with `{"key": key}`, so a job's retry runs on the
+    row's model, effort and agent and joins a press exactly as a second press
+    would. `tasks`: a `_collect()` the caller already made (one per job pass,
+    not one per retry); else one is made here. `message` / `permission_mode`
+    / `auto`: the job's (its later probes say the resume prompt; the chat's
+    own mode; its mark) — a press names none of them."""
     if tasks_store.pending_entry(key):
         return _error("this task has no conversation to continue yet",
                       status=400)
     session = key
     target = backend = ""
-    if not schedule.pending_comebacks(session):
-        task = _collect().get(key)
-        if task is None:
-            return _error(f"no task with key {key!r}", status=404)
-        rec = None
-        if task["path"]:
-            # One transcript, on a press: read again while its record is an
-            # adopted one (`_adopted`), so the limit it is judged on is this
-            # derivation's reading.
-            rec = _rescan(task["path"]) if _adopted(task) else _scan(task["path"])
-        newest = rec["tail"][-1] if rec and rec["tail"] else None
-        if newest is None or not _prompt_fate(newest) or not newest.get("limit"):
+    # A key the press CARRIES is used as given, "" included ("Switch to
+    # <Model>" drops an effort the new model does not take); only an ABSENT
+    # key falls back to the task row, then the comeback (D1707).
+    model = str(body.get("model") or "").strip() if "model" in body else None
+    effort = str(body.get("effort") or "").strip() if "effort" in body else None
+    pressed = {k: v for k, v in (("model", model), ("effort", effort))
+               if v is not None}
+    comeback = bool(schedule.pending_comebacks(session))
+    task = (_collect() if tasks is None else tasks).get(key)
+    if task is None and not comeback:
+        return _error(f"no task with key {key!r}", status=404)
+    rec = None
+    if task is not None and task["path"]:
+        # One transcript, on a press: read again while its record is an
+        # adopted one (`_adopted`), so the limit it is judged on is this
+        # derivation's reading.
+        rec = _rescan(task["path"]) if _adopted(task) else _scan(task["path"])
+    newest = rec["tail"][-1] if rec and rec["tail"] else None
+    # ON THE RAW ROW, not `_prompt_fate` (D1716): past the reset that turns
+    # False, yet a transcript still ending on the limit with no reply after it
+    # (a weekly limit, a cancelled comeback) is exactly what Retry now is for.
+    limited = bool(newest is not None and newest.get("failed")
+                   and newest.get("limit"))
+    if task is not None:
+        _place(task)
+        # THE CHAT'S MODEL (D1707): a retry with none spawned on the CLI's
+        # default — Haiku under a chat on Fable.
+        # An EMPTY row value is no value: None still lets the scheduler fall
+        # back to the booked comeback's.
+        row_model, row_effort = _row_settings(task, tasks_store.settings_state())
+        model = (row_model or None) if model is None else model
+        effort = (row_effort or None) if effort is None else effort
+    if not comeback:
+        if not limited:
+            # A SECOND PRESS, or one after the chat's own "send it again":
+            # that send is the answer (D1707). Only a chat with nothing going
+            # and no limit to retry is refused.
+            going = schedule.retry_in_flight(session, resay=True)
+            if going is not None and going.get("state") == schedule.PENDING:
+                if pressed:
+                    # This press's model and effort, onto the retry still
+                    # waiting — never onto one the scheduler has claimed.
+                    schedule._set_if_pending(str(going.get("id") or ""),
+                                             **pressed)
+                outcome = schedule.run_now(str(going.get("id") or ""),
+                                           after_limit=True)
+                tasks_watch.notify({key})
+                return {"ok": True, "entry": outcome.get("entry") or going,
+                        "note": str(outcome.get("reason") or "")
+                        if not outcome.get("ok") else "",
+                        "queued": bool(outcome.get("queued")),
+                        "comeback": ""}
+            if going is not None:
+                # A retry that has already been answered needs no sentence.
+                done = bool(going.get("turn"))
+                # …and no entry to wait on: its turn has been and gone.
+                return {"ok": True, "entry": None if done else going,
+                        "note": "" if done else
+                        "already retrying — the continue is running now",
+                        "queued": False, "comeback": ""}
+            if schedule._run_live(
+                    session, str(task.get("target") or task.get("project") or "")):
+                # A run going that is no retry (the chat's own turn): it is
+                # the answer, and "already retrying" would be untrue (D1716).
+                return {"ok": True, "entry": None, "note": "",
+                        "queued": False, "comeback": ""}
             return _error("This task is not paused on the usage limit",
                           status=409)
-        _place(task)
         target = str(task.get("target") or task.get("project") or "")
         backend = _row_backend(task, tasks_store.settings_state())
+    message = message or (_limit_resend_words(task["path"])
+                          if limited and task is not None else "")
     try:
         result = schedule.retry_after_limit(session, target=target,
-                                            backend=backend)
+                                            backend=backend, model=model,
+                                            effort=effort, message=message,
+                                            permission_mode=permission_mode,
+                                            auto=auto)
     except schedule.BackendRefused as exc:
         return JSONResponse(exc.body, status_code=400)
     except ValueError as exc:

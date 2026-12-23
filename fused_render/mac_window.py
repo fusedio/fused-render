@@ -105,6 +105,7 @@ from AppKit import (
     NSDistributedNotificationCenter,
     NSDownloadsDirectory,
     NSEventModifierFlagCommand,
+    NSEventTypeKeyDown,
     NSMakePoint,
     NSMakeRect,
     NSMakeSize,
@@ -869,6 +870,10 @@ class _Window:
         # is a host (`WindowManager.open_page_when_ready`).
         self.opened_url = url
         self.queued_tabs: list[str] = []
+        # The web views of this window's browser tabs (SPEC §58,
+        # `browser_views.BrowserViews`): built by the host document's first
+        # message, never for a WebKit window or a popup. Main thread only.
+        self.browser = None
         style = (NSWindowStyleMaskTitled | NSWindowStyleMaskClosable
                  | NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable)
         w, h = DEFAULT_SIZE
@@ -1038,8 +1043,39 @@ class _Window:
         back = getattr(self, "back_button", None)
         if back is None or self.webview is None:
             return
-        back.setEnabled_(bool(self.webview.canGoBack()))
-        self.forward_button.setEnabled_(bool(self.webview.canGoForward()))
+        # A browser tab on screen (SPEC §58): Back / Forward walk that web
+        # page's history first, then the window's own (`_MenuTarget.goBack_`).
+        web = self.shown_web_view()
+        back.setEnabled_(bool(self.webview.canGoBack())
+                         or (web is not None and bool(web.canGoBack())))
+        self.forward_button.setEnabled_(bool(self.webview.canGoForward())
+                                        or (web is not None and bool(web.canGoForward())))
+
+    def zoom_page(self, step: int, dry: bool = False) -> bool:
+        """View → Zoom In / Zoom Out (SPEC §58 BT-12): a step of the zoom of
+        the browser tab's web page that has the keyboard; True when it
+        zoomed (``dry``: would). False with no such page."""
+        browser = self.browser
+        if browser is None:
+            return False
+        try:
+            return bool(browser.zoom_keyboard_view(step, dry))
+        except Exception:  # noqa: BLE001 — the window's chrome never dies of a tab
+            logger.debug("browser zoom failed", exc_info=True)
+            return False
+
+    def shown_web_view(self):
+        """The web view of the browser tab on screen (SPEC §58), or None:
+        what Reload, Back, Forward, Print, Copy URL and Open in Browser act
+        on while one is shown."""
+        browser = self.browser
+        if browser is None:
+            return None
+        try:
+            return browser.active()
+        except Exception:  # noqa: BLE001 — the window's chrome never dies of a tab
+            logger.debug("browser view lookup failed", exc_info=True)
+            return None
 
     def sync_edit_button(self) -> None:
         """Edit follows the page (URL KVO): enabled while the window runs an
@@ -1136,6 +1172,24 @@ class _Window:
         u = self.webview.URL()
         return str(u.absoluteString()) if u is not None else None
 
+    def page_url(self) -> str | None:
+        """The address of what the reader is looking at: the shown browser
+        tab's web page (SPEC §58), else the window's own URL."""
+        web = self.shown_web_view()
+        if web is not None:
+            u = web.URL()
+            if u is not None:
+                return str(u.absoluteString())
+            # Starting: it has not said where it is yet. The address asked of
+            # it, never the shell's own `/browser?url=…`.
+            try:
+                asked = self.browser.active_url()
+            except Exception:  # noqa: BLE001 — the window's chrome never dies of a tab
+                asked = None
+            if asked:
+                return asked
+        return self.current_url()
+
     def load(self, url: str) -> None:
         if self.webview is not None:
             self.webview.loadRequest_(NSURLRequest.requestWithURL_(_nsurl(url)))
@@ -1169,6 +1223,14 @@ class _Window:
             return
         self._torn = True
         self.save_frame()
+        if self.browser is not None:
+            # Each is a Chromium browser of its own: closed explicitly, or
+            # its page would run on after the window (SPEC §58).
+            try:
+                self.browser.close_all()
+            except Exception:  # noqa: BLE001 — the window still closes
+                logger.debug("closing browser views failed", exc_info=True)
+            self.browser = None
         for path in ("title", "URL", "canGoBack", "canGoForward"):
             try:
                 webview.removeObserver_forKeyPath_(delegate, path)
@@ -1306,17 +1368,40 @@ class _MenuTarget(NSObject):
                 # A tab of the front host window in tabs mode (`open_page`).
                 self._m.open_page(self._m.url_for_path(str(u.path())))
 
+    # A browser tab on screen (SPEC §58) is a page of its own inside the
+    # window: Reload, Print, Copy URL and Open in Browser mean THAT page, and
+    # Back / Forward walk its history before the window's.
     def reload_(self, _s):
         if (w := self._m.key()) is not None:
-            w.webview.reload()
+            (w.shown_web_view() or w.webview).reload()
 
     def goBack_(self, _s):
         if (w := self._m.key()) is not None:
-            w.webview.goBack()
+            web = w.shown_web_view()
+            if web is not None and web.canGoBack():
+                web.goBack()
+            else:
+                w.webview.goBack()
 
     def goForward_(self, _s):
         if (w := self._m.key()) is not None:
-            w.webview.goForward()
+            web = w.shown_web_view()
+            if web is not None and web.canGoForward():
+                web.goForward()
+            else:
+                w.webview.goForward()
+
+    # View → Zoom In / Zoom Out (SPEC §58 BT-12): the web page's zoom, on the
+    # browser tab whose page has the keyboard. Reached only by a press that
+    # page let through (CEF hands an unused key equivalent to the main menu),
+    # or a click in the menu.
+    def zoomIn_(self, _s):
+        if (w := self._m.key()) is not None:
+            w.zoom_page(1)
+
+    def zoomOut_(self, _s):
+        if (w := self._m.key()) is not None:
+            w.zoom_page(-1)
 
     def goHome_(self, _s):
         if (w := self._m.key()) is not None:
@@ -1341,15 +1426,19 @@ class _MenuTarget(NSObject):
 
     def openInBrowser_(self, _s):
         w = self._m.key()
-        _open_external((w and w.current_url()) or self._m.home_url)
+        _open_external((w and w.page_url()) or self._m.home_url)
 
     def copyUrl_(self, _s):
         w = self._m.key()
-        url = (w and w.current_url()) or self._m.home_url
+        url = (w and w.page_url()) or self._m.home_url
         subprocess.run(["pbcopy"], input=url.encode(), check=False)
 
     def printDocument_(self, _s):
         if (w := self._m.key()) is None:
+            return
+        web = w.shown_web_view()
+        if web is not None:
+            web.printPage()
             return
         _run_print_panel(w, None)
 
@@ -1371,10 +1460,19 @@ class _MenuTarget(NSObject):
     def quitApp_(self, _s):
         self._m.quit()
 
+    def closeTab_(self, sender):
+        # ⌘W no document of the page took (an app's own page inside a tab has
+        # the keyboard, or nothing has), or the item clicked. A held-down ⌘W
+        # is one press: its repeats close nothing more.
+        event = NSApp.currentEvent()
+        if event is not None and event.type() == NSEventTypeKeyDown and event.isARepeat():
+            return
+        self._m.close_shown_tab(sender)
+
     # ---- recently closed (SPEC §56 WS-61) ------------------------------------
 
     def reopenClosedTab_(self, _s):
-        # ⌥⇧T heard natively (a host page takes the key itself, in every one
+        # ⌘⇧T heard natively (a host page takes the key itself, in every one
         # of its documents, and the menu then never sees it) or the item
         # clicked: the front host reopens the newest entry, else a window.
         NSApp.activateIgnoringOtherApps_(True)
@@ -1387,10 +1485,19 @@ class _MenuTarget(NSObject):
 
     @objc.typedSelector(b"Z@:@")
     def validateMenuItem_(self, item):
-        # Greyed with nothing to reopen. Every other item of ours is enabled,
-        # as it was with no validation at all.
+        # Greyed with nothing to reopen, Close Tab with no window to act on,
+        # and Zoom In / Zoom Out with no web
+        # page of a browser tab holding the keyboard (an app page's ⌘+ is
+        # its own: chat zoom). Every other item of ours is enabled, as it
+        # was with no validation at all.
         try:
-            return self._m.can_reopen(_selector_name(item.action()))
+            action = _selector_name(item.action())
+            if action in ("zoomIn:", "zoomOut:"):
+                w = self._m.key()
+                return w is not None and w.zoom_page(1 if action == "zoomIn:" else -1, dry=True)
+            if action == "closeTab:":
+                return NSApp.keyWindow() is not None
+            return self._m.can_reopen(action)
         except Exception:  # noqa: BLE001 — a menu must never fail to open
             return True
 
@@ -1586,6 +1693,66 @@ class WindowManager:
             from PyObjCTools import AppHelper
 
             AppHelper.callAfter(self.reopen_closed_as_window)
+        elif verdict == "close":
+            # A Close Tab on Home alone (WS-6): the window's own Close. Not a
+            # window whose page has not arrived yet, asked for a strip of tabs
+            # (the script read the blank document's address).
+            if window_policy.lists_tabs(self._host_url(win)):
+                return
+            from PyObjCTools import AppHelper
+
+            AppHelper.callAfter(self._perform_close, win)
+
+    # ---- File → Close Tab, ⌘W (SPEC §56 WS-6) --------------------------------
+
+    def close_shown_tab(self, sender=None) -> None:
+        """File → Close Tab: the key window's shown tab when that window is a
+        workspace host, or could be one still booting — its page decides, and
+        hands a press with no tab to close back as ``close``
+        (`window_policy.host_close_script`). Any other window (an app's own
+        run window, a popup) closes, and a key window that is not ours (a
+        panel, a sheet) gets the standard Close. Main thread."""
+        win = self.key()
+        if win is None:
+            NSApp.sendAction_to_from_(b"performClose:", None, sender)
+            return
+        if self._host_url(win) is None or win.webview is None:
+            self._perform_close(win)
+            return
+        try:
+            win.webview.evaluateJavaScript_completionHandler_(
+                window_policy.host_close_script(), None)
+        except Exception:  # noqa: BLE001 — never the whole window for one tab
+            logger.exception("could not hand Close Tab to the workspace host")
+
+    def _perform_close(self, win: "_Window") -> None:
+        if win.ns is not None:
+            win.ns.performClose_(None)
+
+    # ---- browser tabs: web pages as tabs of a host (SPEC §58) -----------------
+
+    def browser_message(self, win: "_Window", body) -> None:
+        """A message from ``win``'s top document on the browser channel
+        (`browser_policy.HANDLER_NAME`): its `BrowserViews` takes it, built
+        on the first one. Chromium windows only (the handler exists in no
+        other), and never a popup. Main thread."""
+        if win.engine != "chromium" or win._popup or win.webview is None:
+            return
+        if win.browser is None:
+            # Built by a workspace host's `hello` and by nothing else: a
+            # window that never has browser tabs carries nothing of them (its
+            # page's `bye` at boot is dropped here, unparsed by AppKit code),
+            # and no other top document — an app's own page in its run
+            # window — can turn them on.
+            from fused_render import browser_policy
+
+            msg = browser_policy.parse_message(body if isinstance(body, str) else None)
+            if msg is None or msg["op"] != "hello" or not win.workspace_host:
+                return
+            from fused_render.browser_views import BrowserViews
+
+            win.browser = BrowserViews(self, win)
+        win.browser.message(body)
 
     def host_window(self, prefer: "_Window | None" = None) -> "_Window | None":
         """The window a tab goes to: ``prefer`` when it is a live host, else
@@ -1815,7 +1982,7 @@ class WindowManager:
             logger.exception("session save hook failed")
 
     def show_tasks(self) -> None:
-        """Window → Tasks (⌘⇧T): a window already on the Tasks page comes to
+        """Window → Tasks (⌥⇧T, D1720): a window already on the Tasks page comes to
         the front, else one opens. Main thread."""
         self.show_page("/tasks")
 
@@ -2241,6 +2408,16 @@ class WindowManager:
             chromium_mac.shutdown()
 
 
+def _hidden(item):
+    """A menu item that never shows but keeps its key equivalent: a second
+    key for a shown item (⌘= beside Zoom In's ⌘+). macOS 12 made hidden items
+    deaf to their keys unless they say otherwise."""
+    item.setHidden_(True)
+    if item.respondsToSelector_(b"setAllowsKeyEquivalentWhenHidden:"):
+        item.setAllowsKeyEquivalentWhenHidden_(True)
+    return item
+
+
 def _build_main_menu(target) -> NSMenu:
     def item(title, action, key="", mods=None, tgt=target):
         it = NSMenuItem.alloc().initWithTitle_action_keyEquivalent_(title, action, key)
@@ -2277,11 +2454,14 @@ def _build_main_menu(target) -> NSMenu:
         item("New Window", b"newWindow:", "n"),
         item("Open…", b"openDocument:", "o"),
         sep(),
-        # ⌥⇧T, not ⌘⇧T (that is Window → Tasks): SPEC §56 WS-61.
-        item("Reopen Closed Tab", b"reopenClosedTab:", "T", _ALT | _SHIFT),
+        # ⌘⇧T, Chrome's key (Window → Tasks is ⌥⇧T): SPEC §56 WS-61, D1720.
+        item("Reopen Closed Tab", b"reopenClosedTab:", "T", CMD | _SHIFT),
         item("Reopen Closed Window", b"reopenClosedWindow:"),
         sep(),
-        item("Close Window", b"performClose:", "w", tgt=None),
+        # Chrome's pair: ⌘W is one tab (the window only when it has no tabs),
+        # ⌘⇧W the window (SPEC §56 WS-6, D1820).
+        item("Close Tab", b"closeTab:", "w"),
+        item("Close Window", b"performClose:", "W", CMD | _SHIFT, tgt=None),
         sep(),
         item("Print…", b"printDocument:", "p"),
     ], main)
@@ -2311,6 +2491,10 @@ def _build_main_menu(target) -> NSMenu:
         item("Open in Browser", b"openInBrowser:", "L", CMD | _SHIFT),
         item("Copy URL", b"copyUrl:", "C", CMD | _SHIFT),
         sep(),
+        item("Zoom In", b"zoomIn:", "+"),
+        _hidden(item("Zoom In", b"zoomIn:", "=")),
+        item("Zoom Out", b"zoomOut:", "-"),
+        sep(),
         item("Enter Full Screen", b"toggleFullScreen:", "f", CMD | _CTRL, tgt=None),
     ], main)
 
@@ -2318,7 +2502,7 @@ def _build_main_menu(target) -> NSMenu:
         item("Minimize", b"performMiniaturize:", "m", tgt=None),
         item("Zoom", b"performZoom:", tgt=None),
         sep(),
-        item("Tasks", b"showTasks:", "T", CMD | _SHIFT),
+        item("Tasks", b"showTasks:", "T", _ALT | _SHIFT),
         sep(),
         item("Bring All to Front", b"arrangeInFront:", tgt=None),
     ], main)

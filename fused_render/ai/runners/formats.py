@@ -227,6 +227,17 @@ MFLUX_VARIANTS = {
         "module": "mflux.models.z_image.variants",
         "config": "z_image_turbo",
     },
+    # FLUX 3 Image Klein, mflux-community's own q5 conversion. mflux's
+    # registry lists only the BFL repo (`flux3-image-klein`), so the derived
+    # map cannot see this id; the row names the same config the BFL id
+    # derives to. Distilled: mflux drops guidance and defaults 16 steps. No
+    # `vae` key: it decodes through `Flux2VAE`, but its latents are packed by
+    # `Flux3LatentCreator`, and the klein projection is not fitted on those.
+    "mflux-community/flux-3-image-klein-mflux-q5": {
+        "variant": "Flux3Klein",
+        "module": "mflux.models.flux3.variants",
+        "config": "flux3_image_klein",
+    },
     # Qwen-Image 2.1 Turbo. The package `__init__`s under `qwen21/variants`
     # are empty, so `module` is the full submodule path. No `vae` key: its VAE
     # is `AutoencoderKLQwenImage`, which `preview.PROJECTIONS` has no row for,
@@ -466,6 +477,12 @@ MFLUX_EDIT_VARIANTS = {
         "variant": "Flux2KleinEdit",
         "module": "mflux.models.flux2.variants.edit.flux2_klein_edit",
     },
+    # FLUX 3 Image Klein is built for editing; its edit class takes the same
+    # config `MFLUX_VARIANTS`' row names.
+    "mflux-community/flux-3-image-klein-mflux-q5": {
+        "variant": "Flux3KleinEdit",
+        "module": "mflux.models.flux3.variants",
+    },
 }
 
 
@@ -589,6 +606,12 @@ DIFFUSERS_INDEX = "model_index.json"
 #: is the bug `hub_architecture.py` exists to fix (see its own module
 #: docstring for the MiniMax H3 repo this constant was added for).
 DIFFUSERS_MODULAR_INDEX = "modular_model_index.json"
+
+#: The modular-only repos `torch_image._load_modular` has been render-gated on.
+#: An ALLOW-list by repo id, not "any modular index": the same layout is
+#: MiniMax H3's, whose blocks nothing here can drive, and a block graph's
+#: inputs are per-pipeline, so each repo is admitted by a real render (D1731).
+MODULAR_LOADABLE = frozenset({"OzzyGT/Flux_3_Image_Klein_sdnq_dynamic_4bit"})
 
 #: The `model_type`s of the DUAL ENCODERS the embedding runners read — one
 #: checkpoint holding a text tower and a vision tower that project into one
@@ -1149,7 +1172,10 @@ GGUF_EXTENSION = ".gguf"
 #: GGUF's metadata) that denote a CAUSAL TEXT model — read directly off
 #: `LLM_ARCH_NAMES` in llama.cpp's `src/llama-arch.cpp` at the commit this
 #: runner vendors (SPEC AI-11, D411: llama-cpp-python 0.3.29 -> llama.cpp
-#: `f05cf467`, 2026-06-13), MINUS the entries in that same table that are not
+#: `f05cf467`, 2026-06-13; re-read 2026-12-20 at 0.3.38 -> `f5e6915c`,
+#: 2026-11-23, which added `lfm3` and `muse-glimmer` here — the two this app
+#: curates — plus ~60 other names left OUT on purpose: encoders, audio/vision
+#: towers and architectures no curated row serves), MINUS the entries in that same table that are not
 #: causal text generation: the BERT/T5 families (encoders and
 #: encoder-decoders), `wavtokenizer-dec` (an audio codec), the embedding
 #: variants (`gemma-embedding`, `llama-embed`, `pangu-embedded`), `clip`
@@ -1180,10 +1206,10 @@ GGUF_TEXT_ARCHITECTURES = frozenset({
     "rwkv6", "rwkv6qwen2", "rwkv7", "arwkv7", "granite", "granitemoe",
     "granitehybrid", "chameleon", "plm", "bailingmoe", "bailingmoe2",
     "dots1", "arcee", "afmoe", "ernie4_5", "ernie4_5-moe", "hunyuan-moe",
-    "hunyuan-dense", "smollm3", "gpt-oss", "lfm2", "lfm2moe", "dream",
+    "hunyuan-dense", "smollm3", "gpt-oss", "lfm2", "lfm2moe", "lfm3", "dream",
     "smallthinker", "llada", "llada-moe", "seed_oss", "grovemoe", "apertus",
     "minimax-m2", "rnd1", "mistral3", "eagle3", "mistral4", "mimo2",
-    "step35", "maincoder", "kimi-linear", "talkie", "mellum",
+    "step35", "maincoder", "kimi-linear", "talkie", "mellum", "muse-glimmer",
 })
 
 #: GGUF value-type codes this app can read directly (fixed-width scalars),
@@ -1324,7 +1350,7 @@ def gguf_block_count(path: str) -> int | None:
     """The model's own transformer layer count out of its GGUF header, or None.
 
     **Why `llama_text.py` needs this at all.** Neither `llama-cpp-python`
-    0.3.29's ctypes surface nor any vendor SDK this app is willing to shell
+    0.3.38's ctypes surface (0.3.29's too) nor any vendor SDK this app is willing to shell
     out to exposes available GPU memory — the bindings wrap `llama.h`, not
     the lower-level `ggml-backend.h` functions (`ggml_backend_dev_memory`)
     that would answer it, confirmed by reading the installed package's own
@@ -1396,9 +1422,9 @@ def gguf_expert_count(path: str) -> int | None:
 #: owner, and a curated `(repo, file)` pair is as loadable from one namespace
 #: as another.
 GGUF_RECIPES = {
-    "LFM2.5-1.2B-Instruct-Q4_K_M.gguf": {
-        "repo": "LiquidAI/LFM2.5-1.2B-Instruct-GGUF",
-        "file": "LFM2.5-1.2B-Instruct-Q4_K_M.gguf",
+    "LFM3-1.7B-Q4_K_M.gguf": {
+        "repo": "LiquidAI/LFM3-1.7B-GGUF",
+        "file": "LFM3-1.7B-Q4_K_M.gguf",
     },
     "Qwen3.5-4B-Q4_K_M.gguf": {
         "repo": "unsloth/Qwen3.5-4B-GGUF",
@@ -1408,9 +1434,17 @@ GGUF_RECIPES = {
         "repo": "unsloth/gemma-4-E4B-it-GGUF",
         "file": "gemma-4-E4B-it-Q4_K_M.gguf",
     },
+    "gemma-4-12b-it-Q5_K_M.gguf": {
+        "repo": "unsloth/gemma-4-12B-it-GGUF",
+        "file": "gemma-4-12b-it-Q5_K_M.gguf",
+    },
     "Qwen3.8-27B-UD-Q3_K_XL.gguf": {
         "repo": "unsloth/Qwen3.8-27B-GGUF",
         "file": "Qwen3.8-27B-UD-Q3_K_XL.gguf",
+    },
+    "Muse-Glimmer-1.5-30B-UD-Q3_K_XL.gguf": {
+        "repo": "unsloth/Muse-Glimmer-1.5-30B-GGUF",
+        "file": "Muse-Glimmer-1.5-30B-UD-Q3_K_XL.gguf",
     },
     "LFM2.5-24B-A2B-Q4_K_M.gguf": {
         "repo": "LiquidAI/LFM2.5-24B-A2B-GGUF",
@@ -1970,6 +2004,14 @@ DECISIVE = ("faster-whisper", "mlx-whisper", "mflux-image", "ltx-video",
             # card tag, so the claim settles the modality as surely as a
             # `weights.npz` does.
             "laya-mlx",
+            # The ONNX Laya export is decisive for the same reason, and by the
+            # `laya` section of its `config.json` (D1804): none of its
+            # ModernBERT config keys would say "decision model", and without
+            # these codes a cached export with no card would classify as an
+            # embedder (`onnx-embed`) or as nothing. Spelled literally, like
+            # the embedding codes below, because `LAYA_ONNX_RUNNERS` is
+            # defined after this tuple.
+            "laya-onnx",
             # Only curated repo ids reach it (`VISION_TORCH_RECIPES`), so the claim is exact.
             "vision-torch",
             # The CUDA variant, for the diffusers variants' reason below:
@@ -2170,6 +2212,42 @@ def is_laya_snapshot(names, dirnames) -> bool:
     return LAYA_AGENT_CONFIG in names and LAYA_ENCODER_DIR in dirnames
 
 
+#: The ONNX export of Laya (`onnx-community/laya-ONNX` and
+#: `-multilingual-ONNX`, D1804): the encoder config under its own name plus a
+#: `laya` section carrying `max_len`, `head_max_len` and the calibrated
+#: temperatures, with the graph in `onnx/`. The `laya` section is the one thing no
+#: other ModernBERT export ships — the architecture keys are the ones every
+#: `fill-mask` or embedding export has.
+LAYA_CONFIG_SECTION = "laya"
+#: The one graph `runners/laya_onnx.py` opens. The repos publish fp32 beside
+#: it; the runner never fetches that.
+LAYA_ONNX_GRAPH = "onnx/model_fp16.onnx"
+LAYA_ONNX_DIR = "onnx"
+#: What `runners/laya_onnx.py` fetches and nothing else: the small configs, the
+#: tokenizer and the fp16 graph with its external-data sidecar. The repos also
+#: hold the fp32 pair (twice the bytes) and `conversion/` scripts, neither of
+#: which is ever downloaded.
+LAYA_ONNX_FILES = ("config.json", "tokenizer.json", "tokenizer_config.json",
+                   LAYA_ONNX_GRAPH, LAYA_ONNX_GRAPH + "_data")
+#: The runners that read the ONNX export, in the shape of `ONNX_EMBED_RUNNERS`.
+LAYA_ONNX_RUNNERS = ("laya-onnx",)
+
+
+def is_laya_onnx_snapshot(config, dirnames) -> bool:
+    """Is this the ONNX export of a Laya checkpoint (`laya-onnx` reads it)?
+
+    The `laya` section of `config.json` plus an `onnx/` folder. The graph itself
+    (`LAYA_ONNX_GRAPH`) is not asked for, on `is_laya_snapshot`'s argument: a
+    snapshot whose download has not finished still belongs to Laya, and the
+    runner names the missing file when it is asked to load one. Deliberately
+    not `formats.onnx_export_graphs`, which looks for `onnx/model.onnx`, the
+    fp32 graph this runner never downloads.
+    """
+    return (isinstance(config, dict)
+            and isinstance(config.get(LAYA_CONFIG_SECTION), dict)
+            and LAYA_ONNX_DIR in dirnames)
+
+
 #: The repos `vision-torch` opens (SPEC AI-33) and the tasks each answers. A recipe
 #: that fetches Python pins `revision` to a reviewed commit.
 VISION_TORCH_RECIPES = {
@@ -2230,12 +2308,15 @@ def speech_traits(config: dict) -> dict | None:
     }
 
 
-#: Kokoro-82M v1.1-zh as sherpa-onnx ships it (`csukuangfj/kokoro-multi-lang-v1_1`).
-#: A snapshot is this when the three engine files are at the root and the
+#: Kokoro-82M v1.1-zh as sherpa-onnx ships it (`csukuangfj/kokoro-multi-lang-v1_1`,
+#: and the int8 re-export `csukuangfj/kokoro-int8-multi-lang-v1_1`, whose only
+#: difference is `model.int8.onnx` in place of `model.onnx`).
+#: A snapshot is this when the engine files are at the root and the
 #: espeak-ng phonemizer data sits beside them; `loaders()` hands it to
 #: `sherpa-tts` and to nothing else, because a `model.onnx` at the root is
 #: otherwise an `onnx-embed` graph question and this one is not an embedder.
-KOKORO_FILES = ("model.onnx", "voices.bin", "tokens.txt")
+KOKORO_WEIGHTS = ("model.onnx", "model.int8.onnx")
+KOKORO_FILES = ("voices.bin", "tokens.txt")
 KOKORO_DATA_DIR = "espeak-ng-data"
 #: The Chinese front end's folder; `sherpa_tts.worker.load` always passes it, so
 #: the claim requires it too rather than letting sherpa-onnx's constructor fail.
@@ -2270,8 +2351,15 @@ def kokoro_lexicons(names) -> list[str]:
                   if name.startswith("lexicon-") and name.endswith(".txt"))
 
 
+def kokoro_weights(names) -> str | None:
+    """The graph a Kokoro snapshot carries (`model.onnx` or `model.int8.onnx`),
+    or None when it has neither."""
+    return next((name for name in KOKORO_WEIGHTS if name in names), None)
+
+
 def is_kokoro_snapshot(names, dirnames) -> bool:
-    return (all(name in names for name in KOKORO_FILES) and bool(kokoro_lexicons(names))
+    return (kokoro_weights(names) is not None
+            and all(name in names for name in KOKORO_FILES) and bool(kokoro_lexicons(names))
             and KOKORO_DATA_DIR in dirnames and KOKORO_DICT_DIR in dirnames)
 
 
@@ -2504,6 +2592,14 @@ def loaders(*, repo_id: str, names, dirnames, config: dict, torch_weights: bool,
         # `encoder/`, not at the root — but the return states the intent
         # rather than leaning on that accident.)
         return tuple(found)
+    if is_laya_onnx_snapshot(config, dirnames):
+        found.extend(LAYA_ONNX_RUNNERS)
+        # …and NOTHING else. This is the case the return exists for: the repo
+        # is a ModernBERT `config.json` beside `onnx/model.onnx`, which is
+        # exactly what the embedding branch below claims for `onnx-embed`.
+        # Reading it as an embedder would load a decision model and return
+        # vectors from the wrong graph.
+        return tuple(found)
     if vision_torch_recipe(repo_id):
         # A curated vision repo and nothing else: Moondream's safetensors plus
         # config.json would otherwise fall through to the text runner below.
@@ -2540,7 +2636,8 @@ def loaders(*, repo_id: str, names, dirnames, config: dict, torch_weights: bool,
     # the two must not disagree about which repos are mflux's.
     if mflux_native_mode(repo_id) and has_mflux_components(dirnames):
         found.append("mflux-image")
-    if is_diffusers_snapshot(names):
+    if is_diffusers_snapshot(names) or (
+            DIFFUSERS_MODULAR_INDEX in names and repo_id in MODULAR_LOADABLE):
         found.extend(DIFFUSERS_RUNNERS)
     if is_parakeet_checkpoint(config) and PARAKEET_WEIGHTS in names:
         # D406 withdrew the `parakeet-mlx` runner (maintenance cost not

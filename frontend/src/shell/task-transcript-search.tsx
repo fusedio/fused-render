@@ -294,10 +294,10 @@ export function useTranscriptHit(key: string): TranscriptHit | null {
 
 /** The fields a List row prints, and so marks where a token is found. */
 const LIST_PRINTS: ReadonlySet<SearchField> = new Set<SearchField>([
-  "id", "title", "reply", "folder", "draftchip", "caption",
+  "id", "title", "reply", "folder", "draftchip", "caption", "site",
 ]);
-/** …the compact views' (Board, Detailed): the title, the id, the folder. */
-const CARD_PRINTS: ReadonlySet<SearchField> = new Set<SearchField>(["id", "title", "folder", "draftchip", "caption"]);
+/** …the compact views' (Board, Detailed): the title, the id, the place pill. */
+const CARD_PRINTS: ReadonlySet<SearchField> = new Set<SearchField>(["id", "title", "folder", "draftchip", "caption", "site"]);
 
 /** How a field no row prints is named on its reason line. */
 const FIELD_LABEL: Partial<Record<SearchField, string>> = {
@@ -309,6 +309,8 @@ const FIELD_LABEL: Partial<Record<SearchField, string>> = {
   draftchip: "Draft",
   reply: "Reply",
   pr: "PR",
+  site: "Site",
+  visited: "Visited",
 };
 
 /** A field that holds a match but is not printed: its line under the row. */
@@ -369,6 +371,8 @@ export function matchReason(
   const compact = !!view.compact;
   const prints = new Set([...(compact ? CARD_PRINTS : LIST_PRINTS), ...(view.also ?? [])]);
   for (const f of view.hidden ?? []) prints.delete(f);
+  // A web chat's folder IS its site (D1816), named by the same place pill.
+  if (task.web?.site && !prints.has("site")) prints.delete("folder");
   const fields = searchFields(task);
   const printed = (t: SearchToken) => fields.some((f) => prints.has(f.field) && fieldMatches(f, t));
   let shown = hit && hit.snippet ? hit : null;

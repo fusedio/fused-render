@@ -53,6 +53,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import type { DragEvent as ReactDragEvent } from "react";
 import { agentLabel, agentNamed, useAgentBackends } from "@platform/lib/agent-backends";
@@ -67,7 +68,7 @@ import {
   resendScheduledMessage,
   retryAfterLimit,
   runScheduledNow,
-  scheduleMessage,
+  resayMessage,
   archiveTask,
   unarchiveTask,
 } from "@platform/lib/api";
@@ -88,7 +89,9 @@ import { openInNewTab } from "@platform/lib/workspace-bridge";
 import { openPlaceAndChat } from "./claude-rail/place-tab";
 import { MESSAGE_ANCHOR_PARAM, taskHref, type SearchField } from "./tasks-lib";
 import { announceDraftsGone, dropListingKeys, restoreListingRows } from "./tasksPulse";
-import type { Task, TaskMessage } from "@platform/lib/api";
+import type { LimitRetryResult, Task, TaskMessage, TaskWeb } from "@platform/lib/api";
+import { profileFace } from "@platform/lib/web-chat";
+import { MidName, ProfileDot, SITE_CUT_FROM } from "./claude-rail/PlaceTags";
 import { navigateUrl } from "@platform/lib/router";
 import { useMarginWheel } from "./useMarginWheel";
 import { BOARD_COLUMNS, BOARD_LANES, laneOf } from "./schedule-lib";
@@ -163,11 +166,13 @@ import {
   QUEUED_WORD,
   QUEUE_CAPTION_SEP,
   usageLimitCaption,
+  withAutoRetry,
   BACKGROUND_LABEL,
   jobBadge,
   liveJobRow,
   attentionCaption,
   projectMatches,
+  projectName,
   projectOptions,
   relativeWhen,
   shortTaskId,
@@ -175,7 +180,7 @@ import {
   spansProjects,
   ringFailed,
   taskColumn,
-  taskRunIntent,
+  rowRunIntent,
   taskUnread,
   taskUnreadLabel,
   cardTitleLine,
@@ -190,7 +195,7 @@ import {
   upcomingEditEntry,
   eraseBlocked,
   ERASE_BLOCKED_HINT,
-  opensCanvas,
+  pageDoorAria,
   pageDoorLabel,
   flattenGroupRefs,
   prKey,
@@ -209,6 +214,7 @@ import type {
   TaskFilters,
   TaskGroup,
   TaskGroupBy,
+  RowRunIntent,
   TaskRunIntent,
 } from "./tasks-lib";
 import { missingFolderHint, taskFolder, toastMissingFolder } from "./useMissingFolders";
@@ -449,8 +455,13 @@ export const OPEN_DOOR_LABEL = (
     Open
   </>
 );
-/** A card whose draft the peek holds prints no Draft chip (`draftHeldByPeek`). */
-const HIDDEN_DRAFT_CHIP: readonly SearchField[] = ["draftchip"];
+/** What a row or card usually prints but not now: the Draft chip while the
+ *  peek holds the draft (`draftHeldByPeek`), a web chat's site while its place
+ *  pill is not drawn (D1816). */
+const hiddenFields = (draft: boolean, pill: boolean): SearchField[] => [
+  ...(draft ? (["draftchip"] as const) : []),
+  ...(pill ? (["site"] as const) : []),
+];
 
 /** The peeked row's own close, beside `ICON_OPEN` because the two swap. */
 const ICON_CLOSE = icon(<path d="M6 6l12 12M18 6L6 18" />, 12);
@@ -919,9 +930,16 @@ export function StatusIcon({
  * (`.tasks-row-file` in the row below). There it answers a question the row
  * otherwise cannot — is this task about the whole folder, or one document in it
  * — which is worth a mark, where "this folder chip contains a folder" was not. */
-export function IdentityChip({ name, title, onPick, active = false }: {
+export function IdentityChip({ name: folderName, title, onPick, active = false, web, site }: {
   name: string;
   title?: string;
+  /** A WEB CHAT'S PROFILE (`Task.web`, D1742, BT-16): the chip names the
+   *  profile, with its colour's dot — so a folder named "Work" and the
+   *  profile "Work" read apart. The press is the folder's as ever (the
+   *  profile IS its folder: the Project filter). */
+  web?: TaskWeb | null;
+  /** …and its site: ONE pill, "Personal / reddit.com" (D1816). */
+  site?: string | null;
   /** Is the page filtered to this folder right now? Only meaningful with
    * `onPick` — it is the pressed state of a control, not a fact about a label.
    * It paints the chip as an ON pill and turns its press into "let it go". */
@@ -933,10 +951,27 @@ export function IdentityChip({ name, title, onPick, active = false }: {
    * board card and every other reader want. */
   onPick?: () => void;
 }) {
-  if (!name) return null;
+  const face = web?.profile ? profileFace(null, web) : null;
+  const place = face?.name || folderName;
+  if (!place) return null;
+  const joined = face && site ? site : null;
+  const name = joined ? `${place} / ${joined}` : place;
   // The search's marks (search-highlight): the folder name is what the reader
   // sees, so a match on it is marked here, in every view that seats the chip.
-  const body = <span className="schedule-tv-id-name"><Highlight text={name} /></span>;
+  const body = (
+    <>
+      {face ? <ProfileDot face={face} /> : null}
+      {joined ? (
+        <span className="schedule-tv-id-name is-joined">
+          <span className="schedule-tv-id-part is-place"><ChipPart name={place} /></span>
+          <span className="schedule-tv-id-slash" aria-hidden="true">/</span>
+          <span className="schedule-tv-id-part is-site"><ChipPart name={joined} cutFrom={SITE_CUT_FROM} /></span>
+        </span>
+      ) : (
+        <span className="schedule-tv-id-name"><Highlight text={place} /></span>
+      )}
+    </>
+  );
   if (!onPick) {
     return (
       <span className="schedule-tv-id" data-hint={title || name}>{body}</span>
@@ -996,6 +1031,34 @@ export function IdentityChip({ name, title, onPick, active = false }: {
         {body}
       </button>
     </span>
+  );
+}
+
+/** One half of a web chat's pill: cut in its middle when long, as the place
+ *  tags are — whole while searching, so a match is marked wherever it falls. */
+function ChipPart({ name, cutFrom }: { name: string; cutFrom?: number }) {
+  const searching = useSearchQuery().tokens.length > 0;
+  if (!searching) return <MidName name={name} {...(cutFrom ? { cutFrom } : {})} />;
+  return <span className="mid-name"><Highlight text={name} /></span>;
+}
+
+/** WHERE A TASK LIVES, ITS ONE PILL, on every view and the default head: its
+ *  folder — a web chat's site by its profile first, "Profile / site" (D1816). */
+export function TaskPlaceChip({ task, home = "", onPick, active }: {
+  task: Task;
+  home?: string;
+  onPick?: (project: string) => void;
+  active?: boolean;
+}) {
+  return (
+    <IdentityChip
+      name={basename(task.project)}
+      title={tildePath(task.project, home)}
+      web={task.web}
+      site={task.web?.site}
+      onPick={onPick && (() => onPick(task.project))}
+      active={active}
+    />
   );
 }
 
@@ -1626,7 +1689,7 @@ function ProjectFacet({
               onClick={() => onPick(path)}
             >
               <span className="schedule-tv-folder-icon" aria-hidden>{ICON_FOLDER}</span>
-              <span className="tasks-pop-label">{basename(path)}</span>
+              <span className="tasks-pop-label">{projectName(path)}</span>
             </button>
           );
         })}
@@ -2014,7 +2077,7 @@ export function TaskFilterControls({
              The trigger widens to fit the name and the toolbar's fit ladder
              re-measures — a press CLOSES the menu, so the panel is never open
              while the trigger moves (the 2026-09-14 shifting fix holds). */
-          label={filters.projects.length === 1 ? basename(filters.projects[0]) : "Project"}
+          label={filters.projects.length === 1 ? projectName(filters.projects[0]) : "Project"}
           badge={filters.projects.length !== 1}
           name="Project"
           slot="project"
@@ -2022,7 +2085,7 @@ export function TaskFilterControls({
           /* THE FOLDERS' NAMES, on hover, whenever any are chosen (Akshil,
              2026-10-19): the trigger names one folder and only counts several,
              so the hint is where the several are spelled out. One per line. */
-          hint={filters.projects.length ? filters.projects.map((p) => basename(p)).join("\n") : undefined}
+          hint={filters.projects.length ? filters.projects.map((p) => projectName(p)).join("\n") : undefined}
           /* A FOLDER, because a project on this page IS a folder — it is
              auto-detected from where each task's work happens, and the same
              glyph now marks a folder-scoped task at the end of its title and
@@ -2162,7 +2225,25 @@ async function performRun(
       },
     };
   }
+  // HELD BEHIND A LIVE TURN (D1716): it goes when that turn ends — a note, not
+  // a refusal, so nobody presses again for a second copy.
+  if (res.ok === false && res.reason === "held") {
+    return { note: res.note || HELD_NOTE, queued: null };
+  }
   return { note: "", queued: null };
+}
+
+/** What a run held behind a live turn says when the server sent no sentence. */
+const HELD_NOTE = "Waiting — it goes as soon as the current turn ends.";
+
+/** A row's Run now / Re-run (tasks-lib `rowRunIntent`), performed: a typed
+ *  message said again goes through `performRetry`, the Board drop's and the
+ *  red chat's own performer (D1716); the rest through `performRun`. */
+function performRowRun(task: Task, intent: RowRunIntent): Promise<RunOutcome> {
+  if (intent.kind === "resay") {
+    return performRetry(task, intent).then((note) => ({ note, queued: null }));
+  }
+  return performRun(intent);
 }
 
 /**
@@ -2180,36 +2261,53 @@ async function performRun(
  *     message in the same thread;
  *   * `resay`: a typed message has no entry to copy, so the words travel as a
  *     message into the session — created, then FIRED (Akshil, 2026-09-11: "it
- *     shouldn't schedule it, it should rerun instantly"). run-now spawns before
- *     it answers, the same road `resend` takes, so a reload right after already
- *     finds the task In progress. `delay_seconds: 1` only because the endpoint
- *     wants exactly one of due/delay; `immediate` keeps it off the calendar
- *     (schedule-lib.taskChips) — nobody planned this for a time.
+ *     shouldn't schedule it, it should rerun instantly") by one server call
+ *     (`api.resayMessage`, `schedule.resay`), which spawns before it answers,
+ *     so a reload right after already finds the task In progress. `immediate`
+ *     keeps it off the calendar (schedule-lib.taskChips).
  */
-export async function performRetry(
-  task: Pick<Task, "backend">,
+export function performRetry(
+  task: Pick<Task, "key" | "backend"> & Partial<Pick<Task, "model" | "effort">>,
+  action: RetryAction,
+): Promise<string> {
+  // ONE PRESS AT A TIME PER TASK (D1716): a second press while the first is
+  // still on its way joins it — two fast presses were two messages.
+  const going = retryGoing.get(task.key);
+  if (going) return going;
+  const press = performRetryOnce(task, action).finally(() => retryGoing.delete(task.key));
+  retryGoing.set(task.key, press);
+  return press;
+}
+
+/** Presses on their way to the server, by task key (`performRetry`). */
+const retryGoing = new Map<string, Promise<string>>();
+
+async function performRetryOnce(
+  task: Pick<Task, "key" | "backend"> & Partial<Pick<Task, "model" | "effort">>,
   action: RetryAction,
 ): Promise<string> {
   if (action.kind === "run") {
-    await runScheduledNow(action.entryId);
-    return "";
+    return (await performRun({ kind: "run-now", entryId: action.entryId })).note;
   }
   if (action.kind === "resend") {
     const said = await performRun({ kind: "resend", entryId: action.entryId });
     return said.note;
   }
-  const made = await scheduleMessage({
+  // A TYPED MESSAGE SAID AGAIN: one server call that makes the message and
+  // sends it, joining a re-ask of the same words already waiting, going out or
+  // just sent — another window's press or the background job's (D1717).
+  const said = await resayMessage({
+    session_id: action.sessionId,
     target: action.target,
     message: action.body,
-    session_id: action.sessionId,
-    // The thread's own agent (D2): a create naming none is pinned to the
-    // current default.
+    ...(action.anchor ? { anchor: action.anchor } : {}),
+    // The thread's own agent (D2), model and effort: a resay naming none ran
+    // on the CLI default, not the model the chat shows.
     ...(task.backend ? { backend: task.backend } : {}),
-    delay_seconds: 1,
-    immediate: true,
+    ...(task.model ? { model: task.model } : {}),
+    ...(task.effort ? { effort: task.effort } : {}),
   });
-  await performRun({ kind: "run-now", entryId: made.entry.id });
-  return "";
+  return said.note ?? "";
 }
 
 /** What a run attempt actually did: a sentence to show ("" for the ordinary
@@ -2251,19 +2349,122 @@ async function performForceStart(task: Task): Promise<void> {
   await forceStart({ key: task.key });
 }
 
-/** RETRY NOW on a row the plan's usage limit paused — the continue prompt goes
- *  now instead of at the reset (`POST /api/tasks/limit/retry`; the booked
- *  comeback stays until a reply retires it). Returns the server's note when
- *  the continue could not go this second, "" when it went. Refusals THROW,
- *  like performForceStart, so each caller puts them in its own note line. */
-async function performLimitRetry(task: Task): Promise<string> {
-  const res = await retryAfterLimit(task.key);
-  return res.note || "";
+// ---- one Retry now (D1716) ---------------------------------------------------
+// Every Retry now — the chat's limit card, its banner, its waiting row, Switch
+// to <Model>, the red chat's banner, and the Tasks page's List, Board and peek —
+// runs `performLimitRetry`: one model/effort rule, one press in flight per
+// session (every button for it reads "Retrying…" and a second press anywhere
+// is swallowed), one answer and one wording.
+
+/** What a Retry now press came to. `accepted`: the server took it (a 200);
+ *  `note`: the one feedback line ("" when it simply went), the server's
+ *  sentence or "Could not retry: …"; `res`: the server's answer. */
+export interface LimitRetryOutcome {
+  accepted: boolean;
+  note: string;
+  res: LimitRetryResult | null;
+}
+
+type LimitRetryPick = { model?: string; effort?: string };
+const limitRetryLive = new Set<string>();
+const limitRetryRings = new Set<() => void>();
+/** Lenders by session, one per mounted chat, newest last (`lendLimitRetryPick`). */
+const limitRetryPicks = new Map<string, (() => LimitRetryPick)[]>();
+
+function ringLimitRetry(): void {
+  for (const ring of limitRetryRings) ring();
+}
+
+function subscribeLimitRetry(ring: () => void): () => void {
+  limitRetryRings.add(ring);
+  return () => {
+    limitRetryRings.delete(ring);
+  };
+}
+
+/** Chats listening for a Retry now the server took on their session, from
+ *  ANY surface (`onLimitRetryTaken`). */
+const limitRetryTakenBy = new Map<string, Set<() => void>>();
+
+/** Run `cb` whenever a Retry now on `sessionId` is accepted — a Tasks row's,
+ *  the board's or a chat's own press alike — so the open chat drops its
+ *  warnings on every road (D1715/D1716, CodeRabbit #3062). Returns the
+ *  release. */
+export function onLimitRetryTaken(sessionId: string, cb: () => void): () => void {
+  const set = limitRetryTakenBy.get(sessionId) ?? new Set<() => void>();
+  set.add(cb);
+  limitRetryTakenBy.set(sessionId, set);
+  return () => {
+    set.delete(cb);
+    if (!set.size && limitRetryTakenBy.get(sessionId) === set) limitRetryTakenBy.delete(sessionId);
+  };
+}
+
+/** Is a Retry now out for this session, from any button? */
+export function limitRetryInFlight(sessionId: string): boolean {
+  return !!sessionId && limitRetryLive.has(sessionId);
+}
+
+/** `limitRetryInFlight`, as a hook: every button for the session reads it. */
+export function useLimitRetrying(sessionId: string): boolean {
+  return useSyncExternalStore(subscribeLimitRetry, () => limitRetryInFlight(sessionId));
+}
+
+/** A chat mounted on `sessionId` lends its composer's settled model and
+ *  effort, so a press from another surface (a Tasks row, the board) runs on
+ *  what that chat shows — the newest mount's, while it stays mounted; its
+ *  release hands the session back to the mounts still there. A chat's own
+ *  press passes its own pick (`performLimitRetry` `own`). Returns the release. */
+export function lendLimitRetryPick(sessionId: string, pick: () => LimitRetryPick): () => void {
+  limitRetryPicks.set(sessionId, [...(limitRetryPicks.get(sessionId) ?? []), pick]);
+  return () => {
+    const left = (limitRetryPicks.get(sessionId) ?? []).filter((p) => p !== pick);
+    if (left.length) limitRetryPicks.set(sessionId, left);
+    else limitRetryPicks.delete(sessionId);
+  };
+}
+
+/** RETRY NOW on a conversation the plan's usage limit paused — the continue
+ *  (or the reader's own words, D1707) goes now instead of at the reset
+ *  (`POST /api/tasks/limit/retry`; the booked comeback stays until a reply
+ *  retires it). Model and effort: `override` ("Switch to <Model>"), else a
+ *  mounted chat's composer, else the row's; a key left out lets the server
+ *  fall back further. Null when a press for this session is already out
+ *  (swallowed). Never throws: a refusal is `accepted: false` with its line. */
+export async function performLimitRetry(
+  task: Pick<Task, "key"> & Partial<Pick<Task, "session_id" | "model" | "effort">>,
+  override?: LimitRetryPick,
+  /** The pressing chat's own composer pick: a press from a chat runs on what
+   *  THAT chat shows, never another mount's (CodeRabbit #3062). */
+  own?: LimitRetryPick,
+): Promise<LimitRetryOutcome | null> {
+  const sid = task.session_id || task.key;
+  if (!sid || limitRetryLive.has(sid)) return null;
+  limitRetryLive.add(sid);
+  ringLimitRetry();
+  try {
+    const lenders = limitRetryPicks.get(sid) ?? [];
+    const lent = own ?? lenders[lenders.length - 1]?.() ?? {};
+    const model = lent.model || task.model;
+    const effort = lent.effort || task.effort;
+    const res = await retryAfterLimit(
+      task.key,
+      override ?? { ...(model ? { model } : {}), ...(effort ? { effort } : {}) },
+    );
+    announceTasksChanged();
+    for (const cb of [...(limitRetryTakenBy.get(sid) ?? [])]) cb();
+    return { accepted: true, note: res.note || "", res };
+  } catch (err) {
+    return { accepted: false, note: "Could not retry: " + (err instanceof Error ? err.message : String(err)), res: null };
+  } finally {
+    limitRetryLive.delete(sid);
+    ringLimitRetry();
+  }
 }
 
 /** Whether a row offers Retry now: paused on the usage limit, with a
  *  conversation to continue (a `pending:` row has none). */
-function canRetryLimit(task: Task): boolean {
+export function canRetryLimit(task: Task): boolean {
   return isUsageLimited(task) && !!task.session_id;
 }
 
@@ -4107,10 +4308,11 @@ function TaskNode({
         ? matchReason(task, searchQ, hit, [label, task.last_reply ?? ""], {
             ...(prRef ? { also: ["pr"] as const } : {}),
             // The Draft chip steps aside while the peek holds the draft.
-            ...(draftHeldByPeek(task, peeked) ? { hidden: ["draftchip"] as const } : {}),
+            // …and a web chat's site is printed only where its pill is (D1816).
+            hidden: hiddenFields(draftHeldByPeek(task, peeked), !showProject),
           })
         : { hit: null, field: null },
-    [searching, task, searchQ, hit, label, prRef, peeked],
+    [searching, task, searchQ, hit, label, prRef, peeked, showProject],
   );
   // Whether this row's work is still ahead of it, which is the one thing that
   // greys its title. tasks-lib.isUpcomingTask owns both halves of the question
@@ -4160,7 +4362,7 @@ function TaskNode({
   /** …and the OTHER sentence a not-moving row can carry: the plan's window,
    *  named and dated ("Usage limit · resumes 4:00 AM"). "" on every row the usage
    *  limit did not stop. */
-  const limit = usageLimitCaption(task);
+  const limit = withAutoRetry(usageLimitCaption(task), task);
   /** …and a third: this turn is over but its chat still holds a live
    *  background job (tasks-lib.jobBadge — "1 job running", with a Stop; the row
    *  is drawn In Progress with the blue ring). The limit wins the seat — one
@@ -4197,7 +4399,7 @@ function TaskNode({
   // invite the one misread this whole gesture is written against — that coming
   // back out of Archive runs something.
   const acts = showsRowActions(task);
-  const run = acts ? taskRunIntent(task) : null;
+  const run = acts ? rowRunIntent(task) : null;
   // FILING, either direction. The Board's drop onto — or out of — the Archive
   // lane, reachable without switching view, expanding a collapsed lane and
   // dragging, which is what those moves used to cost. tasks-lib decides
@@ -4293,7 +4495,7 @@ function TaskNode({
     });
   }, []);
 
-  const runNow = async (intent: TaskRunIntent) => {
+  const runNow = async (intent: RowRunIntent) => {
     setActing(true);
     setNote("");
     try {
@@ -4303,7 +4505,7 @@ function TaskNode({
       // answers 200 with a `note` when the new message is queued rather than away
       // (its conversation is mid-turn), which is news of the same quiet kind as
       // the refusal below.
-      const said = await performRun(intent);
+      const said = await performRowRun(task, intent);
       if (said.note) setNote(said.note);
       // The project queue held it instead of sending it (performRun): paint the
       // row where it actually stands, and say so — a Run now that quietly left
@@ -4347,22 +4549,15 @@ function TaskNode({
       onReload?.();
     }
   };
-  // Retry now on a usage-limited row: same shape as `force`, the note line
-  // carries whatever the server said when the continue did not simply go.
-  const [retrying, setRetrying] = useState(false);
+  // Retry now on a usage-limited row: the one press (D1716), its line in the
+  // row's note; "Retrying…" while any press for this session is out.
+  const retrying = useLimitRetrying(task.session_id || task.key);
   const retryLimit = async () => {
-    setActing(true);
-    setRetrying(true);
     setNote("");
-    try {
-      setNote(await performLimitRetry(task));
-    } catch (e) {
-      setNote((e as Error).message);
-    } finally {
-      setActing(false);
-      setRetrying(false);
-      onReload?.();
-    }
+    const out = await performLimitRetry(task);
+    if (!out) return;
+    setNote(out.note);
+    onReload?.();
   };
 
   // Filing, either direction. One call each, and the same ones the board's drops
@@ -4834,7 +5029,7 @@ function TaskNode({
     <a
       className="tasks-act tasks-act--page"
       href={to}
-      aria-label={`Open ${shortTaskId(task.task_id)} in ${opensCanvas(task) ? "Canvas" : "Explorer"}`}
+      aria-label={pageDoorAria(task)}
       data-hint={
         task.provisional || !when.title
           ? pageDoorLabel(task)
@@ -4857,15 +5052,15 @@ function TaskNode({
   );
 
   const projectChip = showProject ? (
-    <IdentityChip
-      name={basename(task.project)}
-      title={tildePath(task.project, home)}
+    <TaskPlaceChip
+      task={task}
+      home={home}
       // A TAG, not a label (Akshil, 2026-08-23): pressing it narrows the
       // page to this folder, and pressing it again lets it go. Only on
       // the List — the Board card's foot keeps the plain chip, because a
       // card is a drag target first and a button inside one competes with
       // the gesture that moves it.
-      onPick={onPickProject && (() => onPickProject(task.project))}
+      onPick={onPickProject}
       // …and while the filter is on, the chip SAYS SO. Without this the
       // one row-level trace of an active filter was the toolbar's little
       // "1", four hundred pixels away from the rows it was acting on.
@@ -5450,7 +5645,7 @@ function TaskNode({
             title={LIMIT_RETRY_HINT}
             aria-label={`${LIMIT_RETRY_LABEL} for ${task.task_id}`}
             data-testid="task-limit-retry"
-            disabled={acting}
+            disabled={acting || retrying}
             onClick={(e) => {
               e.stopPropagation();
               void retryLimit();
@@ -6636,12 +6831,9 @@ export function TaskBoard({
   };
   const retryLimit = async (task: Task) => {
     setNote(null);
-    try {
-      const said = await performLimitRetry(task);
-      if (said) setNote(said);
-    } catch (e) {
-      setNote((e as Error).message);
-    }
+    const out = await performLimitRetry(task);
+    if (!out) return;
+    if (out.note) setNote(out.note);
     onReload();
   };
 
@@ -6678,12 +6870,12 @@ export function TaskBoard({
   // board's own call and its refusal belongs in the board's ONE note line. The
   // common one is a 409 because that conversation has a turn open right now, which
   // reads as "wait", not "broken" — the same quiet line the drag's refusals use.
-  const runNow = async (task: Task, intent: TaskRunIntent) => {
+  const runNow = async (task: Task, intent: RowRunIntent) => {
     setNote(null);
     try {
-      // performRun is shared with the List's row, so "Re-run" cannot mean two
-      // different calls on two views.
-      const said = await performRun(intent);
+      // performRowRun is shared with the List's row, so "Re-run" cannot mean
+      // two different calls on two views.
+      const said = await performRowRun(task, intent);
       if (said.note) setNote(said.note);
       if (said.queued) {
         onQueued?.({ ...said.queued, key: task.key });
@@ -7095,7 +7287,7 @@ function TaskCard({
   onFile: (intent: FilingIntent) => Promise<void>;
   /** Run the task's next message now, or re-send the one that failed. Same
    * arrangement and same reason as onTriage: the board makes the call. */
-  onRun: (intent: TaskRunIntent) => Promise<void>;
+  onRun: (intent: RowRunIntent) => Promise<void>;
   /** Run this queued card's oldest waiting message NOW, beside whatever owns
    * its folder — Force start. A button and not only a drop for the reason
    * Archive is: the Queued lane is rolled up whenever it is empty, and a gesture
@@ -7180,7 +7372,7 @@ function TaskCard({
   // NOT ON AN ARCHIVED CARD (showsRowActions) — same rule, same reason, as the
   // List row: the only decision left against a card in Archive is whether it is
   // still in Archive, so Unarchive is the only button it grows.
-  const run = showsRowActions(task) ? taskRunIntent(task) : null;
+  const run = showsRowActions(task) ? rowRunIntent(task) : null;
   // The run still to come, when this card's lane does not already order by it.
   // The mark after the title — clock or circle arrows (tasks-lib.scheduledMark),
   // the List row's own, so the two views say "this runs by itself" alike.
@@ -7214,7 +7406,7 @@ function TaskCard({
   /** …and the OTHER sentence a not-moving row can carry: the plan's window,
    *  named and dated ("Usage limit · resumes 4:00 AM"). "" on every row the usage
    *  limit did not stop. */
-  const limit = usageLimitCaption(task);
+  const limit = withAutoRetry(usageLimitCaption(task), task);
   /** …and a live background job under this finished turn (tasks-lib.jobBadge;
    *  the card is drawn In Progress):
    *  the List row's words on a line of their own, and a Stop in the hover
@@ -7225,8 +7417,8 @@ function TaskCard({
   const asking = attentionCaption(task);
 
   const [busy, setBusy] = useState(false);
-  /** Retry now is the press in flight — its button says so. */
-  const [retrying, setRetrying] = useState(false);
+  /** Retry now is out for this session, from any button (D1716). */
+  const retrying = useLimitRetrying(task.session_id || task.key);
   // The Board's own copy of the List row's erase confirm; see the foot.
   const [erasing, setErasing] = useState(false);
   // …and of its discard, for the same reason: one press, not two.
@@ -7239,7 +7431,7 @@ function TaskCard({
       setBusy(false);
     }
   };
-  const runNow = async (intent: TaskRunIntent) => {
+  const runNow = async (intent: RowRunIntent) => {
     setBusy(true);
     try {
       await onRun(intent);
@@ -7516,7 +7708,7 @@ function TaskCard({
           task={task}
           title={line.text || ""}
           className="tasks-card-why"
-          hidden={heldInPeek ? HIDDEN_DRAFT_CHIP : undefined}
+          hidden={hiddenFields(!!heldInPeek, !showProject)}
         />
         {/* The foot is the folder and the run ahead, so when neither says
             anything (spansProjects — every card in a board filtered to one
@@ -7548,9 +7740,7 @@ function TaskCard({
             {draft && (
               <DraftChip draft={draft} onPick={onPickDraft} active={draftOn} />
             )}
-            {showProject && (
-              <IdentityChip name={basename(task.project)} title={tildePath(task.project, home)} />
-            )}
+            {showProject && <TaskPlaceChip task={task} home={home} />}
           </span>
         )}
       </button>
@@ -7686,15 +7876,8 @@ function TaskCard({
               title={LIMIT_RETRY_HINT}
               aria-label={`${LIMIT_RETRY_LABEL} ${shortTaskId(task.task_id)}`}
               data-testid="task-limit-retry"
-              disabled={busy}
-              onClick={() => {
-                setBusy(true);
-                setRetrying(true);
-                void onRetryLimit().finally(() => {
-                  setBusy(false);
-                  setRetrying(false);
-                });
-              }}
+              disabled={busy || retrying}
+              onClick={() => void onRetryLimit()}
             >
               {retrying ? "Retrying\u2026" : LIMIT_RETRY_LABEL}
             </button>
@@ -7707,7 +7890,7 @@ function TaskCard({
             <a
               className="tasks-act tasks-card-act tasks-act--page"
               href={page}
-              aria-label={`Open ${shortTaskId(task.task_id)} in ${opensCanvas(task) ? "Canvas" : "Explorer"}`}
+              aria-label={pageDoorAria(task)}
               data-hint={pageDoorLabel(task)}
               onClick={(e) => {
                 if (opensElsewhere(e)) return;
@@ -7810,9 +7993,41 @@ const EMPTY_KEYS: ReadonlySet<string> = new Set();
 
 const ICON_GROUP_CHEVRON = icon(<path d="m9 18 6-6-6-6" />, 12);
 // lucide `external-link`, for a heading that is also a door (the PR view).
-const ICON_GROUP_LINK = icon(
+export const ICON_GROUP_LINK = icon(
   <><path d="M15 3h6v6" /><path d="M10 14 21 3" />
     <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" /></>, 12);
+
+/** A GROUP'S HEADING, WHICH IS ITS FOLD'S BUTTON: chevron, name, count — the
+ *  grouped views' here, and the chat home's project sections (apps/claude
+ *  Lists, D1819), which put the folder's path beside its name. */
+export function GroupToggle({ id, open, hint, label, path, count, onToggle }: {
+  id: string;
+  open: boolean;
+  hint?: string;
+  label: string;
+  path?: string;
+  count: number;
+  onToggle: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      id={id}
+      className="tasks-group-toggle"
+      aria-expanded={open}
+      // The folder's path under ~, the instant the pointer lands —
+      // `data-hint`, the row chip's own tooltip (IdentityChip), not a
+      // native `title` a second late (Akshil, 2026-10-19).
+      data-hint={hint}
+      onClick={onToggle}
+    >
+      {ICON_GROUP_CHEVRON}
+      <span className="tasks-group-name">{label}</span>
+      {path && <span className="tasks-group-path">{path}</span>}
+      <span className="tasks-group-count">({count})</span>
+    </button>
+  );
+}
 
 /** Rows a project section draws before its "Show N more" row. */
 export const PROJECT_GROUP_ROW_CAP = 10;
@@ -7936,26 +8151,19 @@ export function groupFrames(
                 sections and rows past the cap included. Beside the fold's
                 button, never inside it. */}
             {bulk && <GroupCheck select={bulk} keys={groupTaskKeys(g)} name={g.label} />}
-            <button
-              type="button"
+            <GroupToggle
               id={headId}
-              className="tasks-group-toggle"
-              aria-expanded={open}
-              // The folder's path under ~, the instant the pointer lands —
-              // `data-hint`, the row chip's own tooltip (IdentityChip), not a
-              // native `title` a second late (Akshil, 2026-10-19).
-              data-hint={g.hint}
-              onClick={() => {
+              open={open}
+              hint={g.hint}
+              label={g.label}
+              count={groupSize(g)}
+              onToggle={() => {
                 const next = new Set(collapsed);
                 if (open) next.add(k);
                 else next.delete(k);
                 setCollapsed(next);
               }}
-            >
-              {ICON_GROUP_CHEVRON}
-              <span className="tasks-group-name">{g.label}</span>
-              <span className="tasks-group-count">({groupSize(g)})</span>
-            </button>
+            />
             {/* NEW TASK IN THIS FOLDER (Akshil, 2026-10-19): shows while the
                 pointer is anywhere on the section — heading or rows — and
                 opens the card with the folder already filled in. */}

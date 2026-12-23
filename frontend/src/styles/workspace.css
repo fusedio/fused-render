@@ -197,9 +197,12 @@
 .ws-strip-bar.has-end > .ws-strip-new {
   margin-right: 0;
 }
+/* "New task" keeps Ask AI's seat, the box's far end (D1710: "don't move the
+   button"). The floor is the bordered button's own width with its margins,
+   so the 80px of D1624 still holds. */
 .ws-strip-end {
-  flex: 1 0 80px;
-  min-width: 80px;
+  flex: 1 0 100px;
+  min-width: 100px;
   display: flex;
   justify-content: flex-end;
   align-items: flex-start;
@@ -210,22 +213,32 @@
   align-items: center;
   gap: 5px;
   height: 24px;
-  margin: calc(var(--chrome-head-pad) + 2px + (var(--ws-strip-gap) + 1px) / 2) 6px 0 0;
-  padding: 0 6px;
-  border: none;
+  /* Centred in the bar's height, level with the panel head's × and ← across
+     the seam, not on the tab labels' lower line: a filled plate 2px low
+     reads as off (user, 2026-12-18). */
+  align-self: center;
+  margin: 0 8px 0 6px;
+  padding: 0 9px 0 7px;
+  /* A hairline outline and no fill (D1710; user, 2026-12-18: "i don't like
+     the dark shade on the button. can we make it borderd"): the fill comes
+     only under the pointer. */
+  border: 1px solid var(--border);
   border-radius: 6px;
-  background: none;
-  color: var(--fg-muted);
+  background: transparent;
+  color: var(--fg);
   font: inherit;
-  font-size: 12px;
+  font-size: 12.5px;
   line-height: 1;
   white-space: nowrap;
   cursor: pointer;
   transition: background-color var(--dur-fast) var(--ease-out);
 }
+.ws-strip-ask > svg {
+  color: var(--fg-muted);
+}
 .ws-strip-ask:hover:not(:disabled) {
   color: var(--fg);
-  background: rgba(var(--tint), 0.1);
+  background: rgba(var(--tint), 0.08);
 }
 /* Greyed while the panel already shows the new chat it opens (D1627). */
 .ws-strip-ask:disabled {
@@ -872,6 +885,327 @@
 }
 .ws-tab.is-active .ws-tab-notes {
   box-shadow: 0 0 0 1.5px var(--bg);
+}
+
+/* This tab's call has a new question or answer not seen yet (D1793): an
+   accent dot where the notes count sits, out of flow for the same reasons,
+   gone once the tab is shown. */
+.ws-tab-attention {
+  position: absolute;
+  top: calc(50% - 10px - 0.5px);
+  left: 26px;
+  transform: translateX(-100%);
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 1.5px var(--bg-alt);
+  pointer-events: none;
+}
+.ws-tab[data-icon-only]:not(.is-active):not(.is-pinned) > .ws-tab-attention {
+  left: calc(50% + 9px);
+}
+
+/* A page of this tab uses the camera or microphone (D1788): a small badge on
+   the icon's LOWER corner (the notes count holds the upper one), out of flow
+   for the same reasons, in the recording red: what leaves the Mac. */
+.ws-tab-capture {
+  position: absolute;
+  top: calc(50% + 1px - 0.5px);
+  left: 28px;
+  transform: translateX(-100%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 12px;
+  height: 12px;
+  border-radius: 6px;
+  background: var(--rec-bg);
+  color: var(--rec-fg);
+  box-shadow: 0 0 0 1.5px var(--bg-alt);
+  pointer-events: none;
+}
+.ws-tab.is-active .ws-tab-capture {
+  box-shadow: 0 0 0 1.5px var(--bg);
+}
+.ws-tab[data-icon-only]:not(.is-active):not(.is-pinned) > .ws-tab-capture {
+  left: calc(50% + 11px);
+}
+
+/* The chat's browser tools drive this tab (D1745): the tab's top edge in the
+   accent, inside the tab's own box so it never changes the tab's size or
+   overlaps its neighbours, on the tab whether it is shown or not. */
+.ws-tab.is-driven {
+  box-shadow: inset 0 1.5px 0 var(--accent);
+}
+
+/* Claude listens to this tab's call (D1781 / SPEC BT-26): the drive mark's
+   accent inside the tab's box, but all round and DASHED, so the two read as
+   one family and tell apart; on a driven tab too (the dashes over the solid
+   top edge). */
+.ws-tab.is-listening {
+  outline: 1.5px dashed var(--accent);
+  outline-offset: -1.5px;
+}
+
+/* CLAUDE IS LISTENING, LIVE (D1786): the panel's small view above the
+   composer while a tab listens. One quiet card in the column's width: a head
+   line (dot, words, fold, Stop), and open, two tiny levels and the last
+   lines. Folded it is the head line alone. */
+.listen-live {
+  align-self: stretch;
+  box-sizing: border-box;
+  margin: 0 0 8px;
+  padding: 6px 6px 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-alt);
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--fg-muted);
+  min-width: 0;
+}
+.listen-live.is-open {
+  padding-bottom: 8px;
+}
+.listen-live-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 24px;
+}
+.listen-live-dot {
+  flex: 0 0 auto;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.listen-live.is-listening .listen-live-dot {
+  animation: listen-live-breathe 2.4s ease-in-out infinite;
+}
+.listen-live.is-starting .listen-live-dot {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+}
+.listen-live.is-error .listen-live-dot,
+.listen-live.is-stopped .listen-live-dot {
+  background: var(--fg-muted);
+}
+@keyframes listen-live-breathe {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .listen-live.is-listening .listen-live-dot { animation: none; }
+}
+.listen-live-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--fg);
+  text-align: left;
+  cursor: pointer;
+}
+.listen-live-title.is-static {
+  cursor: default;
+}
+.listen-live-title > svg {
+  flex: 0 0 auto;
+  color: var(--fg-muted);
+}
+.listen-live-words {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.listen-live-words b {
+  font-weight: 600;
+}
+.listen-live-time {
+  color: var(--fg-muted);
+  font-variant-numeric: tabular-nums;
+}
+.listen-live-sub {
+  color: var(--fg-muted);
+}
+.listen-live-sub.is-partial {
+  opacity: 0.7;
+}
+.listen-live-sub.is-warn {
+  color: var(--warning);
+}
+.listen-live-stop {
+  flex: 0 0 auto;
+  height: 24px;
+  min-height: 0;
+  padding: 0 10px;
+  font-size: 12px;
+  line-height: 22px;
+}
+.listen-live-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px 4px 0 16px;
+  min-width: 0;
+}
+.listen-live-levels {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.listen-live-level {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.listen-live-who {
+  max-width: 160px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--fg-muted);
+}
+.listen-live-level.is-live .listen-live-who {
+  color: var(--fg);
+}
+.listen-live-track {
+  position: relative;
+  width: 36px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--border);
+  overflow: hidden;
+}
+.listen-live-fill {
+  position: absolute;
+  inset: 0;
+  border-radius: 2px;
+  background: var(--accent);
+  transform-origin: left center;
+  transition: transform 180ms ease-out;
+}
+.listen-live-note {
+  font-size: 11px;
+  color: var(--fg-muted);
+}
+.listen-live-lines {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.listen-live-lines li {
+  display: flex;
+  gap: 6px;
+  min-width: 0;
+  color: var(--fg);
+}
+.listen-live-lines li.is-partial {
+  color: var(--fg-muted);
+}
+.listen-live-line-who {
+  flex: 0 1 auto;
+  max-width: 40%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--fg-muted);
+  font-weight: 600;
+}
+.listen-live-line-text {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.listen-live-empty,
+.listen-live-hint {
+  margin: 0;
+  color: var(--fg-muted);
+}
+.listen-live-hint:not(.is-quiet) {
+  color: var(--fg);
+}
+/* The page's current speaker beside "Others" (D1787). */
+.listen-live-speaker {
+  font-weight: 400;
+}
+/* "Details" under not hearing the others (D1787): the capture's facts, quiet. */
+.listen-live-details {
+  color: var(--fg-muted);
+}
+.listen-live-details > summary {
+  cursor: pointer;
+  width: max-content;
+}
+.listen-live-details > p {
+  margin: 2px 0 0;
+}
+/* Quiet / Normal / Everything (D1800): which questions on this call get a block. */
+.listen-live-sens {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 4px 0 2px;
+}
+.listen-live-sens-label {
+  margin-right: 2px;
+}
+.listen-live-sens-opt {
+  height: 22px;
+  padding: 0 8px;
+  font: inherit;
+  font-size: 11.5px;
+  color: var(--fg-muted);
+  background: none;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  cursor: pointer;
+}
+.listen-live-sens-opt:hover,
+.listen-live-sens-opt:focus-visible {
+  outline: none;
+  color: var(--fg);
+}
+.listen-live-sens-opt.is-on {
+  color: var(--fg);
+  border-color: color-mix(in srgb, var(--accent) 60%, var(--border));
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+/* A mention of the person, what is on screen: one quiet line each. */
+.listen-live-mention,
+.listen-live-screen {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* A page of this tab shares the screen (D1785): a full outline in the
+   recording red, for as long as the share is live. It wins over the drive
+   mark: what leaves the Mac is the louder fact. */
+.ws-tab.is-sharing {
+  box-shadow: inset 0 0 0 1.5px var(--rec-bg);
+}
+
+/* Listening AND sharing (D1781 + D1785): the dashed listen outline and the red
+   share line sit on the same band, so the red wins the line; listening keeps
+   its caption ("Claude is listening to this tab" in the tab's hint). */
+.ws-tab.is-sharing.is-listening {
+  outline: none;
 }
 
 .ws-tab-label {
@@ -1657,15 +1991,18 @@ html.ws-panel-detaching * {
    face is drawn at 30 too ("reduce size of bots icons": it stood at 27 beside
    16px rings). */
 :root.ws-host.tasks-left #sidebar.sidebar-collapsed {
-  flex: 0 0 51px;
-  width: 51px;
+  flex: 0 0 47px;
+  width: 47px;
 }
 :root.ws-host.tasks-left #sidebar .claude-rail {
-  width: 51px;
+  width: 47px;
 }
+/* 46 × 36 (Akshil, 2026-12-16: "smaller icon 1px from icon, 1px from
+   padding of each of 4 sides … from 40x50 to 36x46"): a 28px seat, 9px to
+   each side of it, 4px over and under; its icon 18px. */
 :root.ws-host.tasks-left #sidebar .sidebar-rail-btn {
-  width: 30px;
-  height: 30px;
+  width: 28px;
+  height: 28px;
 }
 /* THE ICON IS 20px IN THAT 30px SEAT (D1644; owner, 2026-12-13: "have
    instead 15px padding left and right, and 10px on top and bottom, this is
@@ -1673,8 +2010,8 @@ html.ws-panel-detaching * {
    each side of it and 10px over and under, so two icons stand 20px apart.
    The seat, its wash and its hit area keep D1641's measure. */
 :root.ws-host.tasks-left #sidebar .sidebar-rail-btn > svg {
-  width: 20px;
-  height: 20px;
+  width: 18px;
+  height: 18px;
 }
 /* THE FUSED LOGO FILLS ITS SEAT (owner, 2026-12-13: "don't mess up fused
    icon, fill it"): the bar's one mark that is not an item's icon stays 30px. */
@@ -1688,13 +2025,15 @@ html.ws-panel-detaching * {
    30px head takes 28px of the column, 1px over each edge, so the rule does
    not drop 2px under the strip's. */
 :root.ws-host.tasks-left #sidebar > .sidebar-rail-btn {
+  width: 30px;
+  height: 30px;
   margin-block: -1px;
 }
 :root.ws-host.tasks-left #sidebar :is(.sidebar-rail-items, .claude-rail-chats, .claude-rail-favs, .claude-rail-bots) {
-  gap: 10px;
+  gap: 8px;
 }
 :root.ws-host.tasks-left #sidebar .claude-rail-chat > .schedule-ring {
-  transform: scale(1.25);
+  transform: scale(1.125);
 }
 :root.ws-host.tasks-left #sidebar .claude-rail-more-count {
   font-size: 12px;
@@ -1702,12 +2041,12 @@ html.ws-panel-detaching * {
 /* The face's drawing is three quarters of its box (Face's viewBox): a 28px
    box puts a 21px face in the middle of the 30px seat — as big as a ring. */
 :root.ws-host.tasks-left #sidebar .claude-rail-bot-face {
-  width: 28px;
-  height: 28px;
+  width: 26px;
+  height: 26px;
   margin: 1px;
 }
 :root.ws-host.tasks-left #sidebar .sidebar-rail-sep {
-  width: 30px;
+  width: 28px;
 }
 /* A DIVIDER STANDS 10px FROM THE ICON OVER IT AND THE ICON UNDER IT (owner,
    2026-12-13, of the rule between the starred tasks and the pinned bots:
@@ -1716,17 +2055,17 @@ html.ws-panel-detaching * {
    10px gap on each side and margins on top (4px; 10px over the faces), 19px
    and 25px from the icons; it gives 5px of each gap back. */
 :root.ws-host.tasks-left #sidebar .claude-rail .sidebar-rail-sep.is-tight {
-  margin: -5px 0;
+  margin: -4px 0;
 }
 /* The item's box — its wash and its hit area: 5px over the icon, 10px to the
    bar's edges (it was 2px and 9px round a 28px seat), and the list's clip
    gives it that 5px. */
 :root.ws-host.tasks-left #sidebar :is(.claude-rail-chat, .claude-rail-bot)::after {
-  inset: -5px -10px;
+  inset: -4px -9px;
 }
 :root.ws-host.tasks-left #sidebar :is(.claude-rail-chats, .claude-rail-favs, .claude-rail-bots) {
-  padding: 5px 0;
-  margin: -5px 0;
+  padding: 4px 0;
+  margin: -4px 0;
 }
 /* THE FAVOURITES ARE ITEMS OF THE BAR TOO (owner, 2026-12-13, of starred
    tasks standing 4px apart: "30x30px should be icon and have left and right
@@ -1734,7 +2073,7 @@ html.ws-panel-detaching * {
    and their floor (claude-rail.css `--fav-floor`) counted in this measure's
    40px rows. */
 :root.ws-host.tasks-left #sidebar .claude-rail-favs {
-  min-height: calc(var(--fav-floor, 3) * 40px);
+  min-height: calc(var(--fav-floor, 3) * 36px);
 }
 /* The list is as tall as its rows at this measure (claude-rail.css
    `--list-rows`), and NO FADE at its edges (owner, 2026-12-13: "we have fade
@@ -1742,7 +2081,7 @@ html.ws-panel-detaching * {
    items we don't have it anymore"): the inbox draws five rings and a count
    item, nothing scrolls under an edge. */
 :root.ws-host.tasks-left #sidebar .claude-rail.is-scroll .claude-rail-chats {
-  max-height: calc(var(--list-rows, 10) * 30px + (var(--list-rows, 10) - 1) * 10px + 10px);
+  max-height: calc(var(--list-rows, 10) * 28px + (var(--list-rows, 10) - 1) * 8px + 8px);
   -webkit-mask-image: none;
   mask-image: none;
 }
@@ -1778,8 +2117,8 @@ html.ws-panel-detaching * {
    item's box stands over its icon here, so the top item's held border lost
    its top line. The column gives the same 5px the sections do. */
 :root.ws-host.tasks-left #sidebar .claude-rail .sidebar-rail-items {
-  padding-block: 5px;
-  margin-block: -5px;
+  padding-block: 4px;
+  margin-block: -4px;
 }
 /* THE BAR STAYS ON A NARROW WINDOW (sidebar.css hides it under 700px): it
    carries the tasks now, and the right rail it replaces never hid. */
@@ -1805,4 +2144,36 @@ html.ws-panel-detaching * {
 }
 :root.tasks-left .modal-overlay.modal-popover.closing .modal-dialog {
   transform: translateX(-6px);
+}
+/* The ended call's line (D1792): "Call ended · Notes saved", Open notes. */
+.listen-live.is-ended .listen-live-dot {
+  background: var(--fg-muted);
+}
+.listen-live.is-ended.is-saved .listen-live-dot {
+  background: var(--success, var(--accent));
+}
+.listen-live.is-ended.is-summarising .listen-live-dot {
+  animation: listen-live-breathe 2.4s ease-in-out infinite;
+  background: var(--accent);
+}
+@media (prefers-reduced-motion: reduce) {
+  .listen-live.is-ended.is-summarising .listen-live-dot { animation: none; }
+}
+.listen-live-x {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--fg-muted);
+  cursor: pointer;
+}
+.listen-live-x:hover {
+  color: var(--fg);
+  background: color-mix(in srgb, var(--fg) 8%, transparent);
 }

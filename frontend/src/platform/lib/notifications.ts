@@ -234,7 +234,7 @@ export const TOAST_EXIT_MS = 150;
 export const MAX_RETAINED = 5;
 
 // THE STABLE MARKERS for a fused-render update row (status-popovers R3/R6).
-// `UpdateNotifier.tsx` runs two logically separate cards through the same
+// The removed `UpdateNotifier` ran two logically separate cards through the same
 // flow — a download card (available/failed) and a restart card (ready/
 // restarting/gave-up) — each raised with its OWN `familyKey`, so they never
 // collapse into one row and dismissing one never dismisses the other
@@ -249,7 +249,7 @@ export const MAX_RETAINED = 5;
 // update row first in "Needs you") both need to recognize BOTH cards as "the
 // update notification" without caring which one, so they match on this
 // prefix via `isUpdateNotification` rather than an exact `family` equality
-// check. Raw keys are exported separately so `UpdateNotifier.tsx` never has
+// check. Raw keys are exported separately so no caller has
 // to spell out (or risk drifting from) the `familyKey:` prefix
 // `messageFamily` adds.
 const UPDATE_NOTIFICATION_PREFIX = "app-update";

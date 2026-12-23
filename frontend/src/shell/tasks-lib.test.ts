@@ -1,6 +1,8 @@
 // The Tasks page's rules, without a DOM: the accordion's Show-more state, the
 // per-message unread bookkeeping, the board's drag legality, filtering, and the
 // one ordering promise the client makes (it keeps the server's).
+import type { BrowserProfile } from "@platform/lib/api";
+import { setProfilesStateForTests } from "@platform/lib/browser-profiles";
 import { describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -102,6 +104,7 @@ import {
   attentionCaption,
   needsYouCaption,
   failedCaption,
+  usageLimitCaption,
   isMessageRunning,
   isRunningNow,
   isRunningIn,
@@ -145,6 +148,7 @@ import {
   parseLaneChoices,
   parseListMemory,
   projectMatches,
+  projectName,
   projectOptions,
   relativeWhen,
   ranOffSchedule,
@@ -161,7 +165,9 @@ import {
   taskColumn,
   taskHref,
   taskChatTarget,
+  taskHomeTarget,
   taskRunIntent,
+  rowRunIntent,
   taskUnread,
   taskUnreadLabel,
   taskWhen,
@@ -1158,6 +1164,13 @@ describe("attentionCaption", () => {
       blocked_reason: "permission",
       attention: { tool: "Bash", summary: "List live Claude registry rows" },
     }))).toBe("Waiting on your approval · Bash: List live Claude registry rows");
+    // An MCP tool reads as words, never `mcp__…`.
+    expect(attentionCaption(waiting({
+      blocked_reason: "permission", attention: { tool: "mcp__fused_render__browser_click", summary: "" },
+    }))).toBe("Waiting on your approval · Browser click");
+    expect(attentionCaption(waiting({
+      blocked_reason: "permission", attention: { tool: "mcp__fused__search_UDF_files", summary: "" },
+    }))).toBe("Waiting on your approval · Search UDF files");
     // Either half alone when the other is empty, and the bare clause on neither.
     expect(attentionCaption(waiting({
       blocked_reason: "permission", attention: { tool: "Bash", summary: "" },
@@ -1228,6 +1241,16 @@ describe("failedCaption", () => {
     expect(failedCaption(task({ status: "done", failed: true }))).toBe("Run failed");
     expect(failedCaption(task({ status: "done" }))).toBe("");
     expect(failedCaption(task({ status: "in_progress" }))).toBe("");
+  });
+
+  it("carries the auto-retry suffix exactly as the usage limit's does (D1717)", () => {
+    expect(failedCaption(task({ status: "blocked", blocked_reason: "failed", auto_retry: true }))).toBe(
+      "Run failed · retries automatically",
+    );
+    expect(needsYouCaption(task({ status: "blocked", blocked_reason: "usage_limit", resumes_at: 0, auto_retry: true })))
+      .toBe("Usage limit · retries automatically");
+    expect(usageLimitCaption(task({ status: "blocked", blocked_reason: "usage_limit", resumes_at: 0, auto_retry: true })))
+      .toBe("Usage limit");
   });
 });
 
@@ -1636,6 +1659,8 @@ describe("dropLanes", () => {
       sessionId: "sess-1",
       target: "/Users/me/proj/app.py",
       messageId: "MSG-002",
+      // The prompt's transcript uuid: the server reads its full words (D1717).
+      anchor: "uuid-1",
     });
     // A pending or cancelled message is skipped — it never went, so it is not
     // what broke — and the one before it speaks.
@@ -2070,6 +2095,29 @@ describe("taskRunIntent", () => {
       const action = dropAction(upcoming([T9], { status: FAILED }), lane);
       if (action) expect(["run", "archive"]).toContain(action.kind);
     }
+  });
+});
+
+// D1716: the List row and the Board card re-run what the drag and the red
+// chat's Retry re-run — a typed message included.
+describe("rowRunIntent", () => {
+  it("re-says a typed message the way the drop does", () => {
+    const t = task({
+      status: FAILED,
+      failed: true,
+      messages: [msg({ kind: "chat", entry_id: "", body: "fix it", state: "sent" })],
+    });
+    expect(taskRunIntent(t)).toBe(null);
+    expect(rowRunIntent(t)).toMatchObject({ kind: "resay", body: "fix it", sessionId: "sess-1", label: "Re-run" });
+    expect(dropAction(t, "in_progress")).toMatchObject({ kind: "resay", body: "fix it", sessionId: "sess-1" });
+  });
+
+  it("keeps run-now and resend where taskRunIntent has them", () => {
+    const pending = upcoming([T9], { status: FAILED });
+    expect(rowRunIntent(pending)).toEqual(taskRunIntent(pending));
+    const spent = task({ status: FAILED, failed: true, messages: [msg({ state: "error", entry_id: "e1" })] });
+    expect(rowRunIntent(spent)).toMatchObject({ kind: "resend", entryId: "e1" });
+    expect(rowRunIntent(task({ status: "done" }))).toBe(null);
   });
 });
 
@@ -7726,6 +7774,37 @@ describe("taskChatTarget — the peek's chat runs where Open's does", () => {
   });
 });
 
+describe("taskHomeTarget — the panel's ← lands on the chat's own home (D1718)", () => {
+  const base = { target: "", project: "/u/Fused/canvas/custom/T", session_id: "s1" };
+  const canvas = (file: string) => ({ env: "custom" as const, name: "T", file });
+
+  it("an app folder's chat lands on the folder, not the entry page it runs on", () => {
+    const app = { project: "/u/app/a", target: "/u/app/a", entry: "/u/app/a/index.html", session_id: "s1" };
+    expect(taskChatTarget(app)).toBe("/u/app/a/index.html");
+    expect(taskHomeTarget(app)).toBe("/u/app/a");
+  });
+
+  it("a file chat lands on its file, a folder chat on its folder", () => {
+    expect(taskHomeTarget({ ...base, project: "/u/app/a", target: "/u/app/a/index.html" })).toBe("/u/app/a/index.html");
+    expect(taskHomeTarget({ ...base, project: "/u/f", target: "/u/f/" })).toBe("/u/f");
+  });
+
+  it("a canvas node's chat lands on the node the server resolved, a whole canvas's on the clone", () => {
+    expect(taskHomeTarget({ ...base, target: "/u/Fused/canvas/custom/T/hex.py", canvas: canvas("hex.py") })).toBe(
+      "/u/Fused/canvas/custom/T/hex.py",
+    );
+    expect(taskHomeTarget({ ...base, target: "/u/Fused/canvas/custom/T/", canvas: canvas("") })).toBe(
+      "/u/Fused/canvas/custom/T",
+    );
+  });
+
+  it("a node reached through a link lands on the node in the clone", () => {
+    expect(taskHomeTarget({ ...base, target: "/u/alias.py", canvas: canvas("hex.py") })).toBe(
+      "/u/Fused/canvas/custom/T/hex.py",
+    );
+  });
+});
+
 describe("taskChatDoor — a Tasks tab's press, as the workspace panel opens it (SPEC §56 WS-49)", () => {
   it("a run task's chat, on the folder its chat runs on, with its session and a message's turn", () => {
     const ran = task({ session_id: "s1", entry: "/Users/me/Desktop/fused/index.html" }, 0);
@@ -7743,5 +7822,24 @@ describe("taskChatDoor — a Tasks tab's press, as the workspace panel opens it 
   it("no conversation to open (a form's queued row): none — that press is the form's", () => {
     expect(taskChatDoor(task({ key: "pending:e2", session_id: "", status: "queued", entry_origin: "form" }, 0))).toBeNull();
     expect(taskChatDoor(task({ key: "pending:e3", session_id: "", status: "upcoming" }, 0))).toBeNull();
+  });
+});
+
+describe("a web site's folder in the Project filter (D1816)", () => {
+  const site = (profile: string) => `/ws/browser/${profile}/reddit.com`;
+  const profile = (name: string, id: string) =>
+    ({ id, name, colour: "blue", letter: name[0], path: `/ws/browser/${name}`, sites: [], site_count: 1, missing: false }) as BrowserProfile;
+
+  it("is named with its profile, so one site in two profiles reads as two, and answers a search by either", () => {
+    setProfilesStateForTests({
+      status: "ready",
+      data: { supported: true, default: "bp_1", last_used: null, profiles: [profile("Personal", "bp_1"), profile("Work", "bp_2")] },
+    });
+    expect([site("Personal"), site("Work"), "/me/code"].map(projectName)).toEqual(["Personal / reddit.com", "Work / reddit.com", "code"]);
+    expect(projectMatches(site("Work"), "work")).toBe(true);
+    expect(projectMatches(site("Work"), "personal")).toBe(false);
+    expect(projectMatches(site("Work"), "REDDIT")).toBe(true);
+    setProfilesStateForTests({ status: "idle", data: null });
+    expect(projectName(site("Work"))).toBe("reddit.com");
   });
 });

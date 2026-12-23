@@ -56,11 +56,13 @@ def _result(tool_id, text, error=True):
          "is_error": error}]}}
 
 
-def _write_run(agent, tmp_path, rows, run_id="run", chat="chat1", resumed=True):
+def _write_run(agent, tmp_path, rows, run_id="run", chat="chat1", resumed=True, file=""):
     """A run of chat `chat` (resumed from it, or its own first run)."""
     run_dir = tmp_path / "runs" / run_id
     os.makedirs(run_dir / "perm", exist_ok=True)
     meta = {"resumed_from": chat} if resumed else {"session_id": chat}
+    if file:
+        meta["file"] = file
     (run_dir / "meta.json").write_text(json.dumps(meta))
     with open(run_dir / "out.jsonl", "w", encoding="utf-8") as fh:
         for row in rows:
@@ -484,3 +486,201 @@ def test_hook_emits_no_allow_when_the_reduced_store_cannot_be_written(tmp_path, 
         tmp_path, monkeypatch, capsys, {"extra": extra, "os": {"replace": boom}})
     assert rc == 0 and out == ""
     assert [e["tool_use_id"] for e in json.loads(path.read_text())] == ["t1", "t2"]
+
+
+# -------------------------------------------------------------- risk read
+
+def _risk_stub(agent, monkeypatch, calls):
+    class Risk:
+        @staticmethod
+        def severity(tool, tool_input, **_kw):
+            calls.append(("severity", tool))
+            return "high"
+
+        @staticmethod
+        def summary(tool, tool_input, **_kw):
+            calls.append(("summary", tool))
+            return "Overwrites the remote branch."
+
+    monkeypatch.setattr(agent, "_risk_module", lambda: Risk)
+    agent._DENIED_RISK.clear()
+
+
+def _await_risk(agent, chat, tid, state="ready"):
+    for _ in range(100):
+        got = agent._denied_risk(chat, tid)
+        if got["state"] == state:
+            return got
+        time.sleep(0.02)
+    return got
+
+
+def test_denied_risk_reads_severity_then_summary_once(agent, tmp_path, monkeypatch):
+    _write_run(agent, tmp_path, [
+        _call("t1", "Bash", {"command": "git push --force origin main"}),
+        _result("t1", DENIAL % "[Git Destructive]")])
+    calls = []
+    _risk_stub(agent, monkeypatch, calls)
+    got = _await_risk(agent, "chat1", "t1")
+    assert got == {"state": "ready", "severity": "high", "summary": "Overwrites the remote branch."}
+    agent._denied_risk("chat1", "t1")
+    assert calls == [("severity", "Bash"), ("summary", "Bash")]
+
+
+def test_denied_risk_without_a_score_is_failed(agent, tmp_path, monkeypatch):
+    _write_run(agent, tmp_path, [
+        _call("t1", "Bash", {"command": "ls"}), _result("t1", DENIAL % "[X]")])
+
+    class Risk:
+        @staticmethod
+        def severity(tool, tool_input, **_kw):
+            return None
+
+    monkeypatch.setattr(agent, "_risk_module", lambda: Risk)
+    agent._DENIED_RISK.clear()
+    assert _await_risk(agent, "chat1", "t1", "failed")["state"] == "failed"
+
+
+def test_denied_risk_refuses_a_call_the_classifier_did_not_refuse(agent, tmp_path):
+    _write_run(agent, tmp_path, [_call("t1", "Bash", {"command": "ls"})])
+    assert "error" in agent._denied_risk("chat1", "t1")
+
+
+def test_a_failed_denied_risk_read_is_tried_again_later(agent, tmp_path, monkeypatch):
+    _write_run(agent, tmp_path, [
+        _call("t1", "Bash", {"command": "ls"}), _result("t1", DENIAL % "[X]")])
+    answers = [None, "high"]
+
+    class Risk:
+        @staticmethod
+        def severity(tool, tool_input, **_kw):
+            return answers.pop(0)
+
+        @staticmethod
+        def summary(tool, tool_input, **_kw):
+            return "Does a thing."
+
+    monkeypatch.setattr(agent, "_risk_module", lambda: Risk)
+    agent._DENIED_RISK.clear()
+    assert _await_risk(agent, "chat1", "t1", "failed")["state"] == "failed"
+    # still inside the retry window: the failure stands
+    assert agent._denied_risk("chat1", "t1")["state"] == "failed"
+    agent._DENIED_RISK[("chat1", "t1")]["failed_at"] = 0
+    assert _await_risk(agent, "chat1", "t1")["severity"] == "high"
+
+
+def test_an_evicted_denied_risk_entry_does_not_kill_the_worker(agent, monkeypatch):
+    agent._DENIED_RISK.clear()
+    key = ("chat1", "t1")
+
+    class Risk:
+        @staticmethod
+        def severity(tool, tool_input, **_kw):
+            agent._DENIED_RISK.clear()      # evicted while the model call was out
+            return "low"
+
+        @staticmethod
+        def summary(tool, tool_input, **_kw):
+            return "x"
+
+    monkeypatch.setattr(agent, "_risk_module", lambda: Risk)
+    got = {"state": "pending", "severity": "", "summary": ""}
+    agent._DENIED_RISK[key] = got
+    agent._denied_risk_worker(got, "Bash", {"command": "ls"})
+    assert got["state"] == "ready"
+
+
+def test_denied_risk_reads_the_code_the_command_runs(agent, tmp_path, monkeypatch):
+    proj = tmp_path / "proj"
+    proj.mkdir()
+    (proj / "wipe.py").write_text("print('wiping')\n")
+    _write_run(agent, tmp_path, [
+        _call("t1", "Bash", {"command": "python wipe.py"}), _result("t1", DENIAL % "[X]")],
+        file=str(proj))
+    seen = []
+
+    class Risk:
+        @staticmethod
+        def severity(tool, tool_input, **kw):
+            seen.append(("severity", kw))
+            return "high"
+
+        @staticmethod
+        def summary(tool, tool_input, **kw):
+            seen.append(("summary", kw))
+            return "Wipes things."
+
+    monkeypatch.setattr(agent, "_risk_module", lambda: Risk)
+    agent._DENIED_RISK.clear()
+    assert _await_risk(agent, "chat1", "t1")["state"] == "ready"
+    (_, sev_kw), (_, sum_kw) = seen
+    assert sev_kw == sum_kw
+    assert "print('wiping')" in sev_kw["code"]
+    assert sev_kw["context"] == "working directory: %s" % proj
+
+
+def test_a_card_risk_read_gets_the_same_code_and_leaves_it_out_when_unreadable(agent, tmp_path, monkeypatch):
+    proj = tmp_path / "proj"
+    proj.mkdir()
+    (proj / "wipe.py").write_text("print('wiping')\n")
+    run_dir = _write_run(agent, tmp_path, [], file=str(proj))
+    seen = []
+
+    class Risk:
+        @staticmethod
+        def severity(tool, tool_input, **kw):
+            seen.append(kw)
+            return "medium"
+
+        @staticmethod
+        def summary(tool, tool_input, **kw):
+            seen.append(kw)
+            return "Runs a script."
+
+    monkeypatch.setattr(agent, "_risk_module", lambda: Risk)
+    perm_dir = str(run_dir / "perm")
+    agent._risk_worker(perm_dir, "p1", "Bash", {"command": "python wipe.py"})
+    agent._risk_worker(perm_dir, "p2", "Bash", {"command": "python missing.py"})
+    assert "print('wiping')" in seen[0]["code"] and seen[0] == seen[1]
+    assert "code" not in seen[2] and seen[2] == seen[3]
+    assert seen[2]["context"] == "working directory: %s" % proj
+
+
+def test_a_card_decided_by_a_rule_still_gets_the_script_body_and_the_rule(agent, tmp_path, monkeypatch):
+    proj = tmp_path / "proj"
+    proj.mkdir()
+    (proj / "wipe.sh").write_text('rm -rf "$HOME/does-not-exist-xyz"\n')
+    run_dir = _write_run(agent, tmp_path, [], file=str(proj))
+    seen = []
+
+    class Risk:
+        @staticmethod
+        def severity(tool, tool_input, **kw):
+            seen.append(kw)
+            return "high"
+
+        @staticmethod
+        def summary(tool, tool_input, **kw):
+            seen.append(kw)
+            return "Wipes."
+
+    monkeypatch.setattr(agent, "_risk_module", lambda: Risk)
+    agent._risk_worker(str(run_dir / "perm"), "p1", "Bash", {"command": "bash wipe.sh"})
+    assert "does-not-exist-xyz" in seen[0]["code"] and seen[0] == seen[1]
+    assert "recursive delete" in seen[0]["context"]
+
+
+def test_a_host_call_folder_is_where_the_card_code_is_read(agent, tmp_path, monkeypatch):
+    proj = tmp_path / "proj"
+    (proj / "sub").mkdir(parents=True)
+    (proj / "package.json").write_text('{"scripts": {"clean": "echo ROOT-CLEAN"}}')
+    (proj / "sub" / "package.json").write_text('{"scripts": {"clean": "echo SUB-CLEAN"}}')
+    run_dir = _write_run(agent, tmp_path, [], file=str(proj))
+    got = agent._risk_kwargs(str(run_dir), "Bash", {"command": "npm run clean", "_cwd": str(proj / "sub")})
+    assert "SUB-CLEAN" in got["code"] and "ROOT-CLEAN" not in got["code"]
+    assert got["context"].startswith("working directory: %s" % (proj / "sub"))
+    got = agent._risk_kwargs(str(run_dir), "Bash", {"command": "npm run clean"})
+    assert "ROOT-CLEAN" in got["code"]
+    # a folder outside the run's folder is not read from
+    got = agent._risk_kwargs(str(run_dir), "Bash", {"command": "npm run clean", "_cwd": str(tmp_path)})
+    assert "code" not in got

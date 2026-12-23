@@ -80,7 +80,11 @@ const NAMED: [TroubleKind, RegExp][] = [
   // name neither Claude nor /login. NOT the bare "failed to authenticate"
   // they open with: a mount or a tool says that about its own credentials.
   ["login", /please run \/login|invalid api key|oauth session expired|login reached its time limit/i],
-  ["limit", /usage limit|session limit|your 5-hour limit|weekly limit/i],
+  // "hit your <X> limit": the per-model sentence ("You've hit your Fable
+  // limit · … Switch to another model to continue."), which names a model.
+  // Never "… rate limit" (a 429, a break). The same pattern as quota.ts
+  // `HIT_YOUR_LIMIT` and the server's `_HIT_LIMIT_RE` (D1707).
+  ["limit", /usage limit|session limit|your 5-hour limit|weekly limit|\bhit your ([\w .-]{1,40}?)(?<!\brate) limit\b/i],
   ["notfound", /claude code isn'?t installed|claude cli not found|claude not found/i],
 ];
 

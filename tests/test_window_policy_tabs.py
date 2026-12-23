@@ -4,6 +4,8 @@ host window (fused_render/window_policy.py — pure, so pinned on any platform).
 import json
 import pathlib
 import re
+import shutil
+import subprocess
 
 import pytest
 
@@ -67,6 +69,7 @@ def test_the_channel_names_match_the_frontend():
     assert f'WS_NATIVE_HANDLER = "{wp.WORKSPACE_HANDLER_NAME}"' in src
     assert f'WS_NATIVE_OPEN_EVENT = "{wp.WORKSPACE_OPEN_EVENT}"' in src
     assert f'WS_NATIVE_REOPEN_EVENT = "{wp.WORKSPACE_REOPEN_EVENT}"' in src
+    assert f'WS_NATIVE_CLOSE_EVENT = "{wp.WORKSPACE_CLOSE_EVENT}"' in src
 
 
 def test_a_new_window_verdict_is_a_tab_only_in_a_host_and_only_for_a_page():
@@ -150,12 +153,47 @@ def test_a_quote_in_the_path_cannot_break_out():
     ("window:", ("ignore", None)),
     ("window://evil.example/x", ("ignore", None)),
     ("reopen", ("reopen", None)),
+    ("close", ("close", None)),
     ("dark", ("ignore", None)),
     (None, ("ignore", None)),
     ({"open": "/x"}, ("ignore", None)),
 ])
 def test_workspace_message(body, verdict):
     assert wp.workspace_message(body, PORT) == verdict
+
+
+@pytest.mark.parametrize("url, many", [
+    (f"{APP}/home?_tabs=%2Fhome,.", True),
+    (f"{APP}/apps/x?q=1&_tabs=%2Fhome,!.,%2Ftasks", True),
+    (f"{APP}/home", False),
+    (f"{APP}/home?_tabs=.", False),
+    (f"{APP}/home?_tabs=%2Fa%2Cb", False),   # a comma inside one tab's address
+    (f"{APP}/explorer/embed/a.html?x=1,2", False),
+    (None, False),
+])
+def test_an_address_that_lists_more_than_one_tab(url, many):
+    assert wp.lists_tabs(url) is many
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="runs the script in node")
+@pytest.mark.parametrize("taken, search, posts", [
+    (True, "", []),                                # the host took it
+    (False, "", ["close"]),                        # Home alone
+    (False, "?_tabs=.", ["close"]),
+    (False, "?_tabs=%2Fhome,.", []),               # still booting, or its page failed
+    (False, "?a=1&_tabs=%2Fhome,%2Ftasks", []),
+])
+def test_the_close_script_never_hands_back_a_strip_of_tabs(taken, search, posts):
+    prelude = (
+        "const posts=[];globalThis.location={search:%s};"
+        "globalThis.CustomEvent=class{constructor(t){this.type=t}};"
+        "globalThis.window={dispatchEvent:e=>{if(e.type!==%s)throw 1;return %s},"
+        "webkit:{messageHandlers:{%s:{postMessage:m=>posts.push(m)}}}};"
+    ) % (json.dumps(search), json.dumps(wp.WORKSPACE_CLOSE_EVENT), json.dumps(not taken),
+         wp.WORKSPACE_HANDLER_NAME)
+    out = subprocess.run(["node", "-e", prelude + wp.host_close_script() + "console.log(JSON.stringify(posts))"],
+                         capture_output=True, text=True, check=True, timeout=30)
+    assert json.loads(out.stdout) == posts
 
 
 def test_the_reopen_script_hands_an_unheard_press_back():

@@ -596,6 +596,9 @@ def test_sidebar_pulse_is_the_compact_projection_of_the_task_rows(
         # The rail's favourites (2026-11-03): the card star and its open card
         # — and when it was starred (2026-11-05), the favourites' sort key.
         "starred", "starred_open", "starred_at",
+        # A web chat's profile and site (2026-12-21, D1742): the rail names it
+        # and opens its tab off the pulse.
+        "web",
     )
     # What the finished/needs-input notice titles a task by (the newest user
     # message unless renamed): riding only when the row has them.
@@ -2039,8 +2042,8 @@ def test_a_windowed_message_is_the_whole_task_message(client, tmp_path):
     assert item["task_key"] == "pending:e1"
     assert set(item["message"]) == {
         "message_id", "kind", "body", "at", "ran_at", "state", "turn_at",
-        "unread", "limited", "entry_id", "template_id", "turn", "anchor", "immediate",
-        "queue_at"}
+        "unread", "limited", "limit_resets_at", "entry_id", "template_id",
+        "turn", "anchor", "immediate", "queue_at"}
     assert item["message"]["kind"] == "scheduled"
     assert item["message"]["message_id"] == "MSG-001"
     assert item["message"]["entry_id"] == "e1"

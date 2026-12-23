@@ -140,28 +140,6 @@ body.embed .schedule-page {
   --tasks-list-bleed: 0px;
 }
 
-.schedule-page > .schedule-header h1 {
-  margin: 0;
-}
-
-/* SHORT WINDOWS DROP THE PAGE TITLE (Workspace scope, Unit 7). Under about
-   480px of height the "Tasks" h1 is a row of the viewport spent on a word the
-   tab already says, and the rows are what the height is for. Visually hidden
-   rather than removed, so the page keeps its heading for a screen reader. The
-   group headers are a different element and stay. */
-@media (max-height: 480px) {
-  .schedule-page > .schedule-header {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    margin: 0;
-    padding: 0;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-}
-
 .schedule-page > .prefs-section.schedule-main {
   flex: 1 1 auto;
   min-height: 0;
@@ -3171,6 +3149,45 @@ input.schedule-when-field {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* A WEB CHAT'S PILL, `Profile / site` (IdentityChip `site`, D1816): the task
+   head's joined crumb, as one word. As wide as its two names, up to the rail
+   hover row's own cap (tasks.css `.hint-row-place.is-web`). Short of room the
+   profile gives first, in its middle when it is long (`.mid-name`,
+   claude-rail.css); the site only once the profile is at its least. */
+.schedule-tv-id-name.is-joined {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  max-width: 260px;
+}
+/* The pill's own gap spaces the dot. */
+.schedule-tv-id > .place-profile-dot {
+  margin-right: 0;
+}
+.schedule-tv-id-part {
+  display: inline-flex;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+}
+.schedule-tv-id-part.is-place {
+  flex-shrink: 1000;
+  min-width: 2.5ch;
+}
+.schedule-tv-id-part .mid-name {
+  min-width: 0;
+}
+/* A name that is not split ends in an ellipsis. */
+.schedule-tv-id-part .mid-name:not(:has(> .mid-name-head)) {
+  display: block;
+  text-overflow: ellipsis;
+}
+.schedule-tv-id-slash {
+  flex: 0 0 auto;
+  margin: 0 3px;
+  opacity: 0.7;
 }
 
 /* -- Toolbar: search + status filter ------------------------------------------

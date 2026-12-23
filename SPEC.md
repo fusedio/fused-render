@@ -648,7 +648,7 @@ const page = await fused.runPython("./reader.py",
 
 ## 12. macOS Distribution (DMG) — M3
 
-Distribute as a DMG containing a menu-bar app. On macOS the UI lives in the app's own windows — `NSWindow` + `WKWebView` on the in-process server (`fused_render/mac_window.py`, decisions in `window_policy.py`): one shell window at launch, and a new window for what would have been a new tab (`target=_blank`, `window.open`, ⌘-click, a Finder open, a deep link) — with tabs on (§56), a tab of a host window instead (WS-52). External links go to the default browser; "Open in Browser" (title bar, View menu, popover) still hands the current page to it. Linux stays browser-based. Should the window manager fail to build, every surface falls back to a browser tab.
+Distribute as a DMG containing a menu-bar app. On macOS the UI lives in the app's own windows — `NSWindow` + `WKWebView` on the in-process server (`fused_render/mac_window.py`, decisions in `window_policy.py`): one shell window at launch, and a new window for what would have been a new tab (`target=_blank`, `window.open`, ⌘-click, a Finder open, a deep link) — with tabs on (§56), a tab of a host window instead (WS-52). External links go to the default browser — with browser tabs on (§58), a tab of the host window they were pressed in; "Open in Browser" (title bar, View menu, popover) still hands the current page to it. Linux has native windows through the WebKitGTK host (`docs/LINUX_DESKTOP_SPEC.md`), with browser tabs (§58) as an extra WebKit view in each window; without a display or the toolkit it stays browser-based. Should the window manager fail to build, every surface falls back to a browser tab.
 
 - **DM-1** **DECIDED (v2, D33):** the `.app` is built by **py2app** from a framework-build python (Homebrew `python@3.12`, bootstrapped by the build script). py2app ships a real re-invokable interpreter in-bundle (`Contents/MacOS/python`) — `sys.executable` subprocess executor works unchanged — and its compiled stub gives proper LaunchServices/AppKit process identity (the earlier hand-rolled bash-shim caused flaky NSStatusItem behavior under Finder launches).
 - **DM-2** **DECIDED:** user `runPython` code executes on the **bundled interpreter only**. `[bundled]` is the dev-install list and the Linux shipping list; on macOS py2app **copies** only what `scripts/setup_py2app.py` names — which now DERIVES that list from the installed distributions and excludes nothing, so both platforms ship the whole extra (D176). `BUNDLED_EXCLUDED` is empty but stays as the mechanism: a `[bundled]` distribution the bundle does not carry must be named there with its measured cost, never merely absent. "Is this dependency available?" therefore has one answer today, and `tests/test_bundle_contents.py` is what keeps it that way — the templates that genuinely need an install declare dependencies **outside** `[bundled]` (`pyproj`, `imagecodecs`, `py360convert`, `pypandoc-binary`, and since D276 the geo/PDF stacks named below), which is what exercises the install loader on a shipped build. **The extra is a size budget, not a wish list (D276).** It ships preinstalled: numpy, pandas, pyarrow, duckdb, pillow, openpyxl, requests, httpx, msgpack, python-pptx, drain3, botocore, google-auth, the `fused` engine + the core `dependencies`. It deliberately does NOT ship polars (197.0 MB, imported by nothing in the product), scipy (70.3 MB), matplotlib (25.0 MB), pymupdf + pikepdf (68.9 MB) or the geo stack geopandas/rasterio/rio-tiler/shapely/zarr and their exclusive transitives (180.1 MB) — 541.9 MB removed, taking the installed set from 954.3 MB to 412.4 MB (D276 states the measurement method; absolutes are only comparable against it, deltas against anything). Those live in the `pyproject.toml` of each template that imports them (`map`, `vector`, `geometry_editor`, `pdf_studio`) or in the venv a daemon manages itself (`geotiff`, `netcdf`, `zarr_aoi`, `pyramid`, D174), and are installed on first render through PY-18 — `map`'s environment resolves to 472.8 MB on that same measure, since a declaration is the complete list (D172) and it additionally carries duckdb + requests for the user-supplied Python targets `worker.py` executes in-process. **The unit of that decision is the FOLDER, not the wheel** (PY-16): `fpdf2` stays in the extra at a measured 14.1 MB precisely because moving it would have put all of `excel` and `slides` behind a project venv, gating every `.xlsx`/`.csv`/`.pptx` on a first-render install of packages the app already ships. **The built-in executor cannot honour any of this** — it owns no venv machinery (D174) — so `executor.explain_missing_module` replaces a bare `ModuleNotFoundError` with one naming the folder, its manifest, the missing distributions and both fixes, whenever the failed import resolves to something that folder declares. At FAILURE time, never before the run: a pre-flight refusal keyed on the folder's state breaks every stdlib-only entry point in a folder that declares one heavy optional dependency (`geotiff`'s `ensure()`, `model_card`'s `inspect_model.py`, `pano`, `docs`, `latex`), and an AST pre-scan would refuse the lazy imports that make `pdf_studio`'s `health` action answerable while its venv builds. That obligation is enforced in both directions: a template may not declare what the bundle already ships (`test_a_declaration_is_needed_for_what_the_MACOS_BUNDLE_lacks`) and MUST declare what it does not (`test_a_template_declares_whatever_the_app_does_not_ship`), and a documented library list may not promise a library the app lacks (`test_the_documented_library_list_only_promises_what_ships`, over `skills/fused-render-authoring/SKILL.md` — the Learn page's own table was the second copy that test pinned until the learn content left the app, D419). Removing from the extra rather than excluding from the bundle is the deliberate choice: `BUNDLED_EXCLUDED` would have shrunk macOS alone and left Linux carrying what the extra still promised — D176's defect in the other direction. py2app note: these are force-copied via `packages` — the executor imports them only in child processes, so import tracing can't see them. **The standard library ships WHOLE** (D305): py2app freezes only the stdlib its modulegraph reaches from `app_entry.py`, and that subset is inherited by every environment built on the bundled interpreter (PY-18) — a DMG shipped without `filecmp`, and an MLX load died inside transformers with a message about the model. `setup_py2app.STDLIB_EXCLUDED` names the few omissions with reasons (tkinter and turtle, idlelib, turtledemo, ensurepip, lib2to3, antigravity, this), and `build_dmg.sh` §4b-ter fails the build when either the bundled interpreter OR a venv built on it cannot import what that list says ships. This holds under the fused engine too: a script whose folder declares no `pyproject.toml` runs on that same interpreter (PY-17), and only a folder that declares one gets an environment of its own (PY-16/PY-18).
@@ -658,7 +658,7 @@ Distribute as a DMG containing a menu-bar app. On macOS the UI lives in the app'
 - **DM-6** **DECIDED (v2, D35):** DMG built by **dmgbuild** (app + Applications symlink, UDZO) orchestrated by `scripts/build_dmg.sh`; ~270 MB compressed.
 - **DM-7** `fused_render/app.py`: menu-bar entry point (uvicorn on a daemon thread); py2app entry = `scripts/app_entry.py`; build spec = `scripts/setup_py2app.py`. CLI (`fused-render`) remains for dev.
 - **DM-9** **Quit is an ordered teardown that ends in `os._exit`, never in AppKit's termination (D357).** Every surface — the popover/tray Quit, the `fused-render://relaunch` deep link, and AppKit's own Dock-menu Quit / ⌘Q / logout-restart (via an `applicationShouldTerminate:` added to rumps' delegate class) — funnels through `app.begin_quit`, which claims exactly ONE teardown under `_quit_lock`, removes the pidfile on the calling thread, and runs `quit_teardown` off the AppKit main thread in a fixed order: drain the server → close duckdb (the reader's stashed HTTP connection AND duckdb's default connection). Each step is independently guarded, and the whole thing is bounded by `QUIT_HARD_DEADLINE_S`, DERIVED from the imported budgets of the steps it waits on — an app that cannot be quit is worse than one that quits with a step skipped. When the teardown finishes (or that deadline fires) the shared `quit_ready` event is set and the process dies via `app.hard_exit` → a bounded log flush (`logging.shutdown()` on a daemon thread, joined for `QUIT_LOG_FLUSH_S`) + `os._exit`. Work that must complete before the process can die cannot be sequenced after `begin_quit` returns — a teardown with nothing to unmount can finish first — so it hangs off `begin_quit`'s `on_claim` hook, which runs inside the claim; the `fused-render://relaunch` spawn is the one caller. It must NOT die via `-[NSApplication terminate:]`/`exit()`: that runs `__cxa_finalize` over every dylib's static destructors with the GIL released (pyobjc drops it for the ObjC call), and a native extension's C++ global touching the Python C-API on the way out aborts the process after a teardown that fully succeeded (INCIDENT 2026-07-29 and 2026-08-19; D357 has the measurements). Skipping atexit and Python finalization is sound precisely because the teardown above is the shutdown. The AppKit hook still answers `NSTerminateLater` so the teardown stays off the main thread; `replyToApplicationShouldTerminate:` survives only as the last resort for a hard exit that somehow returned.
-- **DM-10** **The macOS windows' engine is a per-window choice (D1408, default Chromium since D1415).** With `chromium_windows_enabled` on (the default; `false` opts out) and the CEF engine ready on disk and loaded into the process, a NEW window's content view is an `FRChromiumView` (`fused_render/chromium`) instead of a `WKWebView`; the NSWindow, main menu, Dock, titlebar buttons, focus-or-open and saved frames are the same code, and `window_policy` answers the same questions for both engines. Anything short of "on, ready, loaded" is WebKit. The menu-bar dock, launcher, pinned popover and recording pill are never behind this switch. The arm64 DMG ships the engine at `Contents/Frameworks/FusedChromium/`, built from `fused_render/chromium/native` by `build_dmg.sh` against the CEF `manifest.json` names; nothing is downloaded or pinned separately, and a host without one (Intel, a dev checkout without `FUSED_RENDER_CHROMIUM_ENGINE_DIR`) is WebKit. It starts once per process and stops at quit.
+- **DM-10** **The macOS windows' engine is a per-window choice (D1408, default Chromium since D1415).** With `chromium_windows_enabled` on (the default; `false` opts out; no row since D1801: the Browser switch forces it on) and the CEF engine ready on disk and loaded into the process, a NEW window's content view is an `FRChromiumView` (`fused_render/chromium`) instead of a `WKWebView`; the NSWindow, main menu, Dock, titlebar buttons, focus-or-open and saved frames are the same code, and `window_policy` answers the same questions for both engines. Anything short of "on, ready, loaded" is WebKit. The menu-bar dock, launcher, pinned popover and recording pill are never behind this switch. The arm64 DMG ships the engine at `Contents/Frameworks/FusedChromium/`, built from `fused_render/chromium/native` by `build_dmg.sh` against the CEF `manifest.json` names; nothing is downloaded or pinned separately, and a host without one (Intel, a dev checkout without `FUSED_RENDER_CHROMIUM_ENGINE_DIR`) is WebKit. It starts once per process and stops at quit. **The engine is CEF 150 built with the proprietary codecs (H.264, AAC, HEVC play), a third-party tarball pinned by SHA-256 in the manifest as an interim step (D1761). It needs the manifest's `min_macos` (12.0); on an older Mac `chromium.status()` is `unsupported` ("needs macOS 12.0"), the framework is never loaded and every window is WebKit — so no browser tabs (§58) — while the app itself keeps its own floor.** Its helpers run in Chromium's macOS sandbox when the host's main bundle contains the engine (the shipped app); any other host (a dev checkout) or `FR_NO_SANDBOX=1` runs them unsandboxed, and the start log says which, once (D1761).
 - **DM-8** **Finder integration:** `CFBundleDocumentTypes` — `.parquet` rank Default, html + all template extensions rank Alternate (never steals user defaults, appears in Open With). Double-clicked files reach the app via the delegate's `application:openFiles:` (implemented by adding the method to rumps's delegate class); each file opens in a window of its own at `/explorer/view/<path>` (a `.fused` at its embed URL, D390) — while the app runs with a tabs host window open, a tab of it instead (§56 WS-52; the `.fused` embed keeps its window). Startup ordering: AppKit run loop starts first, server boots in the background after — the home-vs-file decision happens at server-ready, long after any launch document event has arrived, so a file double-click cold launch opens exactly the file window (no stray Home window). Each app and file remembers its own window frame (`window_policy.frame_autosave_name`); a second window of the same thing cascades from the first.
 
 ## 12b. Milestones
@@ -9014,7 +9014,7 @@ an AI Models page that could say what was on disk but not what was *running*.
   `llama-cpp-python` found roughly a coin flip's worth intact (4 of 16), every
   failure with a sha256 matching its own published digest, root-caused to
   upstream issue #1650 (the release job's own artifact-merge step, corrupting
-  wheels that built cleanly). The pin (`0.3.29`) is the newest release where
+  wheels that built cleanly). The pin (`0.3.38`) is the newest release where
   every platform tag this runner ships — macOS arm64 and both `manylinux_2_17`
   tags and `win_amd64` — passes a `zipfile.testzip()` audit, not the newest
   release that resolves; `llamacpp_text/pyproject.toml` carries the full
@@ -9048,7 +9048,7 @@ an AI Models page that could say what was on disk but not what was *running*.
   template reads
   `Llama._model.token_get_text`/`add_bos_token`, not the public `Llama`
   surface** — `Llama` itself has no `token_get_text` at all, verified
-  against the installed 0.3.29, and `add_bos_token` decides whether
+  against the installed 0.3.38, and `add_bos_token` decides whether
   `create_completion` will prepend BOS itself; the rendered `bos_token` is
   therefore left EMPTY whenever it will, so a template that also spells it
   out cannot double it. `formats.py` gains a DECISIVE branch, but presence
@@ -9075,7 +9075,7 @@ an AI Models page that could say what was on disk but not what was *running*.
   linked `libggml-metal.dylib`) and the maintainer publishes a separate
   `vulkan` index with no ROCm/HIP index alongside it, making Vulkan the one
   path that reaches both vendors. That index publishes wheels for exactly
-  two platform tags at the shared `0.3.29` pin —
+  two platform tags at the shared `0.3.38` pin —
   `manylinux2014_x86_64.manylinux_2_17_x86_64` and `win_amd64`, audited by
   D411's own method and passing — so `registry._vulkan` refuses every other
   architecture outright. Where it differs from `_cuda`/`_rocm` is WHY a
@@ -9167,7 +9167,7 @@ an AI Models page that could say what was on disk but not what was *running*.
   come from the maintainer's GitHub Pages index rather than PyPI, where 4 of 16
   audited macOS arm64 releases fail `testzip()`. What makes it affordable is that
   the failure is loud and at install time (`uv sync` reports it verbatim through
-  PY-18), the pinned `0.3.29` Linux wheels were verified intact and
+  PY-18), the pinned `0.3.38` Linux wheels were verified intact and
   working, and macOS arm64 — where the audit's failures were — still resolves to
   `mlx-text` ahead of this row. Second, `llamacpp-text-vulkan` is now the only
   GPU text path on Linux/AMD, and its `_offload_schedule` over-commit backoff is
@@ -10369,6 +10369,19 @@ an AI Models page that could say what was on disk but not what was *running*.
   worker reports every question whose sequence hit the ceiling as a D633-style
   entry in the reply's `warnings[]` (`{type: "other", message: "…state was cut to
   N tokens…"}`) — `usage.inputTokens` sitting at the ceiling is the other tell.
+- **AI-31a** **Typed decisions off Apple Silicon (D1804).** One more
+  runner serves `DECISIONS`: `laya-onnx` (ONNX Runtime on CPU), registered
+  after `laya-mlx` and implemented in `runners/laya_onnx.py` (folder
+  `laya_onnx/`, a worker shell plus a `pyproject.toml`; no PyTorch). The agent is `laya_mlx.agent.Agent` minus the
+  MLX model with `forward` answered by an `InferenceSession`, so answers match
+  the MLX runner's; `laya-mlx>=0.12,<0.13` is pinned for that reason. Weights are
+  `onnx-community/laya-ONNX` (English, 512 tokens, `recommended`) and
+  `onnx-community/laya-multilingual-ONNX` (1024 tokens), fp16 graph only;
+  `formats.is_laya_onnx_snapshot` (a `laya` config section plus an `onnx/`
+  folder) claims them for `laya-onnx` and not for `onnx-embed`. The
+  Hub gate is tag `laya` with library `transformers.js`. The `metadata.runner`
+  of a decide reply names the runner that answered. No GPU row (CUDA, ROCm,
+  WebGPU/Vulkan).
 - **AI-32** **`text-to-speech` capability and `fused.ai.speech({text, ...})` verb,
   Qwen3-TTS through `mlx-audio` (D1306).** One LOCAL runner, `mlx-audio-tts`
   (Apple Silicon, own venv). The Hub tag is format-gated like AI-31: a snapshot
@@ -13675,7 +13688,11 @@ off side.
   tab shows its right neighbour, else its left — Home when it was the last.
   ⌘W while Home is the page does nothing while the strip has tabs (one press
   must not close the window and every tab with it); with Home the only tab,
-  ⌘W is the window's own Close.
+  ⌘W is the window's own Close. In the macOS app ⌘W is File → Close Tab and
+  ⌘⇧W File → Close Window (D1820). In every desktop window a ⌘W no document
+  of the page took (an app's own page in a tab has the keyboard, nothing has)
+  asks the host the same, a strip still booting holds it, and a held-down ⌘W
+  is one press. An app's own run window has no tabs: ⌘W closes it.
 - **WS-7 A pinned tab stays on its page.** A pinned tab's frame (Home's
   always) never leaves its page: a hop from it to any other page — a
   subfolder and a section's other tab too, which an unpinned tab keeps
@@ -13788,11 +13805,25 @@ off side.
   query changes from outside it (a ring, Back), never on its own writes. Its
   composer is the full card always — it never folds to the idle line, with
   the keyboard in it or not (D1558) — so switching tasks or clicking into a
-  tab never resizes the transcript above it. With no session on the active
-  tab's own target, its Recent chats are the rail's two sections: the open
-  file's chats (five, then "See more") then its folder's others, or the
-  selected node's then the canvas's (each "Recent chats · <name>"); a folder, an app page
-  and a whole canvas keep one list (D1682).
+  tab never resizes the transcript above it. With no session, its
+  Recent chats are a project view (D1819), as in every Claude home and the
+  New task card's landing: on the active tab's own target, the open file's or
+  the selected node's chats first (D1682); then the folder's or canvas's own,
+  each headed "Recent chats · <name>"; then one section per folder below it
+  that is some chat's project, under the Tasks page's own group heading, which
+  folds it: its name, its parent's path from here ("app2 /Fused/apps"; the
+  name alone for a direct child and inside a browser profile) and its count,
+  a door to the folder beside it while the pointer is on the section. A web
+  chat's project is its site's folder (`reddit.com`, its door the site's tab;
+  its profile's name beside it from outside the profile); one that lives in
+  the profile's folder is the profile's own (BT-16). A project
+  starts folded when it has had no activity for seven days and has nothing
+  running or waiting on the reader, archived chats aside; a fold made by hand holds while the place
+  is on screen. An open section shows five chats, then "See more", which
+  shows the rest in place; the place's own section, alone on the list, shows
+  all. Up and down walk the headings and the rows. Rows are in the Tasks
+  page's order, the projects in the order of their top rows; archived chats
+  come last and are counted, and an empty section is not drawn.
 - **WS-19 The other view.** Mode: the file drawn in that mode, its head the
   hide and a title at the task head's height. (Bots was one until it became
   a tab, WS-50.)
@@ -14093,7 +14124,9 @@ off side.
   gone"). Then "+ New app" (the sidebar's composer in the window's modal)
   and "+ Canvas" (the Canvases page); a hairline; Apps, Canvases (only where
   the Canvases section is on), Recent files, Favourites, each an icon, its
-  name and a ›, with a submenu behind it (D1575). No page rows (Home, Tasks,
+  name and a ›, with a submenu behind it (D1575). Where web pages open as
+  tabs (§58, BT-2) the strip's menu ends with "Browser", a row with no list
+  behind it: a blank browser tab. No page rows (Home, Tasks,
   Bots, AI Models and Community are the rail's) and no Settings. A
   submenu's first row is a search field that filters that list, then every
   row of the kind in the page's
@@ -14475,7 +14508,7 @@ off side.
   restore); ONE such death restores again next time (a force-quit or a kill
   in the first seconds is no crash loop), and only after TWO in a row does a
   launch skip the restore and open Home, its windows going on the recently
-  closed list (WS-60) so Reopen Closed Window / ⌥⇧T bring them back — a
+  closed list (WS-60) so Reopen Closed Window / ⌘⇧T bring them back — a
   skipped session is never lost (one the list could not take holds the
   file, unsaved over, until it can). Each window comes back at its size and
   place (its frame is saved with its path, clamped to a visible screen). A window the restore reopens leaves the recently closed list
@@ -14549,16 +14582,16 @@ off side.
   it with its host path, its whole strip. The app closing its windows to
   quit, relaunch, switch engines or turn windows off adds nothing, nor does
   a tab the host closes on its own (a tab yielding to another on its page).
-- **WS-61 Reopen** (D1593). ⌥⇧T (Option+Shift+T — not ⌘⇧T, which is Window →
-  Tasks) reopens the newest entry, wherever the keyboard is in the window
-  (the host or any tab's frame, read by its physical key — it types "ˇ" on a
-  Mac — a text field's focus included, and taken so nothing is typed): a tab
+- **WS-61 Reopen** (D1593, D1720). ⌘⇧T (Command+Shift+T, Chrome's key;
+  Window → Tasks is ⌥⇧T) reopens the newest entry, wherever the keyboard is
+  in the window (the host or any tab's frame, read by its physical key, a
+  text field's focus included, and taken so nothing else acts on it): a tab
   goes back into THIS window's strip at its old index, clamped into its own
   group — a pin comes back a pin, among the shared pins of every window —
   and a page the strip already shows is shown instead of opened twice (the
   open rules; a closed pin found as a window's own tab is pinned again); a
   window opens a new window on its strip (in a browser, a new browser tab
-  on it). The desktop app's File menu has Reopen Closed Tab (⌥⇧T) and
+  on it). The desktop app's File menu has Reopen Closed Tab (⌘⇧T) and
   Reopen Closed Window (the newest window entry; tab entries stay), the
   Dock menu Reopen Closed Window, each greyed with nothing to reopen. A
   press a page took never reaches the menu, so one press reopens one thing;
@@ -14607,6 +14640,10 @@ off side.
   read — the count list's "Mark all as read", a bot opened on the Bots page
   — tells every other window at once, so their rings, list and count follow
   without waiting for their next pulse.
+  AS OF D1719, over the inbox above: an open Bots tab lists the one bot it
+  shows and no other. Every other bot, an expert included, is listed only
+  while it is running, waiting, in error or unread, Bots tab open or not; a
+  read one goes, bar the bot whose card is open or whose window is pinned.
   AS OF D1641: the bar's items are 30px icons, 10px to each side and 10px
   apart, in a 50px bar; the list has no edge fade; a movable window's border
   lights only where a press would drag it, with the caption "Click and drag
@@ -14700,13 +14737,14 @@ off side.
   (the Tasks page in a tab). Its Files list is headed by the user's
   directory ("~", the account's name, the folder's path; the explorer on it)
   and "S3 Buckets" (s3://), each an icon, a name and a path, as the
-  favourites under them. The tab bar ends in a box never narrower than 80px,
+  favourites under them. The tab bar ends in a box never narrower than 100px (D1710; 80px, D1624),
   so its + stops 80px from the panel's seam or the window's edge. The
   chevron (tab search) is not drawn while the tabs have room; once the bar
   has shrunk them to 120px each or less (D1680; at that box until then,
   D1626) it stands between the last tab and the +, and it stays while its
-  list is open. The box holds "Ask AI" under the default agent's mark
-  (D1625), its mark alone while the chevron stands (D1680), panel open or
+  list is open. The box holds "New task", a hairline-outlined button at its far end
+  (D1710; it said "Ask AI" until then, D1625; not on the Tasks, Bots or Home page, D1711), its
+  icon alone while the chevron stands (D1680), panel open or
   closed (D1626), which opens the panel on the shown tab's new chat; it is
   greyed, and takes no click, while the open panel already shows that new
   chat (D1627). The tab bar's + menu and its lists keep over the tabs'
@@ -15013,3 +15051,1030 @@ has both.
   `<pane-shot>` block.* In this posture its description of each kind is the
   paged one (one overview per page, `name` says which page); everywhere else
   it is unchanged.
+
+## 58. Browser Tabs — Web Pages As Tabs Of The Window (D1578)
+
+In the desktop app a web page can be a tab of the window (§56): a dev server,
+a pull request, a doc. Off by default (`browser_enabled`; Settings ›
+Experimental › "Browser"; the window reloads on the switch). ONE SWITCH
+(D1801): Browser turns on the tabs, profiles and the Chromium engine for new
+windows. BT-20 learning, BT-25 pills and every call feature (BT-26 Listen,
+BT-27, BT-28, BT-34, BT-35, "Claude, …") wait for a second switch under it,
+"Assisted calls and suggested actions", off by default (BT-41); Browser off stops and purges
+all of them.
+OFF MEANS ABSENT (D1803): every `/api/browser/*` route answers 409, the model
+is offered no browser or call tool and no word of them, nothing runs or is
+written, and what is on disk shows as plain files and folders (a site's folder too; an old `.fusedsite`
+is text, an old chat's call line keeps its file links only). Web tabs and pins
+are dropped from the strip and the shipped Browser expert from every list.
+Under it, drawn only while it is on, "Assisted calls and suggested actions" and, while that
+is on, "Remember voices across calls" (BT-33, off) and "AI model that listens to your call" (Fast /
+Smarter). Wherever this section says "Browser tabs" is on, read: Browser is
+on; where one of BT-41's features names its own switch or Browser, read:
+Assisted calls and suggested actions is on too. On macOS
+it exists only in a Chromium window, the switch disabled where no engine is
+on disk. On Linux it exists in a native window of
+the WebKitGTK host (D1762) with the switch on, and the row is drawn whenever
+native windows are usable. A plain browser and a macOS WebKit window are
+exactly as before — their external links go to the default browser (§12), and
+nothing of this section is drawn.
+
+- **BT-1 What a browser tab is.** An ordinary tab (WS-3) whose frame holds
+  the shell page `/browser?url=<the web address>` (`shell/workspace/browser/
+  BrowserPage`; blank: `/browser`). The page draws the bar every tab's page
+  draws and an empty box under it (the slot); the native side lays a second
+  Chromium view exactly over the slot (`fused_render/browser_views.py`, its
+  rules in `browser_policy.py`). Not an iframe: most sites refuse to be
+  framed, and a framed site never gets its sign-in cookies. The view is a
+  real browser page in its PROFILE's store (BT-15), not the app's: a sign-in
+  (GitHub) is kept across restarts, in that profile only. The app's own
+  pages stay on the app's store.
+- **BT-2 What opens one.** (a) Every external http(s) link pressed anywhere in
+  the window — a chat's link, a PR or branch tag, a markdown file's, a
+  `window.open` — where it used to leave for the default browser: the host's
+  open rule, and under it the native window's own link policy, so a plain
+  anchor in any frame is caught too. (b) The strip's + menu's **Browser** row
+  (WS-44), under Files: a new tab on the start page (BT-14) with the
+  keyboard in its address field — as is any browser tab that comes up blank,
+  a popup opened blank aside (BT-14);
+  the left bar's copy of the menu (WS-62) has no such row. (c)
+  A web page's own new-tab opens: `target=_blank`, `window.open`, ⌘-click,
+  middle click, the right-click menu's "Open Link in New Tab" — one per press
+  of the reader's in that page (a key or a mouse button, within 5 s; a
+  right-click's menu within 2 minutes): a page opening windows from a timer
+  opens none. A link from the app to an address a browser tab is already on
+  shows that tab; a web page's own opens are always a new tab. A deep link
+  (`fused-render://…`, `mailto:`) is never one.
+- **BT-3 The bar.** Back, Forward, Reload (Stop while loading), the address
+  field, "Open in default browser". The field shows where the page really is
+  — a page moved to `about:blank` or a `blob:` address shows that, never the
+  address it had before, and a `user:password@` part is left out; a press
+  from outside it selects it all (BT-14). While it is edited its suggestions stand under it (BT-14)
+  and ↩ opens the selected row — row 1 unless the arrows moved — ⌘↩ (Ctrl+↩
+  off a Mac) the same in a new tab. With the list down ↩ goes to the text (a
+  dotted name gets `https://`; a loopback address, an IP or a bare host with a
+  port `http://`; anything that is no address a web search) and gives the
+  keyboard to the page. Esc steps back as Chrome's (BT-14). ⌘L puts the
+  keyboard in it
+  from anywhere in the tab, the web page included. A thin line under the bar
+  runs while the page loads (still, under reduced motion). When a video or audio
+  element of the page fails on a format the engine cannot play (it has no
+  H.264 or AAC: an MP4 does not play, WebM does), the bar shows one quiet
+  line, "This video uses a format the built-in browser can't play yet.",
+  with "Open in default browser"; it never covers or resizes the page, and
+  goes when the tab moves to another address. A missing file is not such a
+  failure. The page's probe reads no page text and keeps nothing; a player
+  that only tries the format through Media Source and never hands it to an
+  element is not caught.
+- **BT-4 The tab.** Its label is the page's title (the site's host before a
+  title arrives), its icon the site's own (a globe until it arrives, asked of
+  the page as soon as its head is read). Its address in the host URL follows
+  the page (`_tabs`), so a reload or a restart brings each browser tab back
+  on the page it was on — loaded when the tab is first shown, as every tab
+  is. Browser tabs are never matched to one another: two may show one site,
+  one going where another stands never hands over to it (WS-46 does not
+  apply), and a web page never takes over the tab on screen; a pinned one
+  browses freely (WS-7). Any number can be pinned (D1796): the shared pin
+  list (WS-58) keeps the page each was pinned on, per profile, and a pinned
+  tab stays that pin wherever it browses. Pin does nothing on a page pinned
+  already in that profile.
+- **BT-5 The window's own chrome follows the page on screen.** With a browser
+  tab shown, Reload (⌘R), Print (⌘P), Copy URL and Open in Browser (⌘⇧L)
+  mean the web page; Back / Forward (⌘[ ⌘], the title bar's chevrons) walk
+  the page's history first and the window's own after it. A view that is
+  starting has not said where it is yet: Copy URL and Open in Browser then
+  mean the address asked of it, never the shell's own. When the HOST page's
+  process dies its browser tabs' views go with it (they would cover the dead
+  page and keep Reload for themselves); the reloaded host builds them again.
+- **BT-6 The app's own UI stays on top.** The view is native, above the
+  window's web contents, so every frame the host reports what it paints over
+  the slot — a rail card, a menu, a tooltip, a toast, the narrow window's
+  panel, the sidebar's resize handle, the page's own tooltip — and the view
+  is cut out there (a hole per box, its corner radius kept): the app's
+  element shows through and takes the pointer, the web page stays live around
+  it. A modal's scrim dims the page with its own colour and the whole page
+  gives the pointer up, so a press on the dimmed page closes the modal as it
+  does anywhere else. Past 32 boxes the whole page gives way: the app's UI is
+  never under a web page.
+- **BT-7 Keys.** A click gives the keyboard to what was clicked. While the
+  web page has it, the shell's own combos — ⌘T, ⌘W, ⌘L and the search key
+  (§57) — are taken before the page sees them and act as pressed in the
+  shell; one the shell does not use falls to the menu (⌘W with one tab left
+  closes the window, WS-6). Every other key is the page's — and so is a
+  search key set to anything but ⌘ or ⌃ with one printable key: an ⌥ chord
+  types a character on a Mac and a named key (Return) is the page's own, so
+  neither is ever taken from it. The keys are named once, when the window
+  loads (a search key read later than 1.5 s goes as ⌘K until the next load).
+  What such a key
+  opened (the + menu, the search) closed with nothing picked, the keyboard
+  goes back to the web page it was taken from. A view that goes off screen
+  with the keyboard (its tab switched away, its page failed) hands it to the
+  shell, never to nobody.
+- **BT-8 A page that does not load.** The slot says so in plain words with
+  the way out next to it: "Can't open this page" + the site and the reason +
+  Try again; a page whose process died: "This page stopped working" + Reload.
+  Where the page has no native half (a `/browser` address opened in a plain
+  browser, or with the switch off): "This web page can't be shown in a tab
+  here." + Open in browser.
+- **BT-9 What a web page may do.** Browse the web; open tabs (BT-2 c) with a
+  live opener — a sign-in popup talks to the page that opened it, and a tab a
+  script opened closes when the script closes it; download into ~/Downloads
+  (as the app's own) what the reader pressed for, plus one file per page
+  nobody pressed for; show `alert` / `confirm` / `prompt` under its host's
+  name, the second one on a page offering "Don't let this page show more
+  dialogs"; pick files. Camera, microphone, screen sharing, location and
+  clipboard read are asked of the reader as BT-23 says. Notifications are
+  refused. A link to another app (`mailto:`, `vscode:`)
+  asks first, and only on a click. It never reaches a local file, a
+  `javascript:` or `data:` address, or the engine's own pages.
+- **BT-10 What a web page may not reach.** The app. Only the window's own top
+  document drives views (one message channel, `fusedBrowser`, main frame
+  only); a web page's messages on that channel are read for one thing, the
+  address of its icon, and its title, address and icon are carried into the
+  shell as data, never as markup or script.
+- **BT-11 Not built.** Find in page and bookmarks of web pages (the
+  history of web pages is kept and feeds the field's suggestions: BT-14),
+  passkeys (the engine has no entitlement for them), an element's full
+  screen beyond the tab's own area, browser tabs in a macOS WebKit window.
+  On Linux also not built: the chat's `browser_*` tools, the Browser expert
+  quick actions and "Learn from my browsing" (they drive or read the page
+  through the Chromium engine's DevTools; the setting is not offered there), and a hole's rounded corners
+  are drawn but a shape's pointer edge is its rectangle.
+- **BT-12 Zoom.** ⌘+ (⌘=) and ⌘− zoom the web page one step, as Chrome does,
+  and the engine keeps the level per site. With the web page holding the
+  keyboard the page sees the press first, as in Chrome (a site that zooms
+  itself on ⌘+ — a map, a design tool — keeps it); one it lets through falls
+  to the View menu's Zoom In / Zoom Out, which zoom the web page holding the
+  keyboard and are greyed when none does (an app page's ⌘+ stays its own:
+  chat zoom). With the tab's own bar holding it the page asks native (`nav`
+  `zoom_in` / `zoom_out`). An engine built before zoom does nothing, and so
+  does a page on the app's own host (127.0.0.1): the engine keeps the level
+  per host, so the app's own pages would zoom with it.
+- **BT-13 Screenshot and Comment.** The panel chat's page tools (WS-55) act on
+  a browser tab. Under the view the page keeps a see-through same-origin frame
+  marked for them (the stand-in): Screenshot takes the screen under its box,
+  which is the live web page. While a comment round's bar shows (and until
+  its send has taken its picture), the view's picture (DevTools, `shot`) is
+  painted in the stand-in and the view hidden, so the round's clicks are notes
+  and the bar is drawn over the picture. Element | Point and Alt work as on
+  any page: hovering in Element mode rings the web page's element under the
+  pointer and a click makes an element note (its id or path, tag, text and
+  box), Point makes a point note. The pointer is asked of the engine
+  (`pick`: `{id, n, x, y, w}` page to native, `x`, `y` in the picture's
+  pixels and `w` its width, so a zoomed page maps right; answered by a
+  `pick` event `{id, n, el}` with `el` the id, path, tag, text and box of the
+  element or null; the `hello` event's `pick` says the engine answers). A pick
+  that is null, fails or takes over 1.5 s falls back to a point note; an
+  engine that does not answer shows no picker, as over a cross-origin page.
+  Linux runs the pick in an isolated world of the tab's top frame (BT-10
+  holds); the macOS engine runs it through DevTools `Runtime.evaluate`.
+  The round
+  over, the view is back, with the keyboard only if the tab still had it. A
+  fresh picture each round. A walkthrough recording is a round too (its
+  clicks are marks, its bar carries Done / Discard). No picture (an engine
+  without DevTools, one too big, none within 1.5 s): the view hides all the
+  same over a plain page in the app's colours that says "Couldn't capture
+  this page", so the bar and the notes still work (D1708).
+- **BT-14 Address suggestions.** While the reader edits the address field
+  (only where the tab has its native half), a list of at most 8 rows stands
+  4px under the bar, its edges on the field's. ITS ROWS ARE ⌘K'S ROWS, drawn
+  by ⌘K's own classes and colours: the icon tile (an app's image or letter
+  tile, a canvas's initials, a file's or folder's glyph; a globe for a site, a
+  glass for the search), the name and a dim folder or address with the typed
+  words marked, and the type at the right end (App, Canvas, File, Folder,
+  Site; "Switch to tab" on a tab; none on the typed address or the search);
+  one line each, the type dropped first when narrow; the selected row in ⌘K's
+  fill, the pointer's fainter. Rows: the
+  pages browser tabs have shown (by how often and how lately, more for those
+  typed or picked in the field; a page counts once per 30 minutes unless it
+  was typed), the window's other tabs ("Switch to tab": a tab on a page or an
+  app replaces every other row to it, row 1 included), every app and canvas
+  as ⌘K names and draws it (found by its folder's name too; ordered by the
+  desk's recency), and ⌘K's files and folders, which arrive a moment later;
+  one row per place. Below row 1 rows go by how well the text names them,
+  whatever their kind — the whole name, its start, a word's start, anywhere —
+  then visits and recency (the server's order among its own rows on a tie):
+  `downloads` lists the Downloads folder above an app with the word deep in
+  its title. Rows arriving re-rank so while the reader is not in the list; once
+  an arrow was pressed or the pointer is over it, they only join below and
+  the selection stays on its row. On each key row 1 follows the text at once
+  and, while that text's answer is pending, every other row on screen stays
+  (the matching ones first): the list never shrinks between keys. Rows that
+  no longer match leave when the answer lands or fails, or after 400 ms. A row picked
+  twice for the same letters ranks first; picked once, just above the history
+  matches, never row 1. ROW 1 IS WHAT ↩ DOES: the inline fill when there is
+  one, else a typed path that exists, else a visited page the text spells
+  exactly (its address without the scheme, or its host) on that page's own
+  scheme — an http-only host stays http —, else the typed address itself,
+  else a row picked twice for exactly that text, else "Search Google for …" — plain
+  words search as before, and a file is never row 1 by a name match (a typed
+  path that exists is); otherwise the search row is last. THE INLINE FILL: the best page,
+  app or canvas whose address or name starts with the typed letters fills in
+  after the caret, selected (`gi` → `github.com`; an app its display name, a
+  row picked twice its own address), a page to its site's host
+  (to its stored address once a `/` is typed); not after a deletion or a
+  paste, during an input method's composition, or with the caret not at the
+  end. Keys: ↑ / ↓ move, wrapping, the field showing the row's text; Tab or →
+  at the end takes the fill (Tab with none moves down, ⇧Tab up); ↩ opens the
+  row, ⌘↩ in a new tab; ⇧Delete forgets a history row. A web page loads in
+  this tab; an open tab is shown; an app, canvas or file replaces a blank
+  tab's page in the same tab (or shows the tab already on it), and from a tab
+  on a page opens by the open rules (a new tab, or the tab already on it). A
+  blank tab's empty field lists the most used pages and the recent apps,
+  canvases and files, by itself, nothing selected (an untouched start page
+  is a blank tab here, and for what replaces a blank tab); a tab on a page
+  lists nothing until its address is edited. Nothing typed goes to the search
+  engine before ↩. The list goes on a pick, Esc, the field or the window
+  losing the keyboard, the tab hidden, ⌘L with text in the field; it comes
+  back only on a key or a focus. The history is the server's
+  (`~/.fused-render/browser-history.json`; per profile while profiles are
+  live, BT-17): at most 2000 pages and 500 picks.
+  THE START PAGE: every door that makes a new browser tab by hand (the +
+  menu's Browser and its profile rows, Add profile's new tab, the profile
+  circle's new tab, the explorer's "New browser tab") opens
+  `https://www.google.com/` marked `start=1`: the field focused, its whole
+  address selected, the list down until a key, the page loading under it
+  (the web view never takes the keyboard on that load). That first load,
+  redirects included, is no visit — nothing counted, no History row, no
+  suggestion, no chat origin moved — and neither is a reload or a restore of
+  a tab still marked. The mark goes at the reader's first navigation (the
+  field, a link, a search on the page); a later visit to Google counts. A
+  tab whose page mounts blank (`/browser` with no web page: an old tab
+  restored or reopened, a profile switch on a blank tab, any door that still
+  builds one) becomes the start page, its profile and chat kept; only a
+  popup or sign-in window native opened blank (an adopted view, waiting for
+  its own location) stays blank. A link, a site, a History row or a
+  popup is never a start page. THE FIELD'S CLICKS, AS CHROME'S: a click (or right-click)
+  while the field does not have the keyboard — the web view had it, or
+  anything else — selects it all on release, unless the press dragged a
+  selection; with the keyboard it is a plain text field (caret, double-click
+  a word, triple-click all); ⌘L always selects it all. Esc: a row's text the
+  arrows put in the field goes back to what was typed, the list staying;
+  then the list closes; then edited text goes back to the page's address,
+  all selected; then the keyboard goes to the page. Text typed and not sent
+  stays in the field when the reader clicks into the page (the list closes),
+  until Esc, the tab navigating or the reader clearing it (D1740).
+- **BT-15 Profiles.** Every browser tab belongs to a profile, as in Chrome.
+  A profile is a folder directly in `<workspace>/browser/` holding a marker
+  (`.fused/profile.json`: `bp_` + 12 hex id, colour); a plain folder there
+  stays plain. The folder's name is the profile's name: renamed or moved in
+  Finder it keeps its id, its sign-ins and its chats. Each profile has its
+  own engine store, `<app home>/chromium/profile/tab-<id>`, never inside the
+  workspace; the app's own pages stay alone on the app's store. The tab URL
+  carries `profile=<id>`; none or an unknown id is the default profile (the
+  first one); a malformed id gets no view at all, never another store. A
+  link or popup from a web page opens in that page's profile, and a site's
+  camera or microphone answer belongs to one profile. The + menu's Browser
+  row opens the last used profile: the one whose tab was last opened or
+  shown (kept by the server). The bar shows the
+  profile circle (its letter in its colour; no colour on the tab) with
+  Chrome's add, rename and delete dialogs; the last profile cannot be
+  deleted. Nothing is made while the switch is off, and profiles are live
+  only in a run whose engine started with the switch on: turned on while
+  the app runs, tabs stay as before until the next start and Settings says
+  "Restart the app to use profiles." The first time a profile
+  is needed `browser/` and "Personal" (blue, with an empty `google.com`
+  site) are made, and before the engine next starts Personal's store gets a
+  one-time copy of the app store's cookies. A deleted profile's folder goes
+  to the Trash; its store is removed once the engine lets go of it, else at
+  the next start (D1741).
+- **BT-16 Site folders and web chats.** A profile folder holds one folder
+  per site, `<site>/` (the full host lowercased, one leading `www.` dropped,
+  a port other than the default as `_<port>`), its record in
+  `.fused/site.json`, made on the first page of that site that loads, never
+  for a failed load, `about:`, `file:` or `data:`. The record keeps the
+  site's pages (at most 200) and the chats started on it; the `site` inside
+  is its identity, so a renamed folder still works, and an unreadable one
+  counts as empty. A folder without the record is the person's own: never
+  touched, never shown as a site; a site whose name it has is made as
+  `<site> 2`. Page titles are data, never markup. The record's `title` names
+  the site: the title of a visit to its front page (path `/`, no query), else
+  the site key; a deeper page never sets it, and `title_root` says which. A
+  record written before that marker keeps its title only when a front-page
+  visit carries the same title, else it reads (and is next written) with the
+  site key. A search results page (Google `/search`, Bing `/search`,
+  DuckDuckGo `/`, Yahoo `/search`) is stored with only the parameters that
+  make its query (`q`, `tbm`, `udm`; `q`; `q`, `ia`; `p`), in the site's
+  record and the chat's alike, so one query met twice is one visit with a
+  count.
+  A chat's home is the folder it works in, fixed when it starts: the site's
+  folder on a tab standing on a real site; the profile's folder on a blank or
+  start page, a search page, a sign-in host, or a site whose first visit is
+  not recorded yet. It never moves after that. Files the chat writes with
+  relative paths land there. The tab's later pages join the trail of a site's
+  chat (at most 100) and every chat's last page; the tab URL gains
+  `chat=<session>`. A page on a host that exists only to sign in
+  (accounts.google.com, accounts.youtube.com, login.microsoftonline.com,
+  login.live.com, appleid.apple.com, idmsa.apple.com, login.yahoo.com) passes
+  through: it is no chat's home, never joins a trail or becomes a last page;
+  its own site still keeps the visit (BT-17). A web chat opens as every chat
+  does: one click on its row (Tasks, Recents, a search pick, a notification,
+  a site card's chat) shows it in the right panel only and leaves the tabs as
+  they are; a Tasks row's double-click or Open, and its ring on the left
+  rail, also show its tab: the tab carrying it, else a new tab on its last
+  page in its profile, never another tab taken over. A web chat stands on any
+  browser tab of its profile; elsewhere the place-switch row names the
+  profile. A chat in a site's or the profile's folder with no record of a tab
+  (started from "New task here", or the task form) is that profile's web chat
+  too: its last page is the site's, if any. A web link pressed in the right panel's chat opens in
+  that chat's profile, elsewhere in the last used. Starting a chat on a site
+  and opening a chat for its site put the site in Recents (the site as title,
+  the profile as folder); a plain page visit never does. A chat's first note
+  names the profile and the site, never the address or the page's text.
+  In the file list a site's folder is a folder: the folder icon, the folder
+  rows' order and menu, and a click opens its files, never `.fused`. Its menu
+  adds "Open site" first (a browser tab on its last page, where tabs are live)
+  and "Open in default browser", and has no Rename and no Duplicate; the
+  folder's own page has the same menu, and shows the site card (site, last
+  page, Open, chats started there, recent pages) while it holds no files.
+  Everything that means the site opens the site: ⌘K "Sites", Recents, a Recent
+  chats heading, a web chat's tags; those links say `?_site=1`, and become a
+  browser tab where tabs are live, the folder elsewhere. Delete sends the
+  folder to the Trash.
+  Before D1816 a site was one `<site>.fusedsite` file and every web chat
+  worked in the profile folder. While the Browser is on, each profile pass
+  turns such files into folders (when both are there the newer facts win and
+  every page and chat is kept), points favourites, recents and scheduled
+  tasks at them, and gives each chat of a real site its site's folder: listed
+  there at once, its transcript and side folder carried once the chat is not
+  running (copied and checked before the old one goes; one that changed
+  meanwhile, does not read, or differs from a copy already there stays and is
+  tried again), and until then opened where it is. `.fused/migration-<date>.json`
+  in the profile lists each chat's old and new transcript, written before any
+  moves. A chat still on
+  a search or sign-in page becomes the profile's own. A file that does not
+  read stays and opens as a site card; none is ever written (D1742, D1816).
+- **BT-17 History per profile.** While profiles are live (BT-15) a
+  profile's history is the pages its sites' records hold (BT-16) and its
+  learned picks are `.fused/shortcuts.json` in its folder, with BT-14's rules
+  and caps; the shared file of BT-14 is used only while profiles are off.
+  The server reads a profile's history through an in-memory index that
+  follows every write and the folder on disk: a site deleted in Finder
+  leaves the suggestions. A tab's suggestions and its "Switch to tab" rows
+  come only from its own profile; apps, files and canvases are shared.
+  They never offer a sign-in page (BT-16) from any store (the site records,
+  the picks, the shared file, the tab's own fresh visits), while the
+  History page lists those visits. A search results page is one row per
+  query there too: its address is stored trimmed (BT-16), and rows stored
+  before that read as one. ⇧Delete forgets the page in its site's record (and the site when
+  nothing else is in its folder). Each profile has a History page, `/browser-history?profile=<id>`
+  (an app page, never a web tab), opened by its menu's History row or ⌘Y on
+  its tab: pages grouped by day (time, title, address, site), newest first,
+  read 100 at a time, a search over titles and addresses, rows to select and
+  delete; a row opens in a tab of that profile. Its Clear browsing data
+  clears history for the last hour, 24 hours, 7 days, 4 weeks or all time (a
+  site left with no pages, no chats and no files goes; one with any keeps
+  them, its title then the site's name from the pages left, BT-16), and
+  separately signs the profile out everywhere: its tabs close,
+  then its engine store is removed through the delete's release path (else
+  at the next start); the folder, sites and chats stay. The first
+  per-profile read moves the old shared history into the default profile
+  once, renaming it `browser-history.json.migrated` (D1743).
+- **BT-18 Copy sign-ins.** Each card in Manage profiles has "Copy sign-ins
+  from": one of the user's Chrome profiles ("Chrome · name · email") or a
+  bot's browser ("Bot browser · name"). After a confirm it copies that
+  source's cookies into the profile and says how many came; the card's
+  "Signed in to" shows the new sites and open tabs of the profile see them
+  on their next load. It adds, never removes: a cookie of the same name,
+  domain and path is replaced. Read through Chrome itself (a bot browser
+  under its lock, refused while one of its bots works or is handed to the
+  user; a Chrome profile from a private temp copy of its cookie jar, the
+  live profile only read), written through the app's engine; only in the
+  desktop app with profiles live. Cookie values are never logged or sent to
+  the page. Accounts tied to one device may sign out again (D1744).
+- **BT-19 The chat drives the tab on screen.** With browser tabs on in the
+  desktop app, a Claude, Copilot or Cursor chat may read the browser tab on
+  screen and act in it through tools the person approves on the card (none is
+  pre-allowed; on Copilot and Cursor it is the agent's usual card in the modes
+  that ask, and Auto asks nothing, as for their shell commands, D1765):
+  `browser_read` (with an offset for more elements), `browser_open` (http(s)
+  only, never the app's own address), `browser_find` (elements holding a
+  text, beyond the snapshot's cap), `browser_click` (by ref or visible text,
+  a real click at the element's centre, so boxes with click handlers work),
+  `browser_type` (never a password or payment card field; a one-time code
+  or PIN field only with `user_asked: true`, see below), `browser_select`,
+  `browser_press`, `browser_scroll`, `browser_hover`, `browser_back`,
+  `browser_forward` and `browser_wait` (up to 10 s, or until a text shows).
+  The snapshot also lists boxes a pointer cursor marks as clickable.
+  `browser_highlight` draws a numbered ring (and a short label) round an
+  element for the person, under the cursor's rules (no input, in neither
+  the snapshot's text nor its elements); it goes when they press in it,
+  on a navigation or after 20 s. The chat is told to use the tools by
+  default for anything live web content could answer or do, to do the
+  steps itself, and to stop only at passwords, payment details and a final
+  irreversible submit, where it highlights and asks. A call waits for the
+  final page through server and client redirects. The chat browses in one
+  tab: a link a tool clicks that would open a new tab (`target=_blank`), or
+  a `window.open` without window features, loads in the chat's own tab
+  instead (the answer says so; `browser_back` returns). A `window.open`
+  with features (a sign-in popup) still gets its own tab: the tool's click
+  counts as a press for the tab gate and the chat follows it
+  (`browser_back` returns to the one it came from). The person's own
+  clicks open tabs as before. `browser_open` reuses the chat's tab; a chat
+  with none makes a new tab rather than load over another chat's. A page dialog a call opens is answered, never
+  shown: alerts OK, confirms and prompts cancelled unless the call said
+  `accept`; its text is in the answer. A load that fails or lands blank is
+  said in the answer. A shipped Browser expert (seeded only with browser
+  tabs on) learns how sites work: before a chat's first step on a site, and
+  on each move to another, the answer starts with its notes for that site
+  (`site_notes`, its own words from earlier sessions, at most 1,500
+  characters); each chat that drives a tab points its inbox at the
+  conversation, and the chat is asked for a short `expert_note` (D1746). "On screen" is the
+  shown tab of the key window, else the main, else the frontmost, counted
+  while its picture or the host's UI stands in for it. `browser_open` loads
+  in that tab, a blank one included; with no browser tab on screen it shows
+  the address as a tab (the one already on it, else a new one). The others
+  need a page: on a blank tab or none they tell the model to call
+  `browser_open` first. Each call answers a snapshot
+  (address, title, visible text up to 12,000 characters, up to 80 elements
+  with refs); `fused_render/browser_drive.py` documents its shape. Page text
+  reaches the model only through such a call, and is untrusted data; the
+  chat's first note still names only the profile and site (BT-16). While
+  a call runs, and for 4 s after the last one, the driven tab wears its top
+  edge in the accent in the strip (shown or not), its caption "A chat is using
+  this tab"; after the last call it stays until that chat's turn ends (BT-44). The
+  page itself shows no bar and no border: it never changes size. Before a click
+  or a type on a tab the person can see, a pointer in the app's accent with a
+  black edge (larger than the system's) glides to the element and pulses; it takes no input, is in neither the snapshot's text
+  nor its elements, and goes 3 s after the last action. A real click or
+  key press of the person's in the chat's tab since its last call (not the
+  tools' own input, not scrolling, not switching tabs) never stops it: the
+  next answer starts with what they did, in order (at most 10): what they
+  clicked (its role and text, at most 60 characters), which field they
+  typed in (its label, never the text; a password, card or one-time-code
+  field only as "a private field") and where it took them (site and page
+  title), over a fresh snapshot. An op by ref still acts when its element
+  is there on the same page; after the person moved the page it answers
+  the fresh snapshot with "choose again". The log is kept in memory for
+  that tab and cleared once told. A private field's value is never in a
+  snapshot. A web tab's quick actions are chips (BT-21). The
+  chat is told up front that it can browse and should, for anything on the
+  web: its appended system prompt names the browser tools, and the tool
+  server's instructions, every tool's first sentence and, on a web tab,
+  its first note say the same. A chat started
+  on a browser tab (its address carries `chat=`, which the host's sync
+  reports per view) acts on that tab whatever is on screen. A chat
+  is bound to the tab
+  its first successful call acted on: its later calls go there even while
+  the person is on another tab, of any profile. A view in the background is
+  kept awake for the chat's calls and 4 s after: unhidden but transparent
+  and blind to the pointer, so its page runs and answers as a shown one
+  (frames, timers, its renderer's priority), then hidden again; nothing
+  costs outside those calls. A background tab that still does not answer a
+  first ping within 3 s fails at once: "The tab is in the background and
+  not responding; call browser_show to bring it to the front, or try
+  again." When that tab is closed every call says so until
+  `browser_open` makes a new one, never the tab the person has in front
+  (D1765). `browser_tabs` lists the window's tabs (index, title,
+  site, profile name, on screen, this chat's, another chat's; never a full
+  address). `browser_use_tab` moves the chat to one (`on_screen`, or an
+  index) only when the person asks ("this tab", "the tab I'm looking at",
+  "my other profile's tab"), never on its own; it is refused for a tab
+  another chat drives (started on it, or called on it in the last
+  2 minutes; a chat whose idle tab was taken is told so on its next call);
+  its answer names the profile it now acts in, then reads the tab. The
+  chat cannot make or switch profiles, only use a tab already open in one,
+  and its home folder does not change. `browser_show` asks the host to show
+  the chat's tab, then reads it. `browser_screenshot` answers the tab
+  (its visible part, one element or the whole page) as a JPEG of at most
+  1,400 pixels on its longest side, with every password, card,
+  one-time-code or PIN field that holds anything (in shadow roots and
+  same-origin frames too; every cross-origin frame, and a scaled frame
+  holding one, whole) covered by an opaque box first (refused when one
+  cannot be covered, as inside a modal dialog or a closed shadow root, or
+  when the page changes during the capture), and says how its pixels map
+  to the page; `browser_click_at` clicks at a point of it (never on such a
+  field nor inside another site's frame; refused once the tab is on another
+  address, or a picture of the visible part has been scrolled away from).
+  `browser_press` types no character into such a field, nor into a focused
+  field it cannot check. A click, type or point that fails or is refused ends with a line
+  pointing the model at `browser_highlight`, which can pulse (D1745). A one-time
+  code or PIN field is the person's to fill: `browser_type` there is refused
+  with "call browser_highlight on it with a short label and ask the person to
+  type it; type there only when the person explicitly asked you to type that
+  code", and `browser_type` with `user_asked: true` (the person's explicit
+  request only) types it. A password or card field stays refused with it. The
+  typed code is never logged or kept; that answer shows "[code hidden]" in its
+  place, no snapshot or `browser_find` shows such a field's value (the page's
+  own field rules decide, as for the masks), and screenshots cover it. The
+  tools' descriptions and the appended system prompt say the same (D1752).
+- **BT-20 Learn from my browsing.** Part of the Browser switch (D1801):
+  the Browser expert learns how you use sites from what you click and where
+  you go in browser tabs, never what you type, in force while Browser is on; nothing in a browser tab's own UI. While it is on,
+  every browser tab records the person's own actions as steps of a site
+  visit, in the app's memory only: what they clicked (its role and text),
+  which field they typed in (its label, never the text; a password, card
+  or one-time-code field as "a private field") and the pages they went to
+  (site, title less any query value it repeats, path; a query keeps its
+  parameter names, never their values); a page on a sign-in host is one step, "signed in on <host>".
+  Never page text, cookies or the chat's tools' own actions. A visit ends
+  when the tab leaves the site, closes (the app quitting included), has
+  been idle 5 minutes or reached 60 steps; it then becomes one note
+  "Watched: <site> — <first page title>" with its steps numbered and grouped
+  by page in the Browser expert's inbox, unless it holds fewer than 3 of the
+  person's clicks or field entries (Tab and Escape are neither). At most 6
+  such notes filed per site a day (those already learned from count);
+  at most 40 waiting, the oldest dropped first. Turning it off drops what
+  was not yet filed (D1747).
+- **BT-21 Quick actions on a web tab.** Over a browser tab that shows a page,
+  the panel home and a chat on that tab (Claude, Copilot or Cursor) show up to four chips in
+  one row above the composer (the home composer's sample chips; the row
+  scrolls when they overflow, each with an icon and its label as caption),
+  best first, recomputed as the page or the person's last action changes,
+  none when nothing fits. They are inferred in the app with no model call:
+  a probe in the page yields only its kind's signals (schema.org and
+  og:type, forms, prices, result lists, an article, a video, cart and
+  travel words, a sign-in field), never its text, and nothing of it is
+  logged or stored. An article offers "Summarise this page" and "Key
+  points"; a product "Compare prices" and "Find reviews"; results "Open and
+  compare the top 3"; travel results "Find the cheapest"; a form "Help me
+  fill this"; a video "Summarise this video"; a sign-in page none. From the
+  person's last actions on that tab (clicks, an Enter in a field and the
+  moves they made, never what they typed): a search offers "Refine this
+  search", an add to cart "Check total and delivery", several pages opened
+  "Compare what I opened"; the Browser expert's most confirmed note for the
+  site offers "Use what worked before". A tap sends the chip's prompt as a
+  message; while a turn runs they are disabled (D1748). These chips are now
+  part of the suggestion pills' row (BT-25).
+- **BT-22 Restart for profiles.** Switching Browser tabs on in Preferences
+  while this run's engine started without profiles (`restart` in
+  `/api/browser/profiles`) asks at once, in the standard dialog: "Restart to
+  finish turning on Browser tabs?" — "Profiles and sign-ins start working
+  after a restart. Your tabs and chats come back as they were." (plus "N
+  chats are still working; they continue after the restart." when some
+  are) — Restart now / Later. Restart now relaunches the same version
+  through `<scheme>://relaunch?reason=browser` (`app.begin_relaunch`, which
+  a process with profiles live ignores); windows come back from the quit's
+  snapshot and session hosts outlive the quit. Later keeps today's state:
+  the settings row shows "Restart the app to use profiles." with a Restart
+  now button, and a browser tab's bar shows "Restart Fused Render to use
+  profiles" with the same action where the profile circle would be. Nothing
+  restarts without the click; turning Browser tabs off asks nothing (D1749).
+- **BT-23 Site permissions.** A web page's camera, microphone, location or
+  clipboard request waits while the reader is asked,
+  in a sheet on the window: one question per request ("meet.google.com
+  wants to use your camera and microphone", Allow / Don’t Allow; "macOS may
+  ask you too, once." under a camera or microphone question). The page's
+  first try gets the answer; nothing says "try again". Asked once per site
+  (scheme, host and port), kind and profile: a yes is remembered for every
+  window and launch (`<app home>/browser_profiles/permissions.json`), and
+  goes with the profile's deletion or its cleared site data; so is a no,
+  as Blocked (BT-31 changes either). After a yes to the camera or microphone the app asks
+  macOS once, for itself, when macOS has not decided; when macOS refuses,
+  the page gets "Permission denied" and the window says once "Fused Render
+  can’t use your camera" with Open System Settings / Not Now. A screen
+  share is asked every time instead (BT-30) (D1750, D1788).
+- **BT-24 The user-agent.** A browser tab's user-agent names a current
+  Chrome major, counted from Chrome's four-week release train by date (two
+  behind it) and never below the engine's own, then `FusedRender/<version>`;
+  the client hints still name the engine's Chromium. Sites that turn away
+  an old Chrome by its user-agent (Slack's "your browser is not supported"
+  at Chrome 142 and below) open (D1751).
+- **BT-25 Suggestion pills.** One row of pills above the composer of the
+  panel's chat whose agent has the browser tools (Claude, Copilot, Cursor;
+  D1765), on its home and in a chat, with browser profiles
+  live and Browser on (pills are part of it, D1801). It replaces BT-21's chips: same look, one line that scrolls, each
+  label cut on its own pill; no pills, no row and no gap. A click sends the
+  pill's prompt at once (a new chat from the home); while a turn runs, a
+  card blocks the composer or a draft holds attachments, they are disabled.
+  On a web tab showing a site: the person's last actions there (BT-21),
+  pills clicked twice on that site, the site's refined pills for the page
+  kind (else the kind's rules, BT-21, and the site's "what people do here"
+  pills), the Browser expert's (BT-21) and the latest of two or more web
+  chats started there. On a new chat's home with no web tab, or a tab still
+  on its start page or a search engine's front page: pills clicked twice
+  from a new chat, the person's most used sites of the last 14 days (at
+  least 3 visits; counts halve weekly, half again for the time of day they
+  usually go; a known site gets its verb: "Check Slack messages", "Read
+  unread email"), and one past web chat redone; only sites in their own
+  site records (every profile on a folder's home, the tab's on a start
+  page). `GET /api/browser/pills` answers from local sources in a few
+  milliseconds, before the page loads; the row asks again every 2.5 s on a
+  site (20 s otherwise) with `live=1`, adding the tab's page kind and the
+  person's actions. In the background haiku (the app's own small-call
+  client) is asked once a week per site and kind, at most 30 times an hour,
+  for that site's pills, for a site not used before what people commonly
+  do there from its general knowledge; the answer is cached in
+  `<Profile>/.fused/pills.json` with the kind seen at each path and the
+  clicks, and goes with Clear browsing data's history. The model sees only
+  the site key, the page title less the query values and path segments it
+  repeats, e-mail addresses and digit runs, the page kind, the path's shape
+  (its first word, `*` per deeper segment: never typed text or numbers from
+  the path) with its query's names (no values),
+  past pill clicks and web chat titles there: never page text, typed text,
+  field values or cookies. A model label is shown as is and its prompt is
+  "In my browser tab on <site>: <label>." While the pointer or the keyboard
+  is on the row an answer only appends; it reorders or drops nothing until
+  it is let go. A live source can push pills that lead the row for a while
+  (a call's questions are their own block, BT-27, not pills) (D1780).
+
+- **BT-26 Claude listens to a call.** With Browser on (D1801; Preferences →
+  Experimental; off by default),
+  a browser tab that shows a page has an ear in its bar: "Let Claude listen
+  to this call". On, the tab is transcribed ON THIS MAC: what it plays (the
+  other people, "Others": every remote WebRTC audio track of the page however
+  it plays it, and every <audio>/<video> playing a stream or a file, and whatever the page
+  plays through Web Audio (a call that decodes its own sound, as Meet
+  does; never counted twice with its tracks), tapped
+  by a script registered at the start of every page while the preference is
+  on, dormant until a tab listens; its playback is untouched) and the
+  person's microphone ("You", after macOS's own microphone yes; not fed
+  while the person is muted in the call), the two independent: either
+  failing leaves the other, by Apple's on-device speech
+  model (SpeechAnalyzer, macOS 26 on Apple silicon; the model downloads
+  once, from Apple, through the OS). While on, the bar shows a pill
+  ("Starting…" with what it waits for, "Listening", or "Can’t listen" with
+  why and the fix: not supported here, the model still downloading, macOS
+  refusing a permission; a narrow bar shows its dot alone, the words in its
+  tooltip), the tab wears a dashed accent outline (the driven mark's twin,
+  caption "Claude is listening to this tab") and the open side panel shows a
+  small live view above the composer: "Listening to <site> · 12:03" with
+  Stop, a level each for "Others" and "You" that moves with what is heard
+  ("muted" while muted in the call, "off" without the microphone), the last
+  2–3 lines (words still being heard lighter), and after 20 s without a
+  sound from the others one line, "Not hearing the others yet", with what to
+  try, and a "Details" fold with the capture's facts in plain words ("4
+  voice streams found · sound arriving: yes · captured: no · captions:
+  off"). On a call site with captions (Meet today), the capture also reads
+  the call's own live captions when the person has them on (never turning
+  them on itself): while the call's audio gives no words they are the
+  "Others" lines, named by speaker, and the view says "Using the call’s
+  captions"; with captions off and no sound the line is "Not hearing the
+  others yet. Turn on captions in the call and I’ll read those." On such a
+  site the page also names who speaks (its tiles' speaking marks, the People
+  panel, the captions; read in an isolated world, never a screenshot): each
+  "Others" line carries the name of whoever was marked speaking for most of
+  it ("Someone" once the page has named anyone), the "Others" level shows
+  the current speaker's name, and "Sina joined" / "Sina left" lines land in
+  the transcript (not in the live view). (D1787) It folds to one line (dot · Listening · time · last words); each new
+  listen opens unfolded. It also says "Starting to listen…" with what it
+  waits for, "Can’t listen" with the reason (Dismiss), and "Stopped
+  listening" for a moment. A press on the pill or Stop turns it off. The chat's `browser_listen` (when the person asks it to join, sit in on
+  or listen to a call) turns it on only through the approval card, the live
+  view opens by itself and the chat answers in one short line; `browser_transcript` (final lines `{id, time, who, text}`
+  after `since`, plus the words being heard now) needs no card and is refused
+  while the switch is off; while listening the chat answers questions about
+  the call from it and takes a screenshot only when asked about the screen. Claude only listens and shows things: it never
+  speaks into the call or posts in its chat; telling the others is not built
+  (one hook, `tell_others_on_call`). Final lines are appended to
+  `<workspace>/browser/<Profile>/calls/<date>-<site>.md`. Privacy: audio
+  never leaves the Mac, is never written to disk raw and never logged;
+  transcript text reaches the model only through `browser_transcript` while
+  that tab's switch is on; the switch is per tab, in memory, never kept
+  across restarts, and goes off when the tab closes or leaves the site it
+  was turned on for; nothing records while the preference is off: it and
+  Browser tabs must both be on for the ear, the pill, the tab's mark and the
+  panel's row, and either going off ends every tab's listening at once
+  (capture and recogniser stopped, nothing more kept, the transcript
+  refused) (D1781).
+
+- **BT-30 Screen sharing.** A page's "share screen" (getDisplayMedia, e.g.
+  Meet's Present) asks every time, never remembered, in a sheet on the
+  window: "meet.google.com wants to share your screen", a menu of the
+  screens and the other apps' windows (icon each; the first screen chosen),
+  Share / Don’t Allow. Only the tab on screen asks, one question at a time;
+  the page gets exactly what was chosen, video only (no tab or system
+  audio). When macOS has not let Fused Render record the screen, the sheet
+  is Allow / Don’t Allow with "macOS will ask you too."; after Allow macOS
+  asks (its own dialog, the first time); later refusals say "Fused Render
+  can’t share your screen" with Open System Settings / Not Now. A grant
+  counts from the next launch. While a share is live the tab wears a red
+  outline, "Sharing your screen"; the page's own Stop ends it (D1785).
+
+- **BT-31 Site permissions and in-use marks.** A browser tab on a web page
+  has a square before its address field (Chrome's tune icon), "Site
+  permissions". Its popover names the site and lists, for this site in this
+  profile, Camera and Microphone (Location and Clipboard once answered), each
+  Allowed / Ask / Blocked with a menu that changes it at once for every
+  window and launch (the next request reads it: Ask shows BT-23's sheet
+  again), Screen sharing "Ask every time" (not changeable, BT-30), and
+  "Reset permissions for this site". Blocking a device the page is using
+  says "Reload to apply" with Reload. While a page captures, as the engine
+  counts it (not the page's word): its tab's icon wears a small red corner
+  mark (camera, else microphone; out of flow, so it stays on a narrow,
+  icon-only or pinned tab and costs the label nothing), the caption adds
+  "Using your camera" / "Using your microphone", and the bar's square shows
+  that device in red; within about a second of the capture starting or
+  ending, background tabs too. While a share is live the camera counts only
+  with a live camera track. A request answered from a kept Allow (no sheet)
+  shows once per site per run a quiet line beside the square for 6 s,
+  "Camera and microphone allowed for meet.google.com · Change"; a narrow
+  bar drops the line, never the square (D1788).
+- **BT-32 One session of a call.** The chat never joins a video call itself
+  (no Join now, Ask to join or "Join here too", never from a second tab):
+  "join this call" means listening to the tab the person is already in
+  (BT-26). Two sessions of one call on one Mac each hear the other's
+  speaker and send everyone's voices back. Listening's capture opens no
+  output device (D1789).
+- **BT-27 Suggestions from calls.** With Browser on (D1801), while a tab's Listen switch is
+  on (BT-26) a final line from "Others" that reads as a question or a
+  request (a question mark, an interrogative or request opening, or the
+  person's first name as this Mac's account knows it) puts a QUESTION BLOCK
+  up at once, above the panel's pills and never among them: a mic glyph in
+  the accent, "Sina asked:" (the call's speaker, else "Someone") and the
+  question (two lines at most, the rest in its caption), with a left accent
+  rule and a faint accent wash, in dark and light alike. It comes with ways
+  to answer built from the question's own words ("Look up Q3 numbers in my
+  files", "Search my past chats for Q3 numbers"; "Find this in my files"
+  only when it has none), clickable at once. The small model (haiku, the
+  app's own small-call client, as BT-25's refine) then reads the last
+  minute of lines (timed by when they were heard, never the recogniser's
+  audio clock): it restates the question, says whether it is for the person
+  (small talk, greetings and the call itself — "how are you", "can you hear
+  me" — are not), gives the answer only when the transcript itself states
+  it ("From the call"), and ranks the ways to answer (files, past chats).
+  The answer then writes itself (BT-34). Several questions page with
+  "‹ 2/3 ›" beside ×, one on view, each keeping its own answers; the newest
+  shows unless the person is reading another (pointer or keyboard on the
+  block, or paged back): then a dot on › and a flash on the counter, never a
+  jump; an unseen answer on another question puts a dot on the chevron its
+  way; ←/→ page while the block has focus; a narrow block keeps only the
+  chevrons. A new question or a landed answer plays a short accent highlight
+  (none under reduced motion). × closes the question on view (the next
+  newest shows). A block stays until dismissed, added to the chat, the
+  call's listening ends, or 10 minutes after its last change; never because
+  a model call or a lookup failed. The same question again within 2 minutes
+  is shown and looked up once (it comes back to the top). The question
+  rides the pills answer (`questions`, asked every second while a tab on the
+  site listens), so the panel and the card over the page (BT-34) show the
+  same thing. At most one model call at a time, at least 8 s apart and 40 an
+  hour; a model silent for 3 s does not hold the answer back. Privacy:
+  transcript text goes to the small model only while that tab's switch is on
+  (the person turned listening on for exactly this) and the preference is
+  on, checked again right before each call; nothing is sent while it is
+  off; audio never is. The model sees only the site key, the person's first
+  name when known and the last minute's lines (who and text) (D1782, D1793).
+
+- **BT-28 The shared screen changing.** While a tab's Listen switch is on,
+  a small script in an isolated world of the page (apart from BT-26's
+  audio capture; the page cannot see it) samples the
+  page's largest playing <video> (the shared screen or the main speaker)
+  every 2 s into a 32x18 grayscale canvas that never enters the page. A big
+  change that then settles (a slide change) adds one line from "Screen",
+  "[screen changed HH:MM:SS]", to the transcript `browser_transcript` reads
+  and to the call's file; a still screen gives none, and so does a picture
+  that keeps moving. The chat can then look with `browser_screenshot`; no
+  picture is sent to the model by this. A video whose frames are
+  cross-origin is skipped, with one log line. Nothing samples while
+  listening is off (D1783).
+
+- **BT-29 Suggestion pills on the page.** While the right panel is closed,
+  a browser tab shows the pills its panel row would (BT-25: the site's; on
+  a new tab's start page, the person's patterns; a call's questions are
+  BT-34's cards) as a
+  small stack at the right edge of the page, vertically centred, the row's
+  own pill look. After 4 s without the pointer it folds to one small handle
+  (a spark and the count), which unfolds on hover; below a 520 px slot it
+  stays a handle until hovered; a live source's new pill leading unfolds it
+  once more. A press opens the panel on the chat bound to the tab (the tab
+  address's `chat=`) and sends the pill as that chat's next message once its
+  history is in, or, with none bound, starts a web chat on the tab with it
+  (BT-16). A small × hides the stack on that site (or on start pages) for the
+  window's session. Never while the panel is open (its row is the one place
+  then), over the page's own full screen (a video; native tells the host),
+  on a sign-in page, with "Suggestion pills" off, or with Browser tabs off.
+  Hidden, it asks for nothing. The stack is drawn by the tab's own document
+  outside the slot, so the host's occlusion walk cuts a hole for each pill
+  (BT-6); nothing is ever put into the web page (D1784).
+
+- **BT-33 Listen remembers voices.** While a tab listens (BT-26), a final
+  "Others" line the page marks ONE person speaking throughout (overlap and
+  the person themself never count) adds to that person's voice signature:
+  a short vector of how they sound (pooled MFCC and delta statistics of
+  their voiced frames, numpy on this Mac, no model or download, never
+  audio). The first signature needs 20 s of their voiced speech; each
+  further 20 s refreshes it. A line the page names no one for (other
+  sites, captions off, nobody marked) takes the closest known voice when
+  it is close enough and clearly closer than the next, shown "Name (by
+  voice)"; else "Speaker 1", "Speaker 2"… for this call only. When the
+  voice is surely another known person's (a stricter bar than naming by
+  voice; just under it the page's word is trusted and teaches), the page's
+  name stays and nothing is learnt from that line. The live view's Details say "voices known: N".
+  GUARDRAILS (other people's biometric data):
+  * Preferences → "Remember voices across calls" (under BT-41's switch; OFF
+    by default; its sentence says on this Mac only, never the audio, never
+    sent anywhere, and that remembering someone's voice may need their
+    consent). Off: nothing is read or written; this call's signatures live
+    in memory and go when it ends. On: `<Profile>/calls/voices.json`
+    (owner-only) keeps per name {vector, seconds, first, last, site}.
+  * The row's "Forget all voices" deletes every profile's file at once (on
+    or off); the row lists each remembered name with when last heard and
+    its Forget. Open calls forget too. With "Assisted calls and suggested actions" off the
+    row stays for as long as voices are saved, its switch off and disabled,
+    to delete them; the names are listed if remembering was left on (D1815).
+  * Deleting the profile removes the file for good (not to the Trash);
+    Clear browsing data's "Sign out everywhere and clear site data" and
+    all-time history clear remove it.
+  * A voice not heard for 180 days is dropped when the file is next read.
+  * Never shared, exported (.fused, a page's bundle), zipped or served on
+    the LAN door; never in a transcript, notes, event, log, chat or model
+    input: names only leave the module. A notice to the others on the call
+    stays the `tell_others_on_call` hook, not built (D1798).
+
+- **BT-34 Answers on calls.** With Browser on (D1801):
+  TRIAGE FIRST (D1800). A final line that could matter (a question or
+  request shape, the person's name, a commitment, a task verb, the wake
+  word) is triaged by the small model, one call at a time, newest turn
+  wins, from the last ~60 s with speakers, the person's name, the call's
+  people, what this call already surfaced, the person's work titles (recent
+  chats, open PRs, built on this Mac), their recent "Not for me" texts and
+  the sensitivity. POLICY (`browser_call_triage`): the speaker answering it
+  themselves → nothing (a block already shown fades, "Resolved on the
+  call", within ~8 s); thinking aloud (even time math), questions to a
+  named other person, rhetorical and social lines → nothing; a question to
+  the person (or the group when it matches their work) at or above the
+  sensitivity's threshold (Quiet / Normal / Everything, per call, in the
+  live view's Details) → a QUESTION block; within 0.1 under it → wait one
+  more turn (≤ 4 s); a task for them → a TASK block ("Task for you", who
+  asked, due) whose breakout only PLANS (2–4 steps from what it looked
+  at), with "Do it in a chat" (a NEW normal chat in the right folder,
+  tagged "From the call", normal tools and approval cards, listed in
+  Tasks), Add to chat, "Remind me after the call", Dismiss — nothing is
+  ever executed by itself; their name with nothing asked → a quiet "You
+  were mentioned" line in the live view; their own commitment → an action
+  item. The person's OWN words (only while their mic is live in the call):
+  "Claude, …" (Preferences "Answer when I say 'Claude, …' on a call", on by
+  default) → always a breakout; wondering aloud ("what was our Q3 number
+  again?") → a quiet "You asked" block; a question put to others → shown
+  quietly only if nobody answered within ~8 s and it is a fact; rhetorical
+  → nothing. "Not for me" (thumbs-down) dismisses and keeps the text (on
+  this Mac, capped at 40) as a few-shot example. The model failing or the
+  hourly cap → a conservative local triage (the person named + a question).
+  MODES: an instant fact (time zones, arithmetic, dates, units) is
+  answered inline as "Quick take", no lookup; one the app works out itself
+  (its clock, arithmetic, a conversion between known zones or units) is
+  "Solid" with the source "Computed", the model's own at most "Likely"
+  (D1802); a lookup runs the source the
+  question is ABOUT — the code in the project folder, GitHub, this call and
+  past calls, the open page, the web; the person's notes and past chats
+  only when the question is about them — with "do this instead" chips that
+  each name a DIFFERENT source; an opinion or decision only the person can
+  make → talking points, never an answer for them.
+  THE BREAKOUT: each question's own background `claude -p` session, never a
+  turn in the tab's chat, resumed for every follow-up. It knows what a
+  normal chat knows: the person's instructions (`~/.claude/CLAUDE.md`), the
+  workspace's and the tab chat's folder's CLAUDE.md / AGENTS.md and memory
+  index, the app's CALLS and BROWSER paragraphs, a breakout paragraph, and
+  per question the time, who they are (name, GitHub login), the call (site,
+  people, who asked), the last ~90 s (untrusted, fenced), this call's
+  earlier Q&A and the tab's address. It can only LOOK, pre-approved, so no
+  card ever shows; anything else is refused, never asked (`dontAsk`, no
+  settings sources so the person's own allow rules and hooks do not apply,
+  hooks off). THE ALLOW-LIST: Read / Grep / Glob inside the workspace,
+  the past chats folder and the folders of the person's 8 most recent
+  chats (never `/`, the home folder or its private corners; never the
+  browser profiles' data, only their `calls/` folders; never a profile's
+  `calls/voices.json` voice signatures, denied by pattern and by path);
+  the shell commands that read file contents (cat, head, tail, grep, rg,
+  find, jq, awk, sed, xargs and the like) are REFUSED, because the CLI
+  checks them only by their literal arguments (a directory search or a
+  glob reached denied files, measured); `ls` and `date` stay;
+  `gh pr|issue|release|run|repo|workflow list/view/status/checks/diff`,
+  `gh search prs|issues|commits|repos|code`, `gh api` (GET only: `-X`,
+  `--method`, `-f`, `-F`, `--field`, `--raw-field`, `--input` refused);
+  `git log|show|diff|status|blame|shortlog|rev-parse|ls-files|describe`
+  (bare and `git -C <folder>` per folder) and exact `git branch [-a|-r|-v|
+  -vv|--show-current]`, `git remote -v` (`--output`, `--no-index`,
+  `--ext-diff`, `--web` refused); WebSearch, WebFetch; the app's
+  browser_read, browser_find, browser_tabs, browser_transcript, calls_list,
+  terminal_list, terminal_read; with "Let call lookups use my connected
+  tools" (on by default) the person's own MCP servers' tools whose names
+  read as get / list / search / read / fetch / view / describe / find /
+  lookup (never `query`: it can write). Refused by name: Edit, Write,
+  MultiEdit, NotebookEdit, Agent, Task, TodoWrite, Skill and every other
+  tool. `git grep` is left out (`-O` runs a program). Compound commands,
+  pipes into writers, redirects and subshells are refused by the CLI's own
+  command splitter (measured). "Call lookups use: Fast (Haiku) / Smarter
+  (Sonnet)" (default Smarter, low effort, no thinking). FAST: one breakout
+  process per listening tab starts when listening starts (session fixed,
+  waiting on stdin) and is replaced after use, stopped when listening ends
+  or a preference goes off. The block shows what it is doing in plain words
+  naming the source ("Searching GitHub…", "Reading the repo…", "Checking
+  this call's transcript…"), "Still looking…" at 12 s, stops at 60 s
+  keeping any partial answer ("Not sure: …"). Not found says what it tried
+  ("Looked in the repo and GitHub: nothing") with Retry and the
+  alternatives; the raw "NO ANSWER" never renders. CONFIDENCE: every answer
+  carries a chip with a tooltip saying why — Solid (a primary source read
+  in this run, its figures present in what was read), Likely, Needs more
+  research, My guess (no source read; a quick take not from the call) —
+  derived from the run's tool results, not only its own word; low labels
+  lead the words ("Guess: …"); the sources are listed and open the file,
+  URL or PR. THE WINDOW: "Open" on the block shows the breakout as the
+  app's breakout card over the panel ("Breakout · not in your chat"): the
+  question, its steps, the answer and a composer to continue ("Ask more…"
+  moves there; continuing runs the app's read-only breakout posture). Add to
+  chat posts one compact message (question, answer, source, label) into
+  the tab's chat and closes it; Close keeps it openable from the block
+  until the call ends, then from the call-end line ("3 questions answered
+  · Open", "2 things you agreed to") for the chats' normal retention.
+  ASK ABOUT THE CALL (D1802): while the tab listens there is always one
+  place in the call's card (never the composer) to type a question: with a
+  block on view, "+ New question" in its head beside the pager opens an
+  empty "You asked:" block with the input focused ("Ask more…" still
+  continues that question's own breakout); with none yet, one slim "Ask
+  about this call…" row under the live view. Enter makes it a quiet "You
+  asked:" block under the spoken rules (its own look-only breakout, the
+  pager, the confidence chip, nothing in the tab's chat until Add to chat).
+  Breakouts run in
+  `<home>/call-breakouts/<tab>`, are recorded as breakouts and are never
+  listed as tasks, on the rail or in recents. CAPS: 3 breakouts at once
+  (one per question), more wait newest first and are dropped after 90 s;
+  20 an hour (past that, "Tap to look this up" hands the question to the
+  chat); a repeat within 2 minutes is shown and looked up once; the triage
+  at most 150 calls an hour, ≥ 1 s apart. With the panel closed the same
+  block stands as a card at the top-right of the tab's page. The app log
+  says ids and reasons only, never transcript text. PRIVACY: transcript
+  text (and screen descriptions) reach the small model and these runs only
+  while that tab's Listen switch and every one of those preferences are on,
+  checked again before each start; nothing enters the tab's chat until Add
+  to chat (or Do it, which starts its own chat); a parent preference off
+  drops every question, stops every run, stops the warm processes and
+  removes every breakout session at once; this one alone off stops the
+  runs (D1791, D1793, D1800).
+
+- **BT-34a The shared screen on calls.** With Preferences → "Look at
+  what's shared on calls" on (on by default; in force only while a tab
+  listens, with the call pills' parents on): when the screen-change watch
+  (D1783) settles on a change of the shared screen / main video and the
+  Meet page says someone is presenting (a gallery of cameras or nobody
+  presenting is skipped), the app takes ONE picture of that video region
+  (the agent screenshot's blackout rules; at most 1280 px wide) and the
+  on-device vision model describes it in a line — title, key points,
+  numbers, names, dates, links, code identifiers, its type (slide, code,
+  dashboard, doc, demo); a camera view is only "camera view" and its
+  picture is never kept. It NEVER describes or identifies people, never
+  matches faces and never records video (a filter drops any line about a
+  person). Caps: one read per settled change, at least 10 s apart, 60 per
+  call, 120 an hour. The line goes into the transcript ("Screen: Slide
+  'Q3 revenue' — $4.2M …"), the triage and every breakout's first message
+  (the last 3, untrusted); a turn about what is shown ("this chart", "on
+  this slide") takes a fresh read first and its breakout is handed the
+  picture's path to Read. The live view shows "On screen: <title>". A read
+  that is clearly for the person raises, by the sensitivity, a block that
+  asks first ("On screen: build failed in uploads — want me to check?";
+  nothing runs until tapped), or a quiet mention for their name. The
+  notes get "What was shown" and "Action items". Pictures live under
+  `<home>/call-breakouts/<tab>/screens` only for the call: deleted when its
+  listening ends or a preference goes off (the text lines stay). No
+  picture is taken and nothing is sent while the tab's Listen switch is
+  off (D1800).
+
+- **BT-35 Meeting notes.** EVERY END of a tab's listening (Stop, the tab
+  closing, leaving the site or the call page, the call ending on its page,
+  a preference turned off) goes through one end path: capture stops, the
+  recognisers' last lines and the words still being heard land in the
+  transcript (not after a preference went off), then the call is recorded
+  with the tab's chat: transcript and notes paths, site, start, end, people;
+  never text. That chat shows one app-written line, "Call on <site> ·
+  <duration> · Transcript · Notes", whose words open the files, plus a
+  local outline when no summary exists. With Browser on (D1801),
+  a call of at least 45 s and 3 lines writes `<date>-<site>-notes.md` (outline,
+  "Summary pending") and runs a tagged turn in that chat (a new chat when
+  none) for Summary, Decisions, Action items (who → what), Open questions
+  and Q&A; long calls go in parts, then merged. The app writes the reply into
+  the file. A failed turn stays pending (Summarise now). Shorter calls get
+  "Too short to summarise". Every chat's prompt names the calls folders; the
+  read-only `calls_list` tool lists them (D1792, D1794).
+- **BT-41 Assisted calls and suggested actions.** Settings › Experimental flags, under
+  Browser and drawn only while it is on; off by default, also for whoever had
+  Browser on before (`browser_assist_enabled`). It carries BT-20 learning,
+  BT-21 and BT-25 pills (BT-29 on the page), and every call feature (BT-26 to
+  BT-28, BT-33 to BT-35). Off, with Browser on, they are ABSENT: no ear, live
+  view, card, pill, breakout window or mark on a tab; their routes answer 409
+  with one sentence, but the saved voices' list and Forget (BT-33); a chat is offered no `browser_listen`,
+  `browser_transcript` or `calls_list` and its prompt says nothing of calls;
+  nothing of them runs. Tabs, profiles, history, sign-in copy, the driving
+  tools, permissions and screen sharing (BT-30, BT-31) and the Browser expert
+  with the notes chats send it stay. Switched off in use, listening tabs stop
+  at once and what is on screen goes; switched on, it comes back; neither
+  reloads the window or touches a web tab. Files stay on disk; an old chat's
+  call line keeps its file links and loses Open (D1815).
+- **BT-42 A tab stands on its site's folder.** A browser tab's place (WS-27)
+  is the folder a chat started on it would work in (BT-16): its site's, or
+  the profile's on a blank, start, search or sign-in page. The rail, the
+  panel's Recent chats, the + and New task read it as any folder's, so the
+  rail lists that folder's chats and an inactive tab adds its own, faded; two
+  tabs on one site are one place, the same host in two profiles two. The one
+  addition: the chat attached to a tab (`chat=`) is always listed on that
+  tab, whichever folder it lives in. On another site a tab stands on the
+  profile until the server names the site's folder (`GET /api/browser/site`,
+  `home`). Running, blocked and unread chats still show from anywhere. In the
+  Tasks page's Project filter a site is a project like any other, named with
+  its profile. A web chat wears one place tag, "Personal / reddit.com", on every Tasks view and in every
+  chat head; the profile's own chat says "Personal" (D1816).
+- **BT-44 Holding, closing and the first tab** (D1818). The drive mark is the
+  tab's top edge in the accent. It stays while the chat is in its turn,
+  waiting on an approval card included, and goes the moment the turn ends
+  (done, stopped, failed, a limit); the tab is then free for another chat's
+  `browser_use_tab`, and the chat's next turn still finds it. Closing a
+  marked tab (×, ⌘W, Delete, the menu's Close) asks "Claude is working in
+  this tab": Close tab / Keep; a pinned one after its second press. The question
+  goes by itself when the mark does.
+  Switching Browser on in the app leaves one web tab, shown, on the start page
+  of the default profile after the reload or restart, unless the window has
+  or pins one. A profile's History page stands on its profile: the panel
+  shows the profile's name, and a chat started there is an ordinary one in it. An empty chat on a web tab says "Ask Claude about this page…".
+  Deleting a site asks first and says what goes: its history, its links to
+  chats, any files saved in its folder, and how many chats are archived. Hints, ⌘K (section
+  "Sites") and file lists name a site "Personal / reddit.com", never by its
+  path or `.fusedsite`.

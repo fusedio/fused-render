@@ -6,8 +6,9 @@
 // GNOME-style shrink-on-overflow. Those stay with the plain-file bar
 // (deferred) — the decision is the merge itself, not carrying every
 // crumb-strip behavior into the new home.
+import { siteLabel } from "@apps/explorer/lib/browser-entries";
 import { createContext, useContext, useLayoutEffect, useRef, type ReactNode } from "react";
-import { navigate } from "@platform/lib/router";
+import { spaLinkProps } from "@platform/lib/router";
 import { cameFromSelParam } from "@apps/explorer/listing/selection";
 import { isRemoteLocation } from "@platform/lib/path-url";
 import { remoteCrumbs } from "@apps/explorer/listing/remote-crumbs";
@@ -70,15 +71,14 @@ export function PathCrumbs({
   const pieces: ReactNode[] = [
     <a
       key="root"
-      href="#"
       className={"path-crumb" + (parts.length === 0 ? " last" : "")}
-      onClick={(e) => {
-        e.preventDefault();
-        // `sel` lands the ancestor with the child we came out of highlighted —
-        // the same file-manager rule Breadcrumb.tsx's own crumbs and the
-        // keyboard's go-up chord follow (listing/selection.ts cameFromSelParam).
-        navigate(rootTarget, { isDir: true, sel: cameFromSelParam(rootTarget, fsPath) });
-      }}
+      // A real href (not "#"), so ⌘-click, middle-click and the right-click
+      // menu's "Open Link in New Tab" open THIS folder; a plain click is
+      // caught by spaLinkProps and hops in place. `sel` lands the ancestor
+      // with the child we came out of highlighted — the same file-manager
+      // rule Breadcrumb.tsx's own crumbs and the keyboard's go-up chord
+      // follow (listing/selection.ts cameFromSelParam).
+      {...spaLinkProps(rootTarget, { isDir: true, sel: cameFromSelParam(rootTarget, fsPath) })}
     >
       {underHome ? "~" : isDrive ? allParts[0] : "/"}
     </a>,
@@ -98,22 +98,18 @@ export function PathCrumbs({
     if (isLast) {
       pieces.push(
         <span key={target} className="path-crumb last" title={part}>
-          {part}
+          {/* A site file shows its site key, no extension (D1742). */}
+          {siteLabel(part)}
         </span>,
       );
     } else {
       pieces.push(
         <a
           key={target}
-          href="#"
           className="path-crumb"
           title={part}
-          onClick={(e) => {
-            e.preventDefault();
-            // Same rule as the root crumb above: land on the ancestor with the
-            // child we came out of highlighted.
-            navigate(target, { isDir: true, sel: cameFromSelParam(target, fsPath) });
-          }}
+          // Same rules as the root crumb above.
+          {...spaLinkProps(target, { isDir: true, sel: cameFromSelParam(target, fsPath) })}
         >
           {part}
         </a>,

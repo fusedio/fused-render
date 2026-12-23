@@ -124,7 +124,7 @@ from fastapi import APIRouter, Body, Header
 
 from fused_render._view_url_codec import canonical_fs_path
 from fused_render.ai import fit, footprints, hw_detect, registry, speed
-from fused_render.ai import hub_architecture, hub_catalog, hub_catalog_builder
+from fused_render.ai import hub_architecture
 from fused_render.ai import hub_loadable
 from fused_render.ai import tasks as ai_tasks
 from fused_render.ai.registry import TEXT_GENERATION, available_runners, for_capability
@@ -1291,19 +1291,28 @@ def _file_format(raw: dict) -> str | None:
     return None
 
 
-#: The `tags` entry every Laya checkpoint carries (upstream's and the
-#: `aac6fef/*-mlx` conversions alike, checked against the Hub API
-#: 2026-09-22), and the one word a search hit on a `format_gated` tag must
-#: say for itself when it is not already a curated id. The runner code is the
+#: The `tags` entry every Laya checkpoint carries (upstream's, the
+#: `aac6fef/*-mlx` conversions and the `onnx-community/laya-*-ONNX` exports
+#: alike, checked against the Hub API), and the one word a search hit on a
+#: `format_gated` tag must say for itself when it is not already a curated id. The runner code is the
 #: key because the gate is about ONE runner's format (`registry.DECISIONS`'s
 #: docstring); a second format-gated runner adds a row here, not a branch.
-_FORMAT_GATE_FAMILY_TAGS = {"laya-mlx": ("laya",), "mlx-audio-tts": ("qwen3_tts",)}
+_FORMAT_GATE_FAMILY_TAGS = {
+    "laya-mlx": ("laya",),
+    "laya-onnx": ("laya",),
+    "mlx-audio-tts": ("qwen3_tts",),
+}
 #: The family tag alone is not enough: upstream's bundle repo
 #: (`convaiinnovations/laya`, `library_name: transformers`) wears `laya` too,
 #: and a Download there pulls three checkpoints plus eval PNGs into a runner
 #: that wants ONE pre-converted MLX export. So the tag branch also asks the
-#: card's `library_name` to be the runner's own framework.
-_FORMAT_GATE_FAMILY_LIBRARY = {"laya-mlx": "mlx", "mlx-audio-tts": "mlx-audio"}
+#: card's `library_name` to be the runner's own framework (`transformers.js`
+#: for the onnx-community exports).
+_FORMAT_GATE_FAMILY_LIBRARY = {
+    "laya-mlx": "mlx",
+    "laya-onnx": "transformers.js",
+    "mlx-audio-tts": "mlx-audio",
+}
 
 
 def _passes_format_gate(reading, model_id: str, raw: dict) -> bool:
@@ -1692,7 +1701,7 @@ def _model_row(raw: dict, cache_dir: str, dirs: dict[str, str],
         # once per row. `runner_codes_cache`, when the caller supplies one
         # (every production call site now does; see the three `_model_row`
         # call sites), memoizes it per capability for the life of one
-        # request/pool build instead of paying that cost per row.
+        # request instead of paying that cost per row.
         if runner_codes_cache is not None:
             runner_codes = runner_codes_cache.get(capability)
             if runner_codes is None:
@@ -2201,346 +2210,6 @@ def _pull_in_family_members(kept: list[dict], remaining: list[dict]) -> list[dic
     return result
 
 
-#: The escape character used by every `_catalog_ilike_escape`d clause's own
-#: `ESCAPE '\'` — a literal backslash must be doubled FIRST (before `%`/`_`
-#: are prefixed with one), or a caller-supplied backslash would itself start
-#: escaping the following character.
-_CATALOG_LIKE_ESCAPE = "\\"
-
-
-def _catalog_ilike_escape(value: str) -> str:
-    """Quote a value for embedding inside a DuckDB SQL string literal used in
-    an ILIKE/LIKE clause. Three things need escaping, not one: a literal
-    single quote (the standard SQL-string escape, doubled), and `%`/`_` —
-    LIKE/ILIKE wildcards (any-substring / any-single-char) DuckDB otherwise
-    honours even inside caller-supplied search text, so `llama_3` would also
-    match `llama-3`/`llama33` and a bare `%` would match the whole pool,
-    silently widening the substring match every caller of this function
-    assumes. Every clause built from this escaped value MUST append
-    `ESCAPE '\\'` (see `_CATALOG_LIKE_ESCAPE`) so DuckDB treats the inserted
-    backslashes as the escape character rather than literal text."""
-    value = value.replace("\\", "\\\\")
-    value = value.replace("%", "\\%").replace("_", "\\_")
-    return value.replace("'", "''")
-
-
-#: Item 1 (D1278+): one entry per capability — `{capability: (key, rows)}`.
-#: `rows` is the list of `_model_row` outputs for the WHOLE pool, already
-#: past the D851 capability over-match guard, but before any query/publisher/
-#: fit/quant/params filter, sort, or facet computation. A search that only
-#: narrows or re-sorts that same slice (the overwhelming majority of repeat
-#: searches in one pane — typing, changing a filter chip, paging) costs zero
-#: `_model_row` calls once this is warm; only a genuinely new slice (a pool
-#: rebuild, a hardware change, a newly downloaded model, a runner swap)
-#: re-scores. Bounded to one entry per capability by construction: writing a
-#: new `(key, rows)` for a capability simply replaces whatever was there.
-#: Finding 6: a request only reaches `_scored_pool` after its `capability`
-#: has already cleared `ai_tasks.tags_for_capability` (else a 400, before
-#: any pool lookup) and `hub_catalog.pool_exists` — both gates limit
-#: `capability` to the small, fixed set of capability strings the registry
-#: declares (`TEXT_GENERATION`, `IMAGE_GENERATION`, etc.,
-#: `fused_render/ai/registry.py`), never arbitrary caller-supplied text. So
-#: this dict's TOTAL size is bounded by that same small, fixed count, not
-#: by request volume or pool size; no separate eviction policy is needed on
-#: top of the one-entry-per-capability replacement above.
-_SCORED_POOL_CACHE: dict[str, tuple[tuple, list[dict]]] = {}
-_SCORED_POOL_LOCK = threading.Lock()
-
-
-def reset_scored_pool_cache() -> None:
-    """Test hook — a fixture-driven pool rebuild/hardware swap must not leak
-    a stale scored slice into the next test."""
-    with _SCORED_POOL_LOCK:
-        _SCORED_POOL_CACHE.clear()
-
-
-def _hardware_fingerprint(hardware) -> tuple:
-    """A value (not identity) fingerprint of `hw_detect.cached_hardware()`'s
-    reading: two calls describing the same machine state must compare equal
-    even if `hw_detect` happens to hand back a fresh `HardwareInfo` instance,
-    and two describing DIFFERENT states (a GPU appearing, a bandwidth re-read)
-    must compare unequal so the cache re-scores rather than serving a fit
-    verdict computed against the wrong machine."""
-    if hardware is None:
-        return (None,)
-    gpus = getattr(hardware, "gpus", None) or ()
-    gpus_fp = tuple((getattr(g, "name", None), getattr(g, "vram_gb", None),
-                      getattr(g, "unified_memory", None)) for g in gpus)
-    return (getattr(hardware, "total_vram_gb", None),
-            getattr(hardware, "bandwidth_gb_s", None), gpus_fp)
-
-
-def _footprint_fingerprint(store: dict | None) -> tuple:
-    """A value fingerprint of `footprints.load_store()`'s reading (findings
-    2): two calls describing the same recorded footprints must compare
-    equal, and a benchmark or a load that records/updates a peak-usage
-    entry (changing what `fit.py`'s measured verdict would be for some row)
-    must compare unequal so the cache re-scores rather than serving a fit
-    verdict computed before that measurement landed. `observedAt` alone is
-    enough to detect an add/update/evict — the store's own bound
-    (`footprints.MAX_MODELS`) keeps this tuple small regardless."""
-    if not isinstance(store, dict):
-        return (None,)
-    models = store.get("models")
-    if not isinstance(models, dict):
-        return (None,)
-    # Sorted, not a bare tuple(models.items()): dict iteration order is not
-    # guaranteed stable across two calls describing the same store, and this
-    # value has to compare equal when that's all that differs. Sorting by
-    # `key` alone is enough to make the order deterministic — `models` is a
-    # dict, so keys are already unique and the second element never has to
-    # break a tie.
-    return tuple(sorted(
-        (key, entry.get("observedAt") if isinstance(entry, dict) else None)
-        for key, entry in models.items()))
-
-
-def _scored_pool_cache_key(cfg, capability: str, hardware, dirs: dict[str, str],
-                            footprint_store: dict | None) -> tuple:
-    """Every fact that can change what `_model_row` would output for this
-    capability's pool: which pool GENERATION, ROW SCHEMA VERSION, BUILD TIME
-    and ROW COUNT it is (`hub_catalog.pool_entry`, one small JSON read — a
-    rebuild or the daily delta bumps `generation`, a schema-version bump
-    forces a rebuild anyway; `updated`/`rows` catch a delete-and-rebuild
-    that lands on the SAME generation number, finding 4 — `delete_catalog`
-    removes the manifest entirely, so the next `write_pool` starts counting
-    generations from 1 again, and a stale in-memory cache entry left over
-    from before the delete could otherwise read as still-valid if that
-    earlier generation happened to be 1 too), which runner is
-    ACTIVE for this capability right now AND the full set of runners
-    `available_runners` would fall back to (finding 3 — installing a
-    second runner for this capability changes the GGUF-picker fallback
-    `_model_row` computes even while the active runner is unchanged), this
-    machine's HARDWARE reading (fit verdicts), the FOOTPRINT STORE's own
-    reading (finding 2 — a benchmark/load can change a measured fit verdict
-    with no other fact here moving), and which repos are ALREADY ON DISK
-    (`_local_state`'s onDisk bonus) — plus `cfg.dir` itself, since two
-    catalogs living in different homes (two dev servers, or two test
-    fixtures in the same process) must never be mistaken for the same
-    cache slot even if every other fact matches."""
-    entry = hub_catalog.pool_entry(cfg, capability) or {}
-    runner = for_capability(capability)
-    runner_code = runner.code if runner is not None else None
-    runner_codes = tuple(r.code for r in available_runners(capability))
-    return (cfg.dir, capability, entry.get("generation"), entry.get("schemaVersion"),
-            entry.get("updated"), entry.get("rows"), runner_code, runner_codes,
-            _hardware_fingerprint(hardware), _footprint_fingerprint(footprint_store),
-            frozenset(dirs.items()))
-
-
-def _refresh_row_local_state(row: dict, cache_dir: str, dirs: dict[str, str]) -> dict:
-    """A SHALLOW COPY of `row` with `local` recomputed from the CURRENT
-    `dirs`/on-disk contents (finding 1), never the cached copy sitting under
-    it. `_local_state` is a no-op-cheap dict build for a repo not on disk at
-    all (`dirname is None`, `_cached_dirs()`'s own docstring: "no stat, no
-    walk"), so re-running it for every row on every call — cache hit or
-    miss — is affordable and closes the gap `_scored_pool_cache_key`'s
-    `frozenset(dirs.items())` leaves open: that key only changes when a
-    repo's cache DIRECTORY appears/disappears, never when a fetch already
-    in progress for a directory that already exists finishes (`partial` ->
-    `downloaded`), so without this refresh a warm cache could keep serving
-    a stale `local.state` across that whole transition.
-
-    Returning a COPY (finding 5) also means the caller's later in-place
-    writes (`_catalog_search`'s own `row["matchScore"]`/`matchBreakdown`
-    assignments, outside this function's lock) land on a dict private to
-    this one request/response, never on the shared object another
-    concurrent request's cache hit just returned a reference to."""
-    row_id = row.get("id")
-    dirname = dirs.get(row_id) if isinstance(row_id, str) else None
-    new_row = dict(row)
-    new_row["local"] = _local_state(cache_dir, dirname)
-    return new_row
-
-
-def _scored_pool(cfg, capability_filter: str, cache_dir: str, dirs: dict[str, str],
-                  footprint_store: dict | None, hardware) -> list[dict]:
-    """Item 1 (SPEC docs/HUB_CATALOG_SPEC.md, this file's own follow-up):
-    every row of `capability_filter`'s pool run through `_model_row` and the
-    D851 capability guard — cached in-process, keyed by
-    `_scored_pool_cache_key`, so a warm cache costs one dict lookup instead of
-    however many thousand `_model_row` calls the pool holds. Every row
-    returned — cache hit or miss — is refreshed and copied by
-    `_refresh_row_local_state` (findings 1+5): callers never see a stale
-    on-disk state, and never share a mutable dict with another concurrent
-    request or with what is sitting in `_SCORED_POOL_CACHE` itself."""
-    key = _scored_pool_cache_key(cfg, capability_filter, hardware, dirs, footprint_store)
-    with _SCORED_POOL_LOCK:
-        hit = _SCORED_POOL_CACHE.get(capability_filter)
-        if hit is not None and hit[0] == key:
-            return [_refresh_row_local_state(row, cache_dir, dirs) for row in hit[1]]
-
-    raw_rows = hub_catalog.query_pool(cfg, capability_filter)
-    # Finding 7: one memoized dict for the whole pool build, not one
-    # `available_runners()` call per row — see `_model_row`'s own docstring
-    # for the cost this avoids.
-    runner_codes_cache: dict[str, tuple[str, ...]] = {}
-    models = [row
-              for row in (_model_row(r, cache_dir, dirs, footprint_store, hardware,
-                                      runner_codes_cache)
-                          for r in raw_rows if isinstance(r, dict))
-              if row is not None]
-    # D851's over-match guard: the pool was built from a `filter=<tag>`
-    # request too, which matches ANY tag in a repo's list, not only its
-    # classified `pipeline_tag`.
-    models = [row for row in models if row.get("capability") == capability_filter]
-
-    with _SCORED_POOL_LOCK:
-        _SCORED_POOL_CACHE[capability_filter] = (key, models)
-    return [_refresh_row_local_state(row, cache_dir, dirs) for row in models]
-
-
-def _catalog_search(capability_filter: str, query: str, publisher: str | None,
-                     count: int, sort: str, fit_level: str, quant_filter: str,
-                     params_band: str, task_filter: str) -> dict:
-    """The whole-pool search path (SPEC docs/HUB_CATALOG_SPEC.md, item 3):
-    every row of `capability_filter`'s on-device pool, run through the exact
-    same `_model_row` drop rules and D780 scoring the live path uses, then the
-    same post-join filters/sort/facets/pull-in/pagination — but over the
-    WHOLE pool rather than one overfetched Hub page, and with zero Hub
-    requests. No `_MAX_FETCH`/`_OVERFETCH`, no 90s `_cache`: the pool query
-    itself is the only "fetch", and it is cheap enough (a local DuckDB scan)
-    that recomputing it every request is simpler than caching a second thing
-    that would need its own invalidation story once the daily delta lands.
-    """
-    cfg = hub_catalog.load_config()
-    cache_dir = hub_cache_dir()
-    dirs = _cached_dirs()
-    footprint_store = footprints.load_store()
-    hardware = hw_detect.cached_hardware()
-
-    # Item 1: the whole pool, scored once and cached — a repeat search in
-    # this capability (typing, a filter chip, paging) costs zero `_model_row`
-    # calls once this is warm. Item 2: text/publisher narrowing is a plain
-    # Python substring/prefix test over that cached, already-scored slice
-    # rather than a fresh DuckDB `ILIKE` query — cheaper on a warm cache (no
-    # query at all) and just as safe against `%`/`_` wildcard injection,
-    # since `str.__contains__`/`str.startswith` have no LIKE-style wildcard
-    # semantics to escape against in the first place (see
-    # `_catalog_ilike_escape`'s own docstring for the SQL-side hazard this
-    # sidesteps entirely; that helper has no caller left in this module —
-    # it is retained, with its own direct unit test, as the escaping
-    # primitive a future SQL-side ILIKE/LIKE clause here would need).
-    scored_pool = _scored_pool(cfg, capability_filter, cache_dir, dirs, footprint_store, hardware)
-
-    def _id_contains(row: dict, needle: str) -> bool:
-        return needle.lower() in (row.get("id") or "").lower()
-
-    def _id_under_publisher(row: dict, pub: str) -> bool:
-        return (row.get("id") or "").lower().startswith(pub.lower() + "/")
-
-    models = scored_pool
-    if query:
-        models = [row for row in models if _id_contains(row, query)]
-    if publisher:
-        models = [row for row in models if _id_under_publisher(row, publisher)]
-
-    # D853's live-path behaviour, mirrored here: the publisher facet must be
-    # computed over the slice WITHOUT the publisher filter (all other filters
-    # still applied) or picking a publisher collapses the dropdown to just
-    # that one entry with no way back to "any". Filtering the same cached
-    # `scored_pool` a second way costs nothing extra to score — no
-    # `_model_row` call either branch below.
-    if publisher:
-        facet_models = ([row for row in scored_pool if _id_contains(row, query)]
-                         if query else list(scored_pool))
-    else:
-        facet_models = models
-
-    facets = _facets(facet_models)
-    _pin_publisher_facets(facets, facet_models, capability_filter, hardware)
-
-    ram_gb = fit.machine_ram_gb()
-    # D1245: one `available_budget_bytes` reading per REQUEST (not per row —
-    # it is the same machine for every row `_score_breakdown` explains), the
-    # same `hardware` reading already threaded through `_model_row` above
-    # rather than a second `hw_detect.cached_hardware()` call.
-    pool_bytes = fit.available_budget_bytes(hardware=hardware)
-    pool_gb = pool_bytes / fit.GB_BYTES if pool_bytes else None
-    raw_scores: dict[int, float] = {}
-    engine_formats = _engine_formats_for(models)
-    for row in models:
-        engine_format = engine_formats.get(row.get("capability"))
-        raw_score = _composite_raw_score(row, ram_gb, engine_format)
-        raw_scores[id(row)] = raw_score
-        row["matchScore"] = round(min(100.0, max(0.0, raw_score)), 1)
-        row["matchBreakdown"] = _score_breakdown(row, ram_gb, pool_gb=pool_gb,
-                                                 engine_format=engine_format)
-
-    sort_field, direction = _SORTS[sort] if sort in _SORTS else _SORTS["downloads"]
-    if sort == _BEST_SORT:
-        # D1268: tier first (easy/tight/unknown/no), composite score only the
-        # tie-break WITHIN a tier — see `_fit_tier`'s own doc for why a
-        # tight-fit row could otherwise interleave between two easy ones.
-        models.sort(key=lambda row: (_fit_tier(row), -raw_scores.get(id(row), 0.0)))
-    elif sort == _FIT_SORT:
-        models.sort(key=lambda row: (row.get("fit") or {}).get("score", -1.0),
-                    reverse=True)
-    else:
-        models.sort(key=lambda row: (row.get(sort_field) is not None,
-                                     row.get(sort_field) if row.get(sort_field) is not None else 0),
-                    reverse=(direction == -1))
-
-    if fit_level != "any":
-        allowed = {"easy"} if fit_level == "easy" else {"easy", "tight"}
-        models = [
-            row for row in models
-            if (row.get("fit") or {}).get("verdict") in allowed
-            or (row.get("fit") or {}).get("verdict") is None
-        ]
-    if quant_filter:
-        models = [row for row in models if (row.get("quant") or "").upper() == quant_filter]
-    if params_band != "any":
-        models = [row for row in models if _params_band(row.get("params")) == params_band]
-
-    # `includeUnfit` is unconditionally True today (see the live path's own
-    # comment) — the unfit-hide-by-default block never runs there either, so
-    # `hiddenUnfit` is always 0 on both paths.
-    hidden_unfit = 0
-
-    if sort == _BEST_SORT:
-        # D1268: re-sort after `_pull_in_family_members` the same tier-first
-        # way as the initial sort above — a pulled-in family member must not
-        # re-flatten the tier ordering back to score-only.
-        def _rank_key_best(row: dict) -> tuple[bool, int, float]:
-            # Use the SAME unclamped raw_scores the initial sort above
-            # used, not the clamped/rounded matchScore stored on the row —
-            # two rows that both clamp to 100 but differ before clamping
-            # would otherwise swap order after _pull_in_family_members.
-            value = raw_scores.get(id(row))
-            return (value is not None, -_fit_tier(row), value if value is not None else 0.0)
-        _rank_key = _rank_key_best
-        rank_reverse = True
-    elif sort == _FIT_SORT:
-        def _rank_key_fit(row: dict) -> tuple[bool, float]:
-            value = row.get("matchScore")
-            return (value is not None, value if value is not None else 0.0)
-        _rank_key = _rank_key_fit
-        rank_reverse = True
-    else:
-        def _rank_key_default(row: dict) -> tuple[bool, object]:
-            value = row.get(sort_field)
-            return (value is not None, value if value is not None else 0)
-        _rank_key = _rank_key_default
-        rank_reverse = direction == -1
-
-    models = _pull_in_family_members(models[:count], models[count:])
-    models.sort(key=_rank_key, reverse=rank_reverse)
-    return {
-        "models": models,
-        "query": {"q": query, "task": task_filter, "capability": capability_filter,
-                  "sort": sort, "limit": count},
-        "endpoint": hub_endpoint(),
-        "authenticated": bool(_token()),
-        "hiddenUnfit": hidden_unfit,
-        "facets": facets,
-        # SPEC item 2: the pool backing THIS response is already built and
-        # being served from, so the pane never shows the "still building"
-        # banner over rows that already came from the finished pool.
-        "poolState": "ready",
-    }
-
-
 @router.post("/api/ai-models/hub/search")
 def api_hub_search(body: dict = Body(default={}), x_fused: str | None = Header(default=None)):
     """Hub models matching a query, each told apart from the local cache.
@@ -2646,35 +2315,6 @@ def api_hub_search(body: dict = Body(default={}), x_fused: str | None = Header(d
         count = 24 if limit is None else max(1, min(int(limit), _MAX_LIMIT))
     except (TypeError, ValueError):
         return _error("limit must be a number", status=400)
-
-    # SPEC docs/HUB_CATALOG_SPEC.md item 3: a BUILT on-device pool for this
-    # capability serves the whole request locally, zero Hub calls, ranked
-    # over the whole pool rather than one overfetched page. Only reachable
-    # via `capability` (the pool is keyed by capability, not by a bare Hub
-    # tag) — a request that only sends the legacy `task` param always takes
-    # the live path below.
-    if capability_filter and hub_catalog.pool_exists(hub_catalog.load_config(), capability_filter):
-        # C3 follow-up: `ensure_build_started` is a no-op unless the pool is
-        # missing, blocked, or `_formats_are_stale` (D1258) says this
-        # machine can now serve a wider format set than the built pool
-        # covers — the catalog gate above returning early on `pool_exists`
-        # meant a stale-but-existing pool never reached this call, so a
-        # second runner installed after the pool was built stayed invisible
-        # forever. The stale pool still serves THIS request; the wider
-        # rebuild (if one starts) lands for the next one.
-        hub_catalog_builder.ensure_build_started(capability_filter)
-        return _catalog_search(capability_filter, query, publisher, count, sort,
-                                fit_level, quant_filter, params_band, task_filter)
-    pool_state = "none"
-    pool_pages_done: int | None = None
-    if capability_filter:
-        # Non-blocking: kicks off a background build if none is running,
-        # blocked on a 429 backoff, or already built. The pane stays on the
-        # live path below for this and every request until the build lands.
-        hub_catalog_builder.ensure_build_started(capability_filter)
-        status = hub_catalog_builder.build_status(capability_filter)
-        pool_state = status["state"]
-        pool_pages_done = status["pagesDone"]
 
     # "fit" is not a Hub field: the candidate set the Hub is asked for is the
     # same honest default `size` uses on the frontend — most-downloaded — and
@@ -3018,7 +2658,7 @@ def api_hub_search(body: dict = Body(default={}), x_fused: str | None = Header(d
 
     models = _pull_in_family_members(models[:count], models[count:])
     models.sort(key=_rank_key, reverse=rank_reverse)
-    response = {
+    return {
         "models": models,
         "query": {"q": query, "task": task_filter, "capability": capability_filter,
                   "sort": sort, "limit": count},
@@ -3026,14 +2666,7 @@ def api_hub_search(body: dict = Body(default={}), x_fused: str | None = Header(d
         "authenticated": bool(_token()),
         "hiddenUnfit": hidden_unfit,
         "facets": facets,
-        # SPEC item 2: "none" when there is no capability filter (no pool is
-        # ever built for a bare `task` search) or nothing has started yet;
-        # "building"/"blocked" mirror `hub_catalog_builder.build_status`.
-        "poolState": pool_state,
     }
-    if pool_state == "building":
-        response["poolPagesDone"] = pool_pages_done
-    return response
 
 
 @router.post("/api/ai-models/hub/size")

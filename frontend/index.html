@@ -67,25 +67,63 @@
           theme = "dark"; /* no matchMedia — keep today's appearance */
         }
       }
+      /* Palette presets own light/dark: the palette's mode beats the appearance
+         pref. Nord and Gruvbox are bundled palettes (lib/bundledPalettes.ts,
+         both dark): the mode is known here, their tokens are injected by
+         main.tsx before the first render, and the first-paint background is
+         below. Omarchy is the desktop theme's palette, cached by
+         lib/omarchyStore.ts on the last successful fetch, and its generated CSS
+         is injected here so the first paint already wears it. No cache = no
+         Omarchy yet; the shell fetches and applies it after boot. */
+      var preset = null;
+      var omarchy = null;
+      var bundledMode = null;
+      try {
+        preset = localStorage.getItem("fused-render:theme-preset");
+        if (preset === "nord" || preset === "gruvbox") {
+          bundledMode = "dark";
+          theme = bundledMode;
+        } else if (preset === "omarchy") {
+          var cached = JSON.parse(localStorage.getItem("fused-render:omarchy-theme"));
+          if (cached && (cached.mode === "light" || cached.mode === "dark") && typeof cached.css === "string") {
+            omarchy = cached;
+            theme = cached.mode;
+          }
+        }
+      } catch (e) {
+        /* unreadable cache — the stored appearance stands */
+      }
       document.documentElement.setAttribute("data-theme", theme);
       /* Colour preset (orthogonal to the light/dark base above). Duplicates
          lib/theme.ts's PRESET_KEY; tests/test_theme.py pins the spellings
          together. Absent/unknown = default, i.e. no attribute. */
       try {
-        var preset = localStorage.getItem("fused-render:theme-preset");
         if (preset === "high-contrast" || preset === "midnight") {
           document.documentElement.setAttribute("data-theme-name", preset);
+        } else if (bundledMode) {
+          /* data-theme-palette is the hook the per-app CSS keys off for every
+             palette-driven preset (lib/theme.ts applyPreset sets it too). */
+          document.documentElement.setAttribute("data-theme-name", preset);
+          document.documentElement.setAttribute("data-theme-palette", "");
+        } else if (preset === "omarchy" && omarchy) {
+          document.documentElement.setAttribute("data-theme-name", "omarchy");
+          document.documentElement.setAttribute("data-theme-palette", "");
+          var style = document.createElement("style");
+          style.id = "fused-omarchy-theme";
+          style.textContent = omarchy.css;
+          document.head.appendChild(style);
         }
       } catch (e) {
         /* private mode / blocked storage — the default preset */
       }
       /* Native macOS window: report the PREFERENCE so the titlebar matches
-         pre-paint (lib/theme.ts re-reports on every change). Top frame only;
-         no handler in a browser. */
+         pre-paint (lib/theme.ts re-reports on every change) — or, under a
+         palette preset, the palette's mode, which owns light/dark.
+         Top frame only; no handler in a browser. */
       try {
         if (window.parent === window) {
           window.webkit.messageHandlers.fusedTheme.postMessage(
-            pref === "light" || pref === "system" ? pref : "dark"
+            omarchy ? omarchy.mode : bundledMode ? bundledMode : pref === "light" || pref === "system" ? pref : "dark"
           );
         }
       } catch (e) {
@@ -122,6 +160,11 @@
     html[data-theme-name="high-contrast"][data-theme="light"] { background: #ffffff; }
     html[data-theme-name="midnight"] { background: #000000; }
     html[data-theme-name="midnight"][data-theme="light"] { background: #ffffff; }
+    /* Nord and Gruvbox: the background of their bundled palettes. */
+    html[data-theme-name="nord"] { background: #2e3440; }
+    html[data-theme-name="gruvbox"] { background: #282828; }
+    /* The Omarchy preset's ground is the --bg its injected CSS sets. */
+    html[data-theme-name="omarchy"] { background: var(--bg); }
     body { margin: 0; background: inherit; }
     /* Hidden for now (Akshil, 2026-08-28): the pulsing "fused" wordmark is
        parked; the boot stays a plain themed ground until the shell paints. */

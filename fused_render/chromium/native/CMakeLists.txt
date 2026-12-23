@@ -18,9 +18,14 @@ if(NOT APPLE)
 endif()
 
 # Deployment target: cef_variables.cmake pins it to what CEF was built for
-# (12.0 on this branch); the plists say the same.
-set(CMAKE_CXX_STANDARD 17)
+# (12.0 for CEF 150); the plists say the same.
+# CEF's headers need C++20 since ~CEF 14x (std::same_as / std::derived_from in
+# include/base/cef_scoped_refptr.h); the .mm files compile as OBJCXX, whose
+# standard is set separately.
+set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_OBJCXX_STANDARD 20)
+set(CMAKE_OBJCXX_STANDARD_REQUIRED ON)
 # CEF's cmake helpers: FindCEF sets CEF_INCLUDE_PATH, CEF_BINARY_DIR,
 # CEF_LIBCEF_DLL_WRAPPER_PATH, the compiler flags CEF was built with, and the
 # SET_*_TARGET_PROPERTIES macros used below.

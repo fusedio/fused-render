@@ -54,7 +54,7 @@ NO_EFFORT_MODELS = tuple(m.id for m in MODELS if not m.reasoning)
 
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
 #: No plan mode (D12/Q2): ACP has a plan mode but no card to approve a plan.
-MODES = ("prompt", "acceptEdits", "auto")
+MODES = ("prompt", "risky", "acceptEdits", "auto")
 
 
 def _terminal_resume(cwd: str, session_id: str) -> str:

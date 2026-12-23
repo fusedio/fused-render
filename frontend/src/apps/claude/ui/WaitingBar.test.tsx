@@ -5,7 +5,7 @@ import { act, create } from "react-test-renderer";
 
 import type { PermissionRow } from "../protocol/types";
 import { openCardIds } from "./Transcript";
-import { openCardRows, WaitingBar, waitingKind } from "./WaitingBar";
+import { openCardRows, WaitingBar, waitingKind, waitingSecretLabel } from "./WaitingBar";
 
 const mounted: Array<ReturnType<typeof create>> = [];
 function mount(el: React.ReactElement) {
@@ -47,4 +47,19 @@ test("card and bar share one open-row rule", () => {
   expect(openCardRows(rows).map((r) => r.tool)).toEqual(["Bash", "ExitPlanMode"]);
   expect(openCardIds(rows)).toBe(openCardRows(rows).map((r) => r.id).join(","));
   expect(waitingKind(rows)).toBe("plan");
+});
+
+const secret = (label: string): PermissionRow =>
+  ({ ...row("request_secret"), input: { label, reason: "r" } }) as unknown as PermissionRow;
+
+test("a pending secret ask is its own waiting kind and names what it asks for", () => {
+  expect(waitingKind([secret("sudo password")])).toBe("secret");
+  expect(waitingSecretLabel([secret("sudo password")])).toBe("sudo password");
+  expect(waitingSecretLabel([secret("sudo password"), row("Bash")])).toBe("");
+  expect(waitingSecretLabel([])).toBe("");
+  const r = mount(<WaitingBar kind="secret" agentName="Claude" what="sudo password" showJump onJump={() => {}} />);
+  const text = JSON.stringify(r.toJSON());
+  expect(text).toContain("Waiting for your sudo password");
+  expect(text).toContain("Jump to request");
+  expect(text).not.toContain("approval");
 });

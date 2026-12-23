@@ -268,6 +268,14 @@ def app_dir_for(path: str) -> str | None:
     parts = rel.split(os.sep)
     if len(parts) < 2 or parts[0].startswith(".") or parts[1].startswith("."):
         return None
+    # `<root>/browser/<Profile>` is a browser profile, never an app (D1741) —
+    # while the Browser tabs switch is on; with it off a `browser/` folder of
+    # the user's own holds apps like any other.
+    from fused_render.shell import browser_profiles
+
+    if (parts[0].casefold() == browser_profiles.BROWSER_DIR_NAME
+            and browser_profiles.enabled()):
+        return None
     return os.path.join(root, parts[0], parts[1])
 
 

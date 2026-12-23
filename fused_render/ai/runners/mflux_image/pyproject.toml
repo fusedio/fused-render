@@ -41,13 +41,24 @@
 #                   the 0.19 and 0.23 environments both resolve torch 2.14.1 and
 #                   transformers 5.20.2 and weigh the same ~1.1GB, so the
 #                   bump adds no download; the floors only stop an old torch
-#                   from being kept. Re-run the stream measurements in
+#                   from being kept.
+#                   Now `>=0.25,<0.26` (latest, 2026-12-18; still `mlx>=0.32,
+#                   <0.33`). Render-gated on FLUX 3 Image Klein through
+#                   `worker.py`'s own `load`/`generate`. Re-run the stream measurements in
 #                   `worker.py::_pin_stream` with a render when this is bumped.
-#   pillow          CEILING <13, named here though mflux pulls it in: Pillow
-#                   13.0.0 imports `numbers._IntegralLike`, which exists only on
-#                   Python 3.15, so `import PIL._typing` (and mflux) fails on
-#                   3.12. Drop the ceiling once a 3.12-safe 13.x ships or mflux
-#                   stops importing `PIL._typing`.
+#   pillow          `>=13,<14`, named here though mflux pulls it in. mflux
+#                   0.25 REQUIRES pillow>=13 on every Python, so the `<13`
+#                   ceiling the other runners carry made this manifest
+#                   unresolvable: uv resolves every Python the manifest
+#                   allows, not just the 3.12 that runs it. That ceiling
+#                   exists because Pillow 13.0.0's private `PIL._typing`
+#                   imports `numbers._IntegralLike`, which only Python 3.15
+#                   has. The public API does not touch it on 3.12
+#                   (Image/ImageOps/save all work), and mflux 0.25 stopped
+#                   importing `PIL._typing` (`mflux/utils/exif_orientation.py`
+#                   defines its own alias). Measured: a 3.12 env with Pillow
+#                   13.0.0 rendered and edited FLUX 3 klein through this
+#                   worker. Nothing here may `import PIL._typing`.
 #   huggingface_hub downloads
 #   psutil         the RSS half of "how much memory is this costing"; the MLX
 #                   half comes from mlx's own allocator (see `memory()`)
@@ -76,10 +87,11 @@
 [project]
 name = "fused-render-runner-mflux-image"
 version = "0.1.0"
-requires-python = ">=3.10"
+# mflux itself declares `>=3.11`; the runner interpreter is 3.12.
+requires-python = ">=3.11"
 dependencies = [
-    "mflux>=0.23,<0.24",
-    "pillow>=12.3,<13",
+    "mflux>=0.25,<0.26",
+    "pillow>=13,<14",
     "huggingface_hub",
     "psutil",
 ]

@@ -40,6 +40,11 @@
 //     the parent's keys are as before.
 // Each opening of a list starts it unfiltered.
 //
+// "BROWSER" closes the strip's menu where web pages open as tabs (SPEC §58;
+// the feature on, the desktop app's Chromium window): a row under Files, no
+// list behind it — a blank browser tab, its address field taking the
+// keyboard. Nowhere else, and never in the left bar's copy.
+//
 // The host's document draws it, over the tabs' frames, and it OUTLIVES ITS
 // LISTS: the frames record the files they open and the sidebar's rows stamp
 // the desk without a word to this component, so each opening reads the
@@ -107,7 +112,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { spaLinkProps } from "@platform/lib/router";
 import { REMOTE_HOME } from "@platform/lib/remote";
-import { Clock, FolderOpen, Plus, Search, Star, Store } from "lucide-react";
+import { Clock, FolderOpen, Globe, Plus, Search, Star, Store } from "lucide-react";
 import { LEFT_BAR_GAP, railOnLeft, railOpensTo } from "@platform/lib/rail-side";
 import { useTasksLeft } from "@platform/lib/tasks-left-flag";
 import { marketplacePulseTitle, useMarketplacePulse } from "@platform/lib/marketplacePulse";
@@ -126,6 +131,11 @@ import {
 import type { MenuRootActions } from "@base-ui/react/menu";
 import { hydrateRecents } from "@apps/explorer/lib/recents";
 import { TabIcon } from "./TabStrip";
+import { startPageUrl } from "./browser/browser-lib";
+import { ProfileAvatar } from "./browser/ProfileAvatar";
+import { openProfileDialog } from "./browser/ProfileDialogs";
+import { lastUsedProfileId, noteProfileUsed, profileById, profileList, profilesOn, useBrowserProfilesWhile } from "@platform/lib/browser-profiles";
+import { workspaceHost } from "@platform/lib/workspace-bridge";
 import {
   filterNewTabRows,
   NEW_TAB_APPS_PAGE,
@@ -533,6 +543,7 @@ function keyboardHolder(): HTMLElement | null {
 
 export default function NewTabMenu({
   home,
+  browser = false,
   open,
   onOpenChange,
   onOpenPage,
@@ -545,6 +556,8 @@ export default function NewTabMenu({
   at = null,
 }: {
   home: string;
+  /** Browser tabs are on (SPEC §58): a "Browser" row closes the strip's menu. */
+  browser?: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /** Open `href` in a new tab (the host's open rules). */
@@ -972,6 +985,20 @@ export default function NewTabMenu({
       })}
     </>
   );
+  // BROWSER PROFILES (D1741): the + menu's Browser opens the last-used one;
+  // off (no route, an engine without them), the default store as before.
+  // Either way on the start page (D1740).
+  // Read only with the tabs on (`browser`): off, the menu never asks.
+  const webStore = useBrowserProfilesWhile(browser);
+  const webOn = !!webStore && profilesOn(webStore) && workspaceHost()?.browser?.profilesNative?.() !== false;
+  const webProfiles = webStore && webOn ? profileList(webStore) : [];
+  const lastWeb = webStore && webOn ? profileById(lastUsedProfileId(webStore), webStore) : null;
+  const openBrowserIn = (profile: string | null) => {
+    picked.current = "page";
+    noteProfileUsed(profile);
+    onOpenPage(startPageUrl(profile));
+  };
+
   /** One page row of a nested list: its glyph, its name, its place. */
   const rowOf = (r: NewTabRow) => (
     <DropdownMenuItem key={r.key} className={ITEM} title={r.location ? `${r.name} — ${r.location}` : r.name} onClick={() => pick(r)}>
@@ -1075,9 +1102,9 @@ export default function NewTabMenu({
         collisionBoundary={bound}
         // The bar's copy: clear of the bar (its edge is 10px past the door)
         // by the 8px the rail's cards keep from it. On the left bar, the
-        // 4px its windows keep (10px, its 1px line, `LEFT_BAR_GAP`; D1645).
+        // 4px its windows keep (9px, its 1px line, `LEFT_BAR_GAP`; D1645).
         // At a right-click's point: right at it (`at`).
-        sideOffset={at ? 0 : rail ? (railOnLeft() ? 11 + LEFT_BAR_GAP : 18) : 4}
+        sideOffset={at ? 0 : rail ? (railOnLeft() ? 10 + LEFT_BAR_GAP : 18) : 4}
         {...(at ? { anchor: pointAnchor(at) } : {})}
         aria-label={plusWord}
         // A right-click on the strip opens it over the tabs: its rows (and its
@@ -1274,6 +1301,62 @@ export default function NewTabMenu({
             >
               {nest.favourites.map(rowOf)}
             </NestMenu>
+            {browser &&
+              (webProfiles.length >= 2 ? (
+                // BROWSER PROFILES (D1741, BT-15): with two or more, Browser is a
+                // list — its head the last-used profile's new tab, then each
+                // profile, then Add profile.
+                <NestMenu
+                  bound={bound}
+                  label="Browser"
+                  glyph={<Globe {...LUCIDE} />}
+                  className={subClass("browser")}
+                  onLive={onLive("browser")}
+                  finalFocus={subFinalFocus}
+                  rows={webProfiles.length + 1}
+                  empty=""
+                  head={
+                    <DropdownMenuItem
+                      className={ITEM + " ws-newmenu-add"}
+                      title={lastWeb ? `Browser — ${lastWeb.name}` : "Browser"}
+                      onClick={() => openBrowserIn(lastWeb?.id ?? null)}
+                    >
+                      {plusIco}
+                      <span className="ws-newmenu-name">Browser</span>
+                      {lastWeb && <span className="ws-newtab-place">{lastWeb.name}</span>}
+                    </DropdownMenuItem>
+                  }
+                >
+                  {webProfiles.map((p) => (
+                    <DropdownMenuItem key={p.id} className={ITEM} title={p.name} onClick={() => openBrowserIn(p.id)}>
+                      <span className="ws-newtab-ico" aria-hidden="true">
+                        <ProfileAvatar name={p.name} colour={p.colour} size={16} />
+                      </span>
+                      <span className="ws-newmenu-name">{p.name}</span>
+                    </DropdownMenuItem>
+                  ))}
+                  <DropdownMenuItem
+                    className={ITEM}
+                    onClick={() => {
+                      // The new profile's first tab, once it is made.
+                      picked.current = "own";
+                      openProfileDialog({ kind: "add", onSaved: (p) => openBrowserIn(p.id) });
+                    }}
+                  >
+                    <span className="ws-newtab-ico" aria-hidden="true">
+                      <Plus {...LUCIDE} />
+                    </span>
+                    <span className="ws-newmenu-name">Add profile</span>
+                  </DropdownMenuItem>
+                </NestMenu>
+              ) : (
+                <DropdownMenuItem className={ITEM} onClick={() => openBrowserIn(lastWeb?.id ?? null)}>
+                  <span className="ws-newtab-ico" aria-hidden="true">
+                    <Globe {...LUCIDE} />
+                  </span>
+                  <span className="ws-newmenu-name">Browser</span>
+                </DropdownMenuItem>
+              ))}
           </>
         ) : (
           <>

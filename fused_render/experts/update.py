@@ -117,10 +117,12 @@ def _title(kind: str, path: str) -> str:
     return f'{"Task" if kind == "task" else "Chat"} "{chat.task_title(path)}"'
 
 
-def point(spec: store.Expert, sid: str, target: str, kind: str) -> None:
+def point(spec: store.Expert, sid: str, target: str, kind: str, path: str = "") -> None:
     """Conversation `sid` (`kind`: task, breakout or chat) involves the expert: unless its pointer already waits
-    in `inbox/`, write one (title, transcript, the line to start from) and record it."""
-    rec = chat.load(spec.home)["sources"].get(sid) or {"path": chat.transcript(target, sid), "line": 0, "file": ""}
+    in `inbox/`, write one (title, transcript, the line to start from) and record it. `path`: the transcript
+    when the caller knows it and not the target (a chat that used the browser tools, D1746)."""
+    rec = chat.load(spec.home)["sources"].get(sid) or {"path": path or chat.transcript(target, sid),
+                                                        "line": 0, "file": ""}
     if rec["file"] and os.path.exists(os.path.join(spec.home, "inbox", rec["file"])):
         return
     rec["file"] = notes.add(spec, sid, _title(kind, rec["path"]),

@@ -6,6 +6,7 @@
 #import <QuartzCore/QuartzCore.h>
 
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -205,6 +206,25 @@ class FRClient : public CefClient,
       [view_ resizeAckWidth:a->GetDouble(0) height:a->GetDouble(1) scale:a->GetDouble(2)];
       return true;
     }
+    if (message->GetName() == fused::kScreenPick) {
+      CefRefPtr<CefListValue> a = message->GetArgumentList();
+      if (frame) PickScreenSource(frame, a->GetInt(0), a->GetInt(1));
+      return true;
+    }
+    if (message->GetName() == fused::kCameraState) {
+      CefRefPtr<CefListValue> a = message->GetArgumentList();
+      if (frame) {
+        NoteCamera(frame->GetIdentifier().ToString() + "#" + std::to_string(a->GetInt(1)), a->GetBool(0));
+      }
+      return true;
+    }
+    if (message->GetName() == fused::kScreenState) {
+      CefRefPtr<CefListValue> a = message->GetArgumentList();
+      if (frame) {
+        NoteSharing(frame->GetIdentifier().ToString() + "#" + std::to_string(a->GetInt(1)), a->GetBool(0));
+      }
+      return true;
+    }
     if (message->GetName() != fused::kScriptMessage) return false;
     // Only the main frame drives the window chrome (the WebKit bridge
     // checked frameInfo.isMainFrame the same way).
@@ -248,6 +268,15 @@ class FRClient : public CefClient,
     if (![d respondsToSelector:@selector(chromiumView:createViewForPopupWithURL:)]) return true;
     FRChromiumView *popup = [d chromiumView:view_ createViewForPopupWithURL:FRURL(target_url)];
     if (!popup) return true;  // cancelled
+    // CEF puts a popup in its opener's request context, whatever view hosts
+    // it: a view made for another store would hold (and later let go of)
+    // the wrong profile. Never the case with browser_views, which makes a
+    // popup's view for its opener's profile (D1741 / SPEC BT-15).
+    NSString *mine = [view_ profilePath], *theirs = popup.profilePath;
+    if (!(mine == theirs || [mine isEqualToString:theirs])) {
+      [popup popupAborted];
+      return true;
+    }
     NSRect b = popup.bounds;
     windowInfo.SetAsChild((__bridge void *)popup,
                           CefRect(0, 0, (int)NSWidth(b), (int)NSHeight(b)));
@@ -295,7 +324,26 @@ class FRClient : public CefClient,
     // `window.close()`: the delegate closes OUR window the way ⌘W does,
     // whose NSWindowWillClose notification destroys the browser — so true
     // here, or CEF would close the window a second time.
-    if (closing_requested_) return false;
+    if (closing_requested_) {
+      FRChromiumView *view = view_;
+      if (view && !view.window) {
+        // A view in no window (a browser tab's, taken out of its window
+        // before it closes): the standard close would send performClose:
+        // to a window there is none of, and a windowed browser lives until
+        // its own NSView is torn down — so it would outlive the tab, and
+        // hold its profile's store (D1741). Tear that view down instead,
+        // the "view hierarchy tear-down" CEF documents, on the next turn
+        // (never inside this callback); OnBeforeClose follows.
+        // Weak: a block that runs after the engine shut down must not be
+        // what frees a CEF view.
+        __weak FRChromiumView *weakView = view;
+        dispatch_async(dispatch_get_main_queue(), ^{
+          [weakView tearDownBrowserView];
+        });
+        return true;
+      }
+      return false;
+    }
     id<FRChromiumViewDelegate> d = delegate();
     if ([d respondsToSelector:@selector(chromiumViewDidRequestClose:)]) {
       [d chromiumViewDidRequestClose:view_];
@@ -588,17 +636,141 @@ class FRClient : public CefClient,
                                       CefRefPtr<CefMediaAccessCallback> callback) override {
     // getUserMedia is all or nothing (a partial grant is rejected by CEF):
     // every requested kind must pass the delegate.
+    // A screen share (D1785): the person has just chosen its source
+    // (PickScreenSource) and the frame's shim opens exactly that one, video
+    // only — that one request is granted. Any other desktop request (a page
+    // naming a source itself, or one that got past the shim) is refused:
+    // CEF would capture the whole first display without asking anyone.
+    const uint32_t desktop = CEF_MEDIA_PERMISSION_DESKTOP_VIDEO_CAPTURE |
+                             CEF_MEDIA_PERMISSION_DESKTOP_AUDIO_CAPTURE;
+    if (requested_permissions & desktop) {
+      const bool ours = (requested_permissions == CEF_MEDIA_PERMISSION_DESKTOP_VIDEO_CAPTURE) &&
+                        frame && TakeScreenGrant(frame->GetIdentifier().ToString());
+      NSLog(@"FusedChromium: screen share request from %s -> %s",
+            requesting_origin.ToString().c_str(), ours ? "grant (picked)" : "deny");
+      callback->Continue(ours ? CEF_MEDIA_PERMISSION_DESKTOP_VIDEO_CAPTURE : CEF_MEDIA_PERMISSION_NONE);
+      return true;
+    }
+    NSMutableArray<NSString *> *kinds = [NSMutableArray array];
+    if (requested_permissions & CEF_MEDIA_PERMISSION_DEVICE_AUDIO_CAPTURE) [kinds addObject:@"microphone"];
+    if (requested_permissions & CEF_MEDIA_PERMISSION_DEVICE_VIDEO_CAPTURE) [kinds addObject:@"camera"];
+    if (kinds.count == 0) {
+      callback->Continue(CEF_MEDIA_PERMISSION_NONE);
+      return true;
+    }
+    // Asynchronous (D1750): the request waits for the reader's answer (and
+    // the system's) instead of being refused while the question is asked.
+    if (RequestLater(kinds, requesting_origin, ^(BOOL ok) {
+          callback->Continue(ok ? requested_permissions : CEF_MEDIA_PERMISSION_NONE);
+        })) {
+      return true;
+    }
     bool ok = true;
-    if (requested_permissions & (CEF_MEDIA_PERMISSION_DEVICE_AUDIO_CAPTURE |
-                                 CEF_MEDIA_PERMISSION_DESKTOP_AUDIO_CAPTURE)) {
-      ok = ok && Allow(@"microphone", requesting_origin);
-    }
-    if (requested_permissions & (CEF_MEDIA_PERMISSION_DEVICE_VIDEO_CAPTURE |
-                                 CEF_MEDIA_PERMISSION_DESKTOP_VIDEO_CAPTURE)) {
-      ok = ok && Allow(@"camera", requesting_origin);
-    }
+    for (NSString *kind in kinds) ok = ok && Allow(kind, requesting_origin);
     callback->Continue(ok ? requested_permissions : CEF_MEDIA_PERMISSION_NONE);
     return true;
+  }
+
+  // ---- screen sharing (D1785 / SPEC BT-30; the shim is in FRCefApp.cc) ----
+
+  // A frame's getDisplayMedia: the delegate asks and picks; the answer goes
+  // back to that frame, and a picked source opens one grant for it.
+  void PickScreenSource(CefRefPtr<CefFrame> frame, int seq, int ctx) {
+    id<FRChromiumViewDelegate> d = delegate();
+    NSURL *origin = FRURL(frame->GetURL());
+    const std::string frameId = frame->GetIdentifier().ToString();
+    CefRefPtr<FRClient> self(this);  // the answer may come after the view closed
+    __block BOOL done = NO;
+    void (^answer)(NSString *, NSString *) = ^(NSString *source, NSString *error) {
+      void (^run)(void) = ^{
+        if (done) return;
+        done = YES;
+        if (source.length) {
+          self->screen_grant_frame_ = frameId;
+          self->screen_grant_until_ = CFAbsoluteTimeGetCurrent() + kScreenGrantSeconds;
+        }
+        if (!frame->IsValid()) return;  // its document went away meanwhile
+        CefRefPtr<CefProcessMessage> msg = CefProcessMessage::Create(fused::kScreenPicked);
+        CefRefPtr<CefListValue> list = msg->GetArgumentList();
+        list->SetInt(0, seq);
+        list->SetInt(1, ctx);
+        list->SetString(2, source.length ? source.UTF8String : "");
+        list->SetString(3, source.length ? "" : (error.length ? error.UTF8String : "NotAllowedError"));
+        frame->SendProcessMessage(PID_RENDERER, msg);
+      };
+      if ([NSThread isMainThread]) run();
+      else dispatch_async(dispatch_get_main_queue(), run);
+    };
+    if ([d respondsToSelector:@selector(chromiumView:pickScreenSourceForOrigin:completion:)]) {
+      [d chromiumView:view_ pickScreenSourceForOrigin:origin completion:answer];
+      return;
+    }
+    // An older delegate (the app's own windows): what the engine did before
+    // there was a picker — the whole first display, when it grants "camera".
+    answer(Allow(@"camera", frame->GetURL()) ? @"screen:-1:0" : nil, nil);
+  }
+
+  // The one desktop request a pick opened: same frame, within its time.
+  bool TakeScreenGrant(const std::string &frameId) {
+    const bool ok = !screen_grant_frame_.empty() && screen_grant_frame_ == frameId &&
+                    CFAbsoluteTimeGetCurrent() <= screen_grant_until_;
+    screen_grant_frame_.clear();
+    return ok;
+  }
+
+  // `key`: the frame and the script context that holds (held) the share.
+  void NoteSharing(const std::string &key, bool on) {
+    const bool was = !sharing_frames_.empty();
+    if (on) sharing_frames_.insert(key);
+    else sharing_frames_.erase(key);
+    ReportSharing(was);
+  }
+
+  // A context's camera tracks (D1788): the in-use marks tell the camera from
+  // a share by this while the engine reports video access for either.
+  void NoteCamera(const std::string &key, bool on) {
+    const bool was = !camera_frames_.empty();
+    if (on) camera_frames_.insert(key);
+    else camera_frames_.erase(key);
+    ReportCamera(was);
+  }
+
+  void ReportCamera(bool was) {
+    const bool now = !camera_frames_.empty();
+    if (was == now) return;
+    id<FRChromiumViewDelegate> d = delegate();
+    if ([d respondsToSelector:@selector(chromiumView:cameraTracksDidChange:)]) {
+      [d chromiumView:view_ cameraTracksDidChange:now];
+    }
+  }
+
+  void ReportSharing(bool was) {
+    const bool now = !sharing_frames_.empty();
+    if (was == now) return;
+    id<FRChromiumViewDelegate> d = delegate();
+    if ([d respondsToSelector:@selector(chromiumView:screenSharingDidChange:)]) {
+      [d chromiumView:view_ screenSharingDidChange:now];
+    }
+  }
+
+  // Every capture of the browser ended (camera, microphone, screen): no
+  // share is left, whatever a shim last said.
+  // Also what the tab's in-use marks show (D1788): the engine's own count
+  // of live captures, never a page's word.
+  void OnMediaAccessChange(CefRefPtr<CefBrowser> browser,
+                           bool has_video_access,
+                           bool has_audio_access) override {
+    id<FRChromiumViewDelegate> d = delegate();
+    if ([d respondsToSelector:@selector(chromiumView:mediaAccessDidChangeVideo:audio:)]) {
+      [d chromiumView:view_ mediaAccessDidChangeVideo:has_video_access audio:has_audio_access];
+    }
+    if (has_video_access) return;
+    const bool was = !sharing_frames_.empty();
+    sharing_frames_.clear();
+    ReportSharing(was);
+    const bool camWas = !camera_frames_.empty();
+    camera_frames_.clear();
+    ReportCamera(camWas);
   }
 
   bool OnShowPermissionPrompt(CefRefPtr<CefBrowser> browser,
@@ -619,6 +791,11 @@ class FRClient : public CefClient,
     else if (requested_permissions & CEF_PERMISSION_TYPE_MIDI_SYSEX) kind = @"midi";
     else if (requested_permissions & CEF_PERMISSION_TYPE_CAMERA_STREAM) kind = @"camera";
     else if (requested_permissions & CEF_PERMISSION_TYPE_MIC_STREAM) kind = @"microphone";
+    if (RequestLater(@[ kind ], requesting_origin, ^(BOOL ok) {
+          callback->Continue(ok ? CEF_PERMISSION_RESULT_ACCEPT : CEF_PERMISSION_RESULT_DENY);
+        })) {
+      return true;
+    }
     bool ok = Allow(kind, requesting_origin);
     callback->Continue(ok ? CEF_PERMISSION_RESULT_ACCEPT : CEF_PERMISSION_RESULT_DENY);
     return true;
@@ -770,6 +947,32 @@ class FRClient : public CefClient,
     return [d chromiumView:view_ decidePolicyForNavigationAction:action];
   }
 
+  // Hands the question to a delegate that answers later
+  // (`chromiumView:requestPermissions:forOrigin:completion:`); false when
+  // the delegate does not, and the caller answers now. `answer` runs once,
+  // on the main thread: a second call, or one off the main thread, is
+  // ignored or moved there.
+  bool RequestLater(NSArray<NSString *> *kinds, const CefString &origin, void (^answer)(BOOL)) {
+    id<FRChromiumViewDelegate> d = delegate();
+    SEL sel = @selector(chromiumView:requestPermissions:forOrigin:completion:);
+    if (![d respondsToSelector:sel]) return false;
+    __block BOOL done = NO;
+    void (^once)(BOOL) = [answer copy];
+    [d chromiumView:view_
+        requestPermissions:kinds
+                 forOrigin:FRURL(origin)
+                completion:^(BOOL ok) {
+                  void (^run)(void) = ^{
+                    if (done) return;
+                    done = YES;
+                    once(ok);
+                  };
+                  if ([NSThread isMainThread]) run();
+                  else dispatch_async(dispatch_get_main_queue(), run);
+                }];
+    return true;
+  }
+
   bool Allow(NSString *kind, const CefString &origin) {
     id<FRChromiumViewDelegate> d = delegate();
     if (![d respondsToSelector:@selector(chromiumView:allowPermission:forOrigin:)]) return false;
@@ -816,6 +1019,14 @@ class FRClient : public CefClient,
   // OnBeforeDownload; reported back once the download ends so the delegate
   // can give that exact name back.
   std::map<uint32_t, std::string> download_paths_;
+  // Screen sharing (D1785): the frame a pick just answered with a source,
+  // granted its next desktop request until `screen_grant_until_`; and the
+  // frame#context keys that hold a live share (the tab's mark while non-empty).
+  static constexpr double kScreenGrantSeconds = 15.0;
+  std::string screen_grant_frame_;
+  CFAbsoluteTime screen_grant_until_ = 0;
+  std::set<std::string> sharing_frames_;
+  std::set<std::string> camera_frames_;
 
   IMPLEMENT_REFCOUNTING(FRClient);
   DISALLOW_COPY_AND_ASSIGN(FRClient);
@@ -861,6 +1072,13 @@ class FRClient : public CefClient,
   CefRefPtr<CefRegistration> _devToolsRegistration;
   int _devToolsNextId;
   NSMutableDictionary<NSNumber *, id> *_devToolsHandlers;
+  // Browser profile (initWithFrame:engine:profilePath:): its store, and its
+  // request context while this view holds it. nil / nullptr = global store.
+  NSString *_profilePath;
+  CefRefPtr<CefRequestContext> _requestContext;
+  // Self, while CEF still has to parent a browser under this view (see
+  // holdUntilCreated): nil otherwise.
+  FRChromiumView *_creationHold;
 }
 
 @synthesize URL = _URL;
@@ -930,9 +1148,39 @@ class FRClient : public CefClient,
   return self;
 }
 
+- (nullable instancetype)initWithFrame:(NSRect)frame
+                                engine:(FRChromiumEngine *)engine
+                           profilePath:(nullable NSString *)profilePath {
+  if (![profilePath isKindOfClass:[NSString class]] || !profilePath.length) {
+    return [self initWithFrame:frame engine:engine];
+  }
+  NSString *store = [engine validProfilePath:profilePath];
+  if (!store) return nil;
+  CefRefPtr<CefRequestContext> context = [engine acquireRequestContextForProfilePath:store];
+  if (!context) return nil;
+  if ((self = [self initWithFrame:frame engine:engine])) {
+    _profilePath = store;
+    _requestContext = context;
+  } else {
+    [engine releaseRequestContextForProfilePath:store];
+  }
+  return self;
+}
+
+- (nullable NSString *)profilePath {
+  return _profilePath;
+}
+
+- (void)releaseProfileContext {
+  if (!_requestContext) return;
+  _requestContext = nullptr;
+  [_engine releaseRequestContextForProfilePath:_profilePath];
+}
+
 - (void)dealloc {
   [self endPointerLock];
   [self failDevToolsCalls];
+  [self releaseProfileContext];
   if (_fullscreenObserver) [[NSNotificationCenter defaultCenter] removeObserver:_fullscreenObserver];
   if (_occlusionObserver) [[NSNotificationCenter defaultCenter] removeObserver:_occlusionObserver];
   for (id o in _fullscreenTransitionObservers) [[NSNotificationCenter defaultCenter] removeObserver:o];
@@ -1011,11 +1259,19 @@ class FRClient : public CefClient,
   // Accepted for WKWebView parity. A windowed Chromium browser is always
   // opaque, so "no background" means "the window's own colour" here: the
   // browser's first frame then matches the theme instead of flashing white.
+  // A BROWSER TAB (a profile view, `_profilePath`) shows arbitrary web pages,
+  // so its canvas is WHITE like every other browser — a page that sets no
+  // background of its own (dark text on the default) must not read as dark text
+  // on the app's dark window colour. The app's own windows keep the theme.
   _drawsBackground = draws;
-  self.layer.backgroundColor = draws ? NSColor.windowBackgroundColor.CGColor : NSColor.clearColor.CGColor;
+  NSColor *base = _profilePath ? NSColor.whiteColor : NSColor.windowBackgroundColor;
+  self.layer.backgroundColor = draws ? base.CGColor : NSColor.clearColor.CGColor;
 }
 
 - (cef_color_t)backgroundCefColor {
+  // A browser tab's default canvas is white (see `setDrawsBackground`); only the
+  // app's own windows follow the theme.
+  if (_profilePath) return CefColorSetARGB(255, 255, 255, 255);
   NSColor *c = self.window.backgroundColor ?: NSColor.windowBackgroundColor;
   c = [c colorUsingColorSpace:NSColorSpace.sRGBColorSpace] ?: c;
   CGFloat r = 0, g = 0, b = 0, a = 1;
@@ -1030,14 +1286,60 @@ class FRClient : public CefClient,
 // ---- browser lifecycle ----
 
 - (void)createBrowserWithURL:(NSString *)url {
+  if (_profilePath && !_requestContext) {
+    // Its profile's context is gone (closed, or the engine shut down): a
+    // profile's view never falls back to the global store (nullptr below).
+    _creating = NO;
+    _closing = YES;
+    return;
+  }
   CefWindowInfo info;
   NSRect b = self.bounds;
   info.SetAsChild((__bridge void *)self, CefRect(0, 0, (int)NSWidth(b), (int)NSHeight(b)));
   CefBrowserSettings settings;
   settings.background_color = [self backgroundCefColor];
+  // CEF keeps `self` from `info` as a raw pointer until it makes the host
+  // window: this view must outlive that (holdUntilCreated).
+  [self holdUntilCreated];
   // Asynchronous: OnAfterCreated hands the browser back (browserCreated:).
-  CefBrowserHost::CreateBrowser(info, _client, url.UTF8String, settings,
-                                FRClient::ExtraInfo(_engine), nullptr);
+  // Never CreateBrowserSync: on a fresh request context it crashed the
+  // browser process (#3018's spike); this call waits for the context to
+  // initialise. nullptr = the global context (the app's own windows).
+  if (!CefBrowserHost::CreateBrowser(info, _client, url.UTF8String, settings,
+                                     FRClient::ExtraInfo(_engine), _requestContext)) {
+    _creating = NO;
+    _closing = YES;
+    [self releaseCreationHold];
+  }
+}
+
+// ---- the view outlives its browser's creation ----
+//
+// CefWindowInfo::SetAsChild hands CEF this view as a raw, unretained NSView,
+// and creation is asynchronous (a posted task; on a fresh profile context,
+// after the context initialises). A tab closed in that window is dropped by
+// its owner at once: the view was freed, and CEF's CreateHostWindow then
+// retained the dead parent view and the whole app died (EXC_BAD_ACCESS in
+// Chromium's zombie guard, -[CrZombie forwardingTargetForSelector:], from
+// CefBrowserPlatformDelegateNativeMac::CreateHostWindow — the 2026-12-22
+// crash after a call's tabs were closed). So the view keeps itself alive
+// from CreateBrowser / OnBeforePopup until the browser exists — and, for one
+// closed before it existed, until that browser is gone again — or until
+// its creation failed. A cycle by design, always broken by one of those.
+
+- (void)holdUntilCreated {
+  _creationHold = self;
+}
+
+- (void)releaseCreationHold {
+  FRChromiumView *held = _creationHold;
+  _creationHold = nil;
+  if (!held) return;
+  // Never the last release inside a CEF callback (it would free this view
+  // and its CEF subview mid-callback): the next main-queue turn lets go.
+  dispatch_async(dispatch_get_main_queue(), ^{
+    (void)held;
+  });
 }
 
 - (void)browserCreated:(CefRefPtr<CefBrowser>)browser {
@@ -1047,11 +1349,13 @@ class FRClient : public CefClient,
   if (_closeWhenCreated) {
     // closeBrowser ran before the browser existed (a window closed during
     // the ~100 ms of creation): close it now, or its renderer would live on
-    // in a detached view.
+    // in a detached view. The hold stays until it is gone (browserClosed):
+    // the close may tear this view's CEF subview down on a later turn.
     _closeWhenCreated = NO;
     [self closeBrowser];
     return;
   }
+  [self releaseCreationHold];
   [self focusBrowserView];
   if (_pendingRequest) {
     NSURLRequest *req = _pendingRequest;
@@ -1065,20 +1369,36 @@ class FRClient : public CefClient,
   _browser = nullptr;
   _closing = YES;
   [self failDevToolsCalls];
+  // The browser no longer uses its profile: the last view to let go drops
+  // the request context, and Chromium closes the store's files.
+  [self releaseProfileContext];
   [_engine unregisterView:self];
+  [self releaseCreationHold];  // one closed before it existed: gone now
+}
+
+- (void)tearDownBrowserView {
+  if (!_browser) return;
+  // CEF's own view, our only subview from it: removing it frees it, and
+  // its going destroys the browser (OnBeforeClose follows).
+  NSView *host = (__bridge NSView *)_browser->GetHost()->GetWindowHandle();
+  [host removeFromSuperview];
 }
 
 - (void)popupCreationStarted {
   _creating = YES;
+  // OnBeforePopup handed CEF this view as the popup's raw parent.
+  [self holdUntilCreated];
 }
 
 - (void)popupAborted {
   _creating = NO;
   _closing = YES;
+  [self releaseProfileContext];
   id<FRChromiumViewDelegate> d = self.delegate;
   if ([d respondsToSelector:@selector(chromiumViewDidRequestClose:)]) {
     [d chromiumViewDidRequestClose:self];
   }
+  [self releaseCreationHold];
 }
 
 - (void)focusBrowserView {
@@ -1427,6 +1747,18 @@ static BOOL FRResizeLog(void) {
   }
 }
 
+- (void)zoomIn {
+  if (_browser && !_closing && _browser->GetHost()->CanZoom(CEF_ZOOM_COMMAND_IN)) {
+    _browser->GetHost()->Zoom(CEF_ZOOM_COMMAND_IN);
+  }
+}
+
+- (void)zoomOut {
+  if (_browser && !_closing && _browser->GetHost()->CanZoom(CEF_ZOOM_COMMAND_OUT)) {
+    _browser->GetHost()->Zoom(CEF_ZOOM_COMMAND_OUT);
+  }
+}
+
 - (void)printPage {
   if (_browser) _browser->GetHost()->Print();
 }
@@ -1441,7 +1773,13 @@ static BOOL FRResizeLog(void) {
 - (void)closeBrowser {
   if (_closing) return;
   if (!_browser) {
-    if (_creating) _closeWhenCreated = YES;  // honoured in browserCreated:
+    if (_creating) {
+      _closeWhenCreated = YES;  // honoured in browserCreated:
+    } else {
+      // Never had a browser: nothing will close, so the profile goes now
+      // (a later loadRequest: then fails rather than use the global store).
+      [self releaseProfileContext];
+    }
     return;
   }
   _closing = YES;

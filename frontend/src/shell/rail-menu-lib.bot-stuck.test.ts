@@ -87,6 +87,10 @@ describe("a left-bar face's right-click (botRingRows)", () => {
     expect(labels(botRingRows({ ...row, status: "error" }, on))).toContain("Retry");
   });
 
+  test("an open menu keeps the Retry it opened with: a late poll adds no row", () => {
+    expect(labels(botRingRows(seed("error"), on, null))).toEqual(["Open", "Open in Bots", "—", "Ignore", "—", "Pin"]);
+  });
+
   test("an expert never gets them", () => {
     const rows = labels(botRingRows({ ...seed("error"), expert: true }, on));
     expect(rows).not.toContain("Ignore");

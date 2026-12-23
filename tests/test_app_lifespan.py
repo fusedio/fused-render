@@ -151,6 +151,8 @@ EXPECTED_STARTUP = [
     # Added 2026-11-25: saved UDF results older than 7 days deleted at
     # startup and daily (udf/store.py `start_pruner`), a daemon thread.
     "_startup_udf_cache_prune",
+    # Saved `request_secret` files of ended runs, swept at startup and on a timer.
+    "_startup_secret_sweeper",
     # Event-loop lag gauge + pool/lane snapshots for the Monitor dashboard.
     "_startup_loop_lag",
     "_startup_resource_trail",
@@ -838,14 +840,12 @@ def test_no_hub_refresh_hooks_at_boot_and_catalog_read_starts_them(tmp_path, mon
     app = create_app(start_dir=str(tmp_path))
     names = [f.__name__ for f in app.state.startup_handlers]
     assert "_startup_ai_hub_metadata_refresh" not in names
-    assert "_startup_ai_hub_catalog_refresh" not in names
-    meta, cat = [], []
+    meta = []
     monkeypatch.setattr(supervisor, "start_hub_metadata_refresh", lambda: meta.append(1))
-    monkeypatch.setattr(supervisor, "start_hub_catalog_refresh", lambda: cat.append(1))
     with TestClient(app) as client:
-        assert meta == [] and cat == []
+        assert meta == []
         assert client.get("/api/ai/catalog").status_code == 200
-        assert meta and cat
+        assert meta
 
 
 def _bots_home_fixture(tmp_path, monkeypatch):

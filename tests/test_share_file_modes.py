@@ -265,6 +265,8 @@ def shim(monkeypatch):
 
     class _FakeApi:
         def __init__(self):
+            self.missing_viewers = set()
+            self.viewer_lookups = []
             self.collections: dict[str, dict] = {}
             self.session_calls: list[tuple[str, int]] = []
             self._next_id = 1
@@ -272,6 +274,23 @@ def shim(monkeypatch):
 
         def whoami(self):
             return {"handle": "someone"}
+
+        # The viewer lookups `_check_viewer` makes. A reference listed in
+        # `missing_viewers` answers 404, as on a deployment without it.
+        def _viewer(self, ref):
+            self.viewer_lookups.append(ref)
+            if ref in self.missing_viewers:
+                import types as _t
+                exc = Exception("404 Client Error: Not Found")
+                exc.response = _t.SimpleNamespace(status_code=404)
+                raise exc
+            return {"name": ref}
+
+        def _get_udf(self, owner, slug, collection_name="default"):
+            return self._viewer(f"{owner}/{slug}")
+
+        def _get_udf_by_token(self, token):
+            return self._viewer(token)
 
         def get_collection_by_name(self, name):
             info = self.collections.get(name)
@@ -335,7 +354,7 @@ def shim(monkeypatch):
 def test_shim_publish_public_creates_a_public_collection_with_no_session(shim, tmp_path):
     f = tmp_path / "demo.fused"
     f.write_bytes(b"x")
-    out = shim.publish({"share_id": "demo-abc123", "viewer_token": "UDF_Fused_App_File",
+    out = shim.publish({"share_id": "demo-abc123", "viewer": "public/Fused_App_File",
                         "name": "demo.fused", "file": str(f), "mode": "public"})
     assert out["mode"] == "public"
     assert out["session_token"] is None
@@ -346,7 +365,7 @@ def test_shim_publish_public_creates_a_public_collection_with_no_session(shim, t
 def test_shim_publish_temporary_sets_team_scope_and_mints_a_session(shim, tmp_path):
     f = tmp_path / "demo.fused"
     f.write_bytes(b"x")
-    out = shim.publish({"share_id": "demo-abc123", "viewer_token": "UDF_Fused_App_File",
+    out = shim.publish({"share_id": "demo-abc123", "viewer": "public/Fused_App_File",
                         "name": "demo.fused", "file": str(f), "mode": "temporary"})
     assert out["mode"] == "temporary"
     assert out["session_token"]
@@ -358,7 +377,7 @@ def test_shim_publish_temporary_sets_team_scope_and_mints_a_session(shim, tmp_pa
 def test_shim_publish_mode_switch_reissues_the_share_token(shim, tmp_path):
     f = tmp_path / "demo.fused"
     f.write_bytes(b"x")
-    req = {"share_id": "demo-abc123", "viewer_token": "UDF_Fused_App_File", "name": "demo.fused",
+    req = {"share_id": "demo-abc123", "viewer": "public/Fused_App_File", "name": "demo.fused",
           "file": str(f)}
     first = shim.publish({**req, "mode": "public"})
     second = shim.publish({**req, "mode": "temporary"})
@@ -369,5 +388,47 @@ def test_shim_publish_rejects_an_unknown_mode(shim, tmp_path):
     f = tmp_path / "demo.fused"
     f.write_bytes(b"x")
     with pytest.raises(shim.ShareError):
-        shim.publish({"share_id": "demo-abc123", "viewer_token": "UDF_Fused_App_File",
+        shim.publish({"share_id": "demo-abc123", "viewer": "public/Fused_App_File",
                      "name": "demo.fused", "file": str(f), "mode": "private"})
+
+
+def test_shim_publish_refuses_a_viewer_the_deployment_does_not_serve(shim, tmp_path):
+    # The share would succeed and every page it hands out would 404 on
+    # `fused.load(viewer)`: refuse before anything is uploaded or created.
+    uploads = []
+    shim.fused.api.upload = lambda local, remote: uploads.append(remote)
+    shim._FAKE_API.missing_viewers.add("public/Fused_App_File")
+    f = tmp_path / "demo.fused"
+    f.write_bytes(b"x")
+    with pytest.raises(shim.ShareError, match="does not provide the viewer UDF public/Fused_App_File"):
+        shim.publish({"share_id": "demo-abc123", "viewer": "public/Fused_App_File",
+                      "name": "demo.fused", "file": str(f), "mode": "public"})
+    assert uploads == []
+    assert shim._FAKE_API.collections == {}
+
+
+def test_shim_publish_checks_a_token_viewer_by_token(shim, tmp_path):
+    f = tmp_path / "notes.csv"
+    f.write_bytes(b"x")
+    shim.publish({"share_id": "notes-abc123", "viewer": "fsh_teamtoken",
+                  "name": "notes.csv", "file": str(f), "mode": "public"})
+    assert shim._FAKE_API.viewer_lookups == ["fsh_teamtoken"]
+
+    shim._FAKE_API.missing_viewers.add("UDF_Pandas_CSV")
+    with pytest.raises(shim.ShareError, match="UDF_Pandas_CSV"):
+        shim.publish({"share_id": "notes-abc123", "viewer": "UDF_Pandas_CSV",
+                      "name": "notes.csv", "file": str(f), "mode": "public"})
+
+
+def test_shim_publish_lets_other_viewer_lookup_failures_through(shim, tmp_path):
+    # A network error or a dead sign-in is not "this deployment lacks the
+    # viewer": it surfaces as itself (main() maps a 401 to the sign-in message).
+    def offline(owner, slug, collection_name="default"):
+        raise ConnectionError("offline")
+
+    shim._FAKE_API._get_udf = offline
+    f = tmp_path / "demo.fused"
+    f.write_bytes(b"x")
+    with pytest.raises(ConnectionError):
+        shim.publish({"share_id": "demo-abc123", "viewer": "public/Fused_App_File",
+                      "name": "demo.fused", "file": str(f), "mode": "public"})

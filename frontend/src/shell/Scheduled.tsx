@@ -167,6 +167,8 @@ import {
   type CardPeek,
 } from "./task-peek-store";
 import { isUnderDir } from "./current-apps-lib";
+import { browserFeatureOn } from "@platform/lib/browser-flag";
+import { useBrowserProfilesWhile } from "@platform/lib/browser-profiles";
 import { taskChatDoor, taskHref } from "./tasks-lib";
 import { dialogCannotOpen, tasksLinkOpen, type TasksFormOpen } from "./tasks-tab-lib";
 import { askHostDialog, IN_WS_TAB, refocus, type HostDialog } from "./tasks-tab";
@@ -737,7 +739,7 @@ export interface ScheduledDialog {
 
 /** THE TASKS PAGE IN THE RAIL'S CARD (owner, 2026-11-07; shell/claude-rail
  *  TasksPeek, `inCard`): the same page, less what belongs to a page — no
- *  "Tasks" heading (the card's head says it), no side peek of its own (a press
+ *  side peek of its own (a press
  *  opens the chat in the card: task-peek-store `CardPeekContext`), and no URL
  *  read or written (the view is the remembered one; `?edit=`, `?new=1` and
  *  `?draft=` are the page's to spend). The toolbar's fit ladder is always on:
@@ -1597,7 +1599,10 @@ export default function Scheduled({
     () => (scope ? painted.filter((t) => isUnderDir(t.project, scope.project)) : painted),
     [painted, scope],
   );
-  const projects = useMemo(() => projectOptions(inScope), [inScope]);
+  // A site's folder is named with its profile (`projectName`), known once the
+  // profiles are read.
+  const profiles = useBrowserProfilesWhile(browserFeatureOn());
+  const projects = useMemo(() => projectOptions(inScope), [inScope, profiles]);
   // The Archive facet does not apply on the Calendar (see
   // tasks-lib.filtersForView): a hidden selection must never silently filter
   // that view's grid to nothing, so the query it runs drops "archived" from
@@ -2056,18 +2061,8 @@ export default function Scheduled({
     // out of the 760px content column `.prefs-page > *` imposes, while the prose
     // inside them stays at that measure. See styles/schedule.css.
     <div ref={pageRef} className="prefs-page schedule-page">
-      {/* Title only — no description, no mechanics paragraph: the page says
-          what it is by shape, and the line under it was buying nothing but
-          vertical space the views wanted. The app-must-be-running caveat lives
-          where a person meets its consequence — the Queued strip. */}
-      {/* Scoped, the app page's own header names the app and the tab already
-          says "Tasks"; a second heading would be the page saying its name twice. */}
-      {!scope && !inCard && (
-        <header className="schedule-header">
-          <h1>Tasks</h1>
-        </header>
-      )}
-
+      {/* No page title: the tab already says "Tasks", and the toolbar is the
+          first thing the rows need above them. */}
       {loadError && <ErrorBanner>Failed to load tasks: {loadError}</ErrorBanner>}
       {!state && !loadError && <SkeletonLines rows={2} label="Loading tasks" />}
 

@@ -227,6 +227,49 @@ def _typed_reply(q: str, type_: str, pasted: dict | None, palette: bool) -> dict
     return reply
 
 
+def _no_site_files(rows: list) -> list:
+    """The address field never lists a browser profile's site (its folder, or
+    an old site file; D1743, D1816, SPEC BT-17): a site is offered by its
+    profile's own history rows, and a site of another profile would break "a
+    Work tab never suggests a Personal page"."""
+    from fused_render.shell import browser_profiles
+
+    def site(r) -> bool:
+        path = str(r.get("path") or "")
+        if r.get("kind") == "file":
+            return path.lower().endswith(".fusedsite")
+        return r.get("kind") == "folder" and browser_profiles.is_site_folder(path)
+    return [r for r in rows if not (isinstance(r, dict) and site(r))]
+
+
+def _address_reply(q: str) -> dict:
+    """``view=address``: the browser tab's address field (SPEC §58 BT-14,
+    D1740), asked per keystroke, so only the cheap local searches run: apps
+    and indexed files, ranked into ``mixed`` — no buckets, tasks, bots or
+    pages. A pasted path is its one row; nothing typed lists the palette's
+    recents without tasks, and ``apps``: EVERY app and canvas as Cmd+K names
+    and draws it (`launcher.registry`: title, icon, url, path), so the field
+    ranks them on each key with no wait and the same name as Cmd+K."""
+    if not q.strip():
+        apps = [r for r in launcher.registry(_running()) if r.get("kind") in ("app", "appfile", "canvas")]
+        recents = launcher.palette_recents(tasks=[])
+        if isinstance(recents.get("files"), list):
+            recents["files"] = _no_site_files(recents["files"])
+        return {"query": q, "apps": apps, "files": [], "recents": recents}
+    pasted = launcher.path_row(q)
+    if pasted is not None:
+        rows = _no_site_files([pasted])
+        return {"query": q, "apps": [], "files": rows, "files_reason": "", "mixed": rows}
+    apps = _no_shell_row(launcher.results(q, _running()))
+    files = launcher.file_results(q, exclude=[a["path"] for a in apps if a.get("path")])
+    found = _no_site_files(files["files"])
+    launcher.stamp_file_recency(found)
+    mixed = launcher.mixed_rank(q, {"apps": apps, "bots": [], "tasks": [], "files": found,
+                                    "remote": [], "pages": []})
+    return {"query": q, "apps": apps, "files": found, "files_reason": files["reason"],
+            "mixed": mixed}
+
+
 @router.get("/api/launcher")
 def api_launcher(q: str = Query(default=""), type: str = Query(default=""),
                  view: str = Query(default="")):
@@ -243,7 +286,16 @@ def api_launcher(q: str = Query(default=""), type: str = Query(default=""),
     is searched. ``type=page`` (``view=palette`` only) is Cmd+K's Pages filter:
     ``pages``, every page for no query, else the matching ones best first. ``view=palette`` (Cmd+K only) adds ``recents`` for an empty
     query (`launcher.palette_recents`) and ``mixed`` — one ranked list
-    (`launcher.mixed_rank`) — for a typed one, and ``size`` on file rows."""
+    (`launcher.mixed_rank`) — for a typed one, and ``size`` on file rows.
+
+    ``view=address`` (the browser tab's address field, BT-14, D1740; ``type``
+    ignored) is `_address_reply`: typed → ``{query, apps, files,
+    files_reason, mixed}`` from apps and local files alone; a pasted path →
+    the same keys with that one row; empty → ``{query, apps, files: [],
+    recents}``: every app and canvas (`launcher.registry`) and
+    `launcher.palette_recents` without tasks."""
+    if view == "address":
+        return _address_reply(q)
     # Cmd+K is a palette (D1653): ``view=palette`` swaps the native list for recents + one ranked list.
     # It searches tasks like the native page, and its empty state lists recent ones (D1664, which amends D1654).
     palette = view == "palette"

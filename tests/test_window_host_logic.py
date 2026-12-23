@@ -761,9 +761,16 @@ def _fake_gtk_backend(tmp_path, gpu_rendering):
     class FakeContentManager:
         def __init__(self):
             self.scripts = []
+            self.handlers = []
 
         def add_script(self, script):
             self.scripts.append(script)
+
+        def register_script_message_handler(self, name):
+            self.handlers.append(name)
+
+        def connect(self, *a):
+            pass
 
     class FakeView:
         def __init__(self):
@@ -803,9 +810,24 @@ def _fake_gtk_backend(tmp_path, gpu_rendering):
         def connect(self, *a):
             pass
 
+        connect_after = connect
+
+    class FakeOverlay:
+        def connect(self, *_args):
+            pass
+
+        def add(self, child):
+            pass
+
     backend = wh.GtkBackend.__new__(wh.GtkBackend)
+    backend._browsers = []
+    backend._browser_contexts = None
+    backend._state_dir = tmp_path
+    backend._host = lambda: SimpleNamespace(port=1)
+    backend._log = lambda *a, **k: None
+    backend.open_external = lambda url: None
     backend.tk = SimpleNamespace(
-        Gtk=SimpleNamespace(Window=FakeWindow),
+        Gtk=SimpleNamespace(Window=FakeWindow, Overlay=FakeOverlay),
         WebKit2=SimpleNamespace(
             WebView=FakeWebView,
             UserScript=lambda source, frames, when, *_: (source, frames, when),
@@ -820,6 +842,12 @@ def _fake_gtk_backend(tmp_path, gpu_rendering):
     return backend
 
 
+def test_new_window_registers_the_browser_tabs_handler_in_the_top_frame_only(tmp_path):
+    win = _fake_gtk_backend(tmp_path, gpu_rendering=False).new_window("http://x/", "frame")
+    assert win.view.content.handlers == ["fusedBrowser"]
+    assert any("fusedBrowser" in x[0] and x[1] == "top" for x in win.view.content.scripts)
+
+
 def test_new_window_enables_media_stream_and_webrtc_when_available(tmp_path):
     win = _fake_gtk_backend(tmp_path, gpu_rendering=False).new_window("http://x/", "frame")
     assert ("media_stream", True) in win.view.settings.calls
@@ -829,5 +857,128 @@ def test_new_window_enables_media_stream_and_webrtc_when_available(tmp_path):
 @pytest.mark.parametrize("gpu_rendering", [True, False])
 def test_new_window_marks_the_page_only_under_gpu_rendering(tmp_path, gpu_rendering):
     win = _fake_gtk_backend(tmp_path, gpu_rendering).new_window("http://x/", "frame")
-    expected = [(wh._GPU_RENDERING_MARK, "top", "start")] if gpu_rendering else []
-    assert win.view.content.scripts == expected
+    marks = [x for x in win.view.content.scripts if x[0] == wh._GPU_RENDERING_MARK]
+    assert marks == ([(wh._GPU_RENDERING_MARK, "top", "start")] if gpu_rendering else [])
+
+
+class _Tabs:
+    def __init__(self, opens=True):
+        self.messages, self.opened, self._opens = [], [], opens
+
+    def message(self, body):
+        self.messages.append(body)
+
+    def open_tab(self, url, source=None):
+        self.opened.append(url)
+        return self._opens
+
+
+def _gtk_backend():
+    backend = object.__new__(wh.GtkBackend)
+    backend._host = lambda: SimpleNamespace(port=PORT)
+    return backend
+
+
+def _shell_win(uri, tabs):
+    return SimpleNamespace(view=SimpleNamespace(get_uri=lambda: uri), tabs=tabs)
+
+
+def test_host_message_is_taken_only_from_the_apps_own_document():
+    backend, tabs = _gtk_backend(), _Tabs()
+    msg = SimpleNamespace(to_string=lambda: "nonce{}")
+    backend._on_host_message(_shell_win(BASE + "/", tabs), "nonce", msg)
+    assert tabs.messages == ["{}"]
+    backend._on_host_message(_shell_win("https://evil.example/", tabs), "nonce", msg)
+    backend._on_host_message(_shell_win(None, tabs), "nonce", msg)
+    assert tabs.messages == ["{}"]
+
+
+def test_external_links_open_a_browser_tab_when_tabs_are_on():
+    tabs = _Tabs()
+    win = _shell_win(BASE + "/", tabs)
+    assert wh.GtkBackend._open_in_tab(win, "https://example.com/", "open_external")
+    assert tabs.opened == ["https://example.com/"]
+    assert not wh.GtkBackend._open_in_tab(win, "https://example.com/", "new_window")
+    assert not wh.GtkBackend._open_in_tab(_shell_win(BASE, _Tabs(opens=False)),
+                                          "mailto:a@b.c", "open_external")
+    assert not wh.GtkBackend._open_in_tab(_shell_win(BASE, None), "https://e.com/", "open_external")
+
+
+# ---- Ctrl+W: a tab, never a strip of them (SPEC §56 WS-6, D1820) ----------------
+
+_GDK = SimpleNamespace(KEY_w=119, KEY_W=87, KEY_r=114, KEY_F5=1, KEY_Left=2, KEY_Right=3,
+                       ModifierType=SimpleNamespace(SHIFT_MASK=1, CONTROL_MASK=4, MOD1_MASK=8))
+STRIP = "http://127.0.0.1:1777/home?_tabs=%2Fhome,."
+HOME = "http://127.0.0.1:1777/home"
+
+
+def _ctrl_w(time, keyval=119, code=25, state=4):
+    return SimpleNamespace(keyval=keyval, state=state, time=time, hardware_keycode=code)
+
+
+def _ctrl_w_win(url):
+    shell = object.__new__(wh.GtkBackend)
+    shell.tk = SimpleNamespace(Gdk=_GDK)
+    log = []
+    win = wh._Win(SimpleNamespace(close=lambda: log.append("window closed")),
+                  SimpleNamespace(get_uri=lambda: win.url), "f")
+    win.url = url
+    win.browser = SimpleNamespace(emit=lambda js: log.append("asked" if "fused:ws-native-close" in js else js))
+    return shell, win, log
+
+
+def _unused_press(shell, win, event):
+    """A press the page did not use: WebKitGTK hands the same event back."""
+    if not shell._on_key(win, event) and not shell._on_key(win, event):
+        shell._on_key_after(win, event)
+
+
+@pytest.mark.parametrize("keyval", [119, 87, 0x6C3])  # w, Caps Lock, Cyrillic
+def test_ctrl_w_an_app_page_did_not_use_closes_one_tab_however_long_held(keyval):
+    shell, win, log = _ctrl_w_win(STRIP)
+    for time in (10, 500, 530):
+        _unused_press(shell, win, _ctrl_w(time, keyval))
+    assert log == ["asked"]
+    # Still held once the last tab went: not the window's press…
+    win.url = HOME
+    _unused_press(shell, win, _ctrl_w(560, keyval))
+    assert log == ["asked"]
+    # …the next one is.
+    shell._on_key_up(win, _ctrl_w(570, keyval))
+    _unused_press(shell, win, _ctrl_w(900, keyval))
+    assert log == ["asked", "window closed"]
+
+
+def test_ctrl_w_goes_to_the_page_of_a_strip_first():
+    shell, win, log = _ctrl_w_win(STRIP)
+    assert shell._on_key(win, _ctrl_w(10)) is False and log == []
+
+
+def test_ctrl_shift_w_is_not_ctrl_w():
+    shell, win, log = _ctrl_w_win(HOME)
+    _unused_press(shell, win, _ctrl_w(10, 87, state=5))
+    assert log == []
+
+
+def test_ctrl_w_closes_a_window_with_no_strip():
+    shell, win, log = _ctrl_w_win("http://127.0.0.1:1777/explorer/embed/home/me/a.html")
+    assert shell._on_key(win, _ctrl_w(10)) is True and log == ["window closed"]
+
+
+def test_ctrl_w_with_browser_tabs_on():
+    shell, win, log = _ctrl_w_win(STRIP)
+    shell.tk.Gdk.keyval_name = lambda _v: "w"
+    repeats = []
+    win.tabs = SimpleNamespace(enabled=True, active=lambda: None,
+                               takes_key=lambda _c, repeat=False: repeats.append(repeat) or False)
+    wh.browser_gtk.combo_of_event, real = (lambda *_a: "ctrl+w"), wh.browser_gtk.combo_of_event
+    try:
+        _unused_press(shell, win, _ctrl_w(10))
+        shell._on_key(win, _ctrl_w(500))
+        shell._on_key_up(win)
+        win.url = HOME
+        _unused_press(shell, win, _ctrl_w(900))
+    finally:
+        wh.browser_gtk.combo_of_event = real
+    assert repeats == [False, False, True, False, False]
+    assert log == ["asked", "window closed"]

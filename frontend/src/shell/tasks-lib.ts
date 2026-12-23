@@ -52,6 +52,7 @@ import {
   type SearchToken,
 } from "@platform/lib/search-query";
 import { shortTaskId as shortId } from "@platform/lib/task-id";
+import { siteLabel, sitePlaceOf } from "@platform/lib/web-chat";
 // Imported as well as re-exported below: `sortLane` reads it, and a bare
 // `export ... from` binds nothing in this module's own scope.
 import {
@@ -77,7 +78,8 @@ import {
 } from "./schedule-lib";
 import type { BoardColumn, BoardLane, RunStatus } from "./schedule-lib";
 import { canvasPagePath } from "@apps/canvases/api";
-import { isUsageLimited, usageLimitCaption } from "@platform/lib/usage-limit";
+import { mcpRowName } from "@apps/claude/protocol/summaries";
+import { isUsageLimited, usageLimitCaption, withAutoRetry } from "@platform/lib/usage-limit";
 import { oneLine, SUMMARY_LINE_MAX } from "@platform/lib/one-line";
 
 // How many messages the LISTING carries per task — the server's window, not a
@@ -153,7 +155,8 @@ export { shortTaskId } from "@platform/lib/task-id";
 
 export function basename(path: string): string {
   const parts = path.replace(/[\\/]+$/, "").split(/[\\/]/).filter(Boolean);
-  return parts[parts.length - 1] ?? path;
+  // A site file prints its key, never `.fusedsite` (D1742).
+  return siteLabel(parts[parts.length - 1] ?? path);
 }
 
 // ---- when a message happened -------------------------------------------------
@@ -1812,8 +1815,16 @@ export function opensCanvas(task: Pick<Task, "canvas" | "session_id">): boolean 
 /** What the door's words say it opens — the canvas page or the explorer. A
  *  door reading "Open in Explorer" that lands on the canvas page would read
  *  as a bug, so every site that prints the door's label asks here. */
-export function pageDoorLabel(task: Pick<Task, "canvas" | "session_id">): string {
-  return opensCanvas(task) ? "Open in Canvas" : "Open in Explorer";
+export function pageDoorLabel(task: Pick<Task, "canvas" | "session_id"> & { web?: Task["web"] }): string {
+  return opensCanvas(task) ? "Open in Canvas" : task.web?.profile ? "Open in its tab" : "Open in Explorer";
+}
+
+/** The door's accessible name with the task's number: "Open T001 in its tab"
+ *  for a chat on a web tab (D1742: its door opens that tab), else Canvas or
+ *  Explorer as `pageDoorLabel` says. */
+export function pageDoorAria(task: Pick<Task, "canvas" | "session_id" | "task_id"> & { web?: Task["web"] }): string {
+  const id = shortId(task.task_id);
+  return opensCanvas(task) ? `Open ${id} in Canvas` : task.web?.profile ? `Open ${id} in its tab` : `Open ${id} in Explorer`;
 }
 
 /**
@@ -1847,6 +1858,36 @@ export function taskChatTarget(
     return cut > 0 ? t.slice(0, cut) : t;
   }
   return task.entry || task.target || task.project;
+}
+
+/**
+ * THE CHAT'S OWN HOME — where the side panel's ← lands (D1718; Akshil, 2026-12-19:
+ * "back button goes to the home of the chat not the left tab"; "if it is on a
+ * file it opens on a file, if it is on a folder it opens on the folder"). The
+ * place its head's tag names (claude-rail-lib `ownPlace` + `railScope`): the
+ * file of a file chat, the folder of a folder chat — an app's FOLDER, not the
+ * entry page `taskChatTarget` runs it on — the node's file of a canvas node
+ * chat (the clone it runs on, plus `canvas.file`, the node the server
+ * resolved), the clone of a whole-canvas chat.
+ */
+export function taskHomeTarget(
+  task: Pick<Task, "target" | "project"> & {
+    session_id?: string;
+    canvas?: Task["canvas"];
+  },
+): string {
+  const strip = (p: string) => p.replace(/[/\\]+$/, "");
+  if (task.canvas && task.session_id && task.target) {
+    const file = task.canvas.file;
+    if (!file) return strip(taskChatTarget(task));
+    // The node's own file when the target names it; a target reached through
+    // another path (a link the server resolved to the node, CodeRabbit on
+    // #3073) is the node in the clone, the task's project.
+    const target = strip(task.target);
+    const base = target.slice(Math.max(target.lastIndexOf("/"), target.lastIndexOf("\\")) + 1);
+    return base === file || !task.project ? target : strip(task.project) + "/" + file;
+  }
+  return strip(task.target || task.project || "");
 }
 
 export function taskHref(
@@ -2501,9 +2542,19 @@ export const STUCK_TASK_LINE = "This task stopped with an error.";
 /** The line for a task the plan's usage limit stopped: not an error. */
 export const STUCK_LIMIT_LINE = "This task hit the usage limit.";
 
-/** Which of the two lines a blocked task's banner reads. */
-export function stuckTaskLine(task: Pick<Task, "status" | "kind" | "blocked_reason">): string {
-  return isUsageLimited(task) ? STUCK_LIMIT_LINE : STUCK_TASK_LINE;
+/** What the banner adds when the server's job will retry the task (D1717). */
+export const STUCK_AUTO_RETRY = "Retries automatically.";
+export const STUCK_LIMIT_AUTO_RETRY = "Retries automatically when usage is back.";
+
+/** Which of the two lines a blocked task's banner reads — and, for a task the
+ *  background job will take (`auto_retry`), that it retries by itself. */
+export function stuckTaskLine(
+  task: Pick<Task, "status" | "kind" | "blocked_reason"> & Partial<Pick<Task, "auto_retry">>,
+): string {
+  const limited = isUsageLimited(task);
+  const line = limited ? STUCK_LIMIT_LINE : STUCK_TASK_LINE;
+  if (!task.auto_retry) return line;
+  return `${line} ${limited ? STUCK_LIMIT_AUTO_RETRY : STUCK_AUTO_RETRY}`;
 }
 
 /** The drops `performRetry` (ScheduleTaskViews) performs: fire a waiting
@@ -2560,7 +2611,10 @@ export function attentionCaption(
   // ONE LINE, and a short one: this goes into a row caption, a hint and an
   // aria-label, and a Bash command can be a pasted script. The server's own
   // cap is 80 for a question; a tool line gets the same treatment here.
-  const tool = oneLine(task.attention.tool || "");
+  // An MCP tool in the transcript row's words, never its wire name.
+  const raw = oneLine(task.attention.tool || "");
+  const mcp = mcpRowName(raw);
+  const tool = mcp ? mcp.replace(/ \S+/g, (w) => (/^ [A-Z0-9]{2,}$/.test(w) ? w : w.toLowerCase())) : raw;
   const summary = oneLine(task.attention.summary || "", SUMMARY_LINE_MAX);
   if (task.blocked_reason === "permission") {
     // "Bash: rm -rf build", either half alone when the other is empty.
@@ -2577,8 +2631,10 @@ export function attentionCaption(
 
 /** "Run failed" for a task `isFailedTask` calls failed (the blocked lane, or a
  *  settled run flagged failed), else "". */
-export function failedCaption(task: Pick<Task, "status" | "kind" | "failed">): string {
-  return isFailedTask(task) ? "Run failed" : "";
+export function failedCaption(
+  task: Pick<Task, "status" | "kind" | "failed"> & Partial<Pick<Task, "auto_retry">>,
+): string {
+  return isFailedTask(task) ? withAutoRetry("Run failed", task) : "";
 }
 
 /**
@@ -2589,9 +2645,10 @@ export function failedCaption(task: Pick<Task, "status" | "kind" | "failed">): s
  * failed run by its ring and lane.
  */
 export function needsYouCaption(
-  task: Pick<Task, "status" | "kind" | "failed" | "blocked_reason" | "attention" | "resumes_at">,
+  task: Pick<Task, "status" | "kind" | "failed" | "blocked_reason" | "attention" | "resumes_at"> &
+    Partial<Pick<Task, "auto_retry">>,
 ): string {
-  return attentionCaption(task) || usageLimitCaption(task) || failedCaption(task);
+  return attentionCaption(task) || withAutoRetry(usageLimitCaption(task), task) || failedCaption(task);
 }
 
 // ---- the project queue -------------------------------------------------------
@@ -2661,6 +2718,7 @@ export type { QueueCaption, QueueFacts } from "@platform/lib/queue";
  * actually broke (platform/lib/usage-limit).
  */
 export {
+  withAutoRetry,
   isUsageLimited,
   resumesClock,
   usageLimitCaption,
@@ -2824,6 +2882,33 @@ export function taskRunIntent(task: Task): TaskRunIntent | null {
   };
 }
 
+/** A row's Run now / Re-run (`rowRunIntent`): `taskRunIntent`'s two calls, or
+ *  a TYPED message said again (`rerunAction`'s `resay`). */
+export type RowRunIntent =
+  | TaskRunIntent
+  | (Omit<TaskRunIntent, "kind"> & Extract<DropAction, { kind: "resay" }>);
+
+/**
+ * ONE RE-RUN FOR EVERY SURFACE (D1716): the List row's and the Board card's
+ * button re-run a failed task with the message the Board's Blocked → In
+ * Progress drop and the red chat's Retry pick (`rerunAction`, typed messages
+ * included); a waiting message still wins (`taskRunIntent`'s run-now).
+ * `taskRunIntent` stays the calendar's, whose chips are scheduled messages.
+ */
+export function rowRunIntent(task: Task): RowRunIntent | null {
+  const now = taskRunIntent(task);
+  if (now?.kind === "run-now" || !isFailedTask(task)) return now;
+  const a = rerunAction(task);
+  if (!a || (a.kind !== "resend" && a.kind !== "resay")) return now;
+  const face = {
+    messageId: a.messageId,
+    rerun: true,
+    label: "Re-run",
+    title: "Re-run — sends this message again, as a new one in the same thread",
+  };
+  return a.kind === "resend" ? { ...face, kind: "resend", entryId: a.entryId } : { ...face, ...a, entryId: "" };
+}
+
 /**
  * Which lanes this card may be dropped on. Empty ⇒ do not let it lift.
  *
@@ -2903,8 +2988,9 @@ export type DropAction =
   | { kind: "resend"; entryId: string; messageId: string }
   /** Say a TYPED message again: the schedule has no entry to copy, so the words
    *  travel — a new immediate message into the same session
-   *  (`api.scheduleMessage`). */
-  | { kind: "resay"; body: string; sessionId: string; target: string; messageId: string }
+   *  (`api.resayMessage`). `anchor` is the prompt's transcript uuid: the server
+   *  reads its full words there (D1717). */
+  | { kind: "resay"; body: string; sessionId: string; target: string; messageId: string; anchor?: string }
   /** Move this task's pending work to the head of its FOLDER's line
    *  (`api.skipQueue`). Carries the task key the endpoint takes — the task's,
    *  not the folder's: skipping is something one task does, and the server
@@ -3066,6 +3152,7 @@ export function rerunAction(task: Task): DropAction | null {
         sessionId: task.session_id,
         target: task.target || task.project,
         messageId: m.message_id,
+        ...(m.anchor ? { anchor: m.anchor } : {}),
       };
   }
   return null;
@@ -3612,6 +3699,13 @@ export function spansProjects(tasks: Task[]): boolean {
   return false;
 }
 
+/** A project as the filter prints it: a folder by its name, a web site's folder
+ *  with its profile, as its place tag says ("Personal / reddit.com"; D1816). */
+export function projectName(path: string): string {
+  const place = sitePlaceOf(path);
+  return place ? `${place.profile.name} / ${place.site}` : basename(path);
+}
+
 /** The project filter's own choices — "auto-detected from the set of folders
  * that have tasks" (§10), sorted so the menu does not reshuffle when the task
  * order does. */
@@ -3619,7 +3713,7 @@ export function projectOptions(tasks: Task[]): string[] {
   const seen = new Set<string>();
   for (const t of tasks) if (t.project) seen.add(t.project);
   // **Sorted by the NAME the menu prints, not by the path it carries** (D448).
-  // The menu draws `basename(path)` and this sorted the whole path, so a list
+  // The menu draws `projectName(path)` and this sorted the whole path, so a list
   // that is alphabetical by `/Users/me/Desktop/fused/…` then `/Users/me/Fused/
   // local/…` arrives on screen as "fused-render, aviary, lens, canvas" — no
   // order at all as far as the reader is concerned ("check order of the filter
@@ -3629,7 +3723,7 @@ export function projectOptions(tasks: Task[]): string[] {
   // different parents share a basename, and a sort with no stable second key
   // would let them swap places between renders.
   return [...seen].sort(
-    (a, b) => basename(a).localeCompare(basename(b)) || a.localeCompare(b),
+    (a, b) => projectName(a).localeCompare(projectName(b)) || a.localeCompare(b),
   );
 }
 
@@ -3637,7 +3731,7 @@ export function projectOptions(tasks: Task[]): string[] {
  * DOES THIS FOLDER ANSWER WHAT WAS TYPED — the project filter's own search, and
  * a search box narrowing a list this page already holds.
  *
- * THE NAME ONLY — the word the menu prints (`basename`), case-folded substring,
+ * THE NAME ONLY — the word the menu prints (`projectName`), case-folded substring,
  * so "render" finds `fused-render` and "AVIARY" finds `Aviary`. Not the path:
  * the menu shows names, and a match on a path segment the reader cannot see
  * ("desktop" lighting up every folder under ~/Desktop) read as the filter
@@ -3652,7 +3746,7 @@ export function projectOptions(tasks: Task[]): string[] {
 export function projectMatches(path: string, query: string): boolean {
   const q = query.trim().toLowerCase();
   if (!q) return true;
-  return basename(path.toLowerCase()).includes(q);
+  return projectName(path).toLowerCase().includes(q);
 }
 
 
@@ -3742,13 +3836,15 @@ export function parsedSearch(search: string): SearchQuery {
  *   pr        each PR chip's `#n`
  *   session   the session id — never printed, matched only by a token that
  *             looks like a pasted uuid (8+ hex characters and dashes)
+ *   site      a web chat's site (in its place pill; D1742, D1816)
+ *   visited   every other site a web chat's tab went to (not printed)
  *
  * Not the status or lane words, the agent's name, PR repos, the full folder
  * path, the canvas or the model: nothing prints them on a row.
  */
 export type SearchField =
   | "id" | "title" | "preview" | "reply" | "folder" | "caption" | "draftchip"
-  | "message" | "draft" | "branch" | "pr" | "session";
+  | "message" | "draft" | "branch" | "pr" | "session" | "site" | "visited";
 
 export interface FieldText {
   field: SearchField;
@@ -3782,6 +3878,8 @@ export function searchFields(task: Task): FieldText[] {
       ...(task.branches ?? []).map((b) => fieldText("branch", b)),
       ...prRefsOf(task).map((r) => fieldText("pr", `#${r.number}`)),
       fieldText("session", task.session_id),
+      fieldText("site", task.web?.site),
+      ...(task.web?.sites ?? []).filter((x) => x !== task.web?.site).map((x) => fieldText("visited", x)),
     ].filter((f): f is FieldText => f !== null);
     STATIC_FIELDS.set(task, fixed);
   }

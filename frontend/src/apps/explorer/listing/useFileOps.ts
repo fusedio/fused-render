@@ -50,6 +50,7 @@ import {
   type EntryMenuRows,
   type RenameBaseGuard,
 } from "@apps/explorer/lib/bar-menus";
+import { askSiteDelete } from "@apps/explorer/lib/browser-rows";
 import { publishTopbarMenu } from "@apps/explorer/topbar-menu";
 import {
   applyFsOp,
@@ -87,6 +88,10 @@ export interface RowKind {
   open?: MenuEntry[];
   share?: MenuEntry[];
   settings?: MenuEntry[];
+  /** A site file's Copy link (lib/browser-rows, D1742). */
+  link?: MenuEntry[];
+  /** In place of the plain Delete: a profile folder's Delete profile…. */
+  remove?: MenuEntry[];
   app?: Pick<EntryMenuRows, "rename" | "duplicate" | "reveal" | "bot">;
 }
 
@@ -98,6 +103,7 @@ export function useFileOps({
   ownsBar,
   folderMenuRef,
   readOnly = false,
+  trashFilter,
 }: {
   base: string;
   clipboard: Clipboard | null;
@@ -128,6 +134,12 @@ export function useFileOps({
    * With, Terminal), so those go too.
    */
   readOnly?: boolean;
+  /**
+   * What of a Delete may go to the Trash as a plain trash: the listing keeps
+   * a browser profile's folder out (it has its own confirm, D1742) — every
+   * path in (the row menu's batch, ⌘⌫) goes through here.
+   */
+  trashFilter?: (rows: RowCtx[]) => RowCtx[];
 }) {
   // "Send to bot…"; absent where the server runs no bots.
   const botsOffered = useBotsAvailable();
@@ -733,13 +745,24 @@ export function useFileOps({
   // and Cmd+Z moves the entries back out (lib/fs-undo). The Recycle Bin and the
   // macOS Finder fallback name nothing, so those rows are recoverable through the
   // OS and not through Cmd+Z.
-  const doTrash = (allRows: RowCtx[]) => {
+  //
+  // A browser site asks first (`askSiteDelete`): its folder holds that site's
+  // history, chats and files, which its row does not say. `asked`: they said yes.
+  const doTrash = (allRows: RowCtx[], asked = false) => {
     // As in startDelete: trashing a folder takes everything inside it, so a
     // selection that also holds rows from within that folder must not trash them
     // individually — the second call would hit a vanished path and be counted as
     // a bogus failure alongside the real trash.
-    const rows = pruneDescendantRows(allRows);
+    const rows = pruneDescendantRows(trashFilter ? trashFilter(allRows) : allRows);
     if (!rows.length) return;
+    const asking = asked ? null : askSiteDelete(rows);
+    if (asking) {
+      void asking.then((ask) => {
+        if (ask) setDialog({ kind: "confirm", ...ask, confirmLabel: "Delete", danger: true, onConfirm: () => doTrash(rows, true) });
+        else doTrash(rows, true);
+      });
+      return;
+    }
     void (async () => {
       // Where each trashed row WENT, for the undo op. `to` is absent wherever the
       // OS owns the location — the Windows Recycle Bin, and the macOS
@@ -885,7 +908,8 @@ export function useFileOps({
       copyPath: [{ label: "Copy path", icon: MenuIcons.copyPath, onClick: () => doCopyPath(row.path) }],
       // Folders only: one archive per folder.
       compress: row.isDir ? [{ label: "Compress", icon: MenuIcons.compress, submenu: loadCompress(row) }] : [],
-      remove: [{ label: "Delete", icon: MenuIcons.trash, onClick: () => doTrash([row]) }],
+      link: info?.link,
+      remove: info?.remove ?? [{ label: "Delete", icon: MenuIcons.trash, onClick: () => doTrash([row]) }],
       settings: info?.settings,
       reveal: revealRow(() => doReveal(row.path, true)),
       ...info?.app,

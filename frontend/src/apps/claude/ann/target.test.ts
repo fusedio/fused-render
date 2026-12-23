@@ -734,3 +734,40 @@ describe("shared: instances hand one frame over without unmounting", () => {
     expect(queued).toBe(1);
   });
 });
+
+describe("a browser tab's picture (BT-13)", () => {
+  const pictureTarget = (hook?: unknown) => {
+    const win: Record<string, unknown> = { location: { href: "about:srcdoc" } };
+    if (hook) win.__fusedPick = hook;
+    const frame = {
+      tagName: "IFRAME",
+      classList: { contains: (c: string) => c === "browser-stand-in" },
+      contentDocument: null,
+      contentWindow: win,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    } as unknown as HTMLIFrameElement;
+    return createAnnTarget({
+      hosted: true,
+      noPane: () => false,
+      markedFrame: () => frame,
+      queueRender: () => {},
+      render: () => {},
+      wireDoc: () => () => {},
+      document: { querySelector: () => null } as unknown as Document,
+    });
+  };
+
+  test("with the picture's pick function the target can pick, and is not spot-only", () => {
+    const hook = async () => null;
+    const t = pictureTarget(hook);
+    expect(t.pick()).toBe(hook as never);
+    expect(t.pointOnly()).toBe(false);
+  });
+
+  test("without it (native cannot pick) every click is a spot", () => {
+    const t = pictureTarget();
+    expect(t.pick()).toBeNull();
+    expect(t.pointOnly()).toBe(true);
+  });
+});

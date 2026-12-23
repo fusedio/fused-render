@@ -16,6 +16,7 @@ missing).
 """
 
 import asyncio
+import logging
 import inspect
 import json
 import os
@@ -31,6 +32,7 @@ from fused_render import calls as shell_calls
 from fused_render import health
 from fused_render.canvases import router as canvases_router
 from fused_render.shell.bookmarks import router as bookmarks_router
+from fused_render.shell.browser_history import router as browser_history_router
 from fused_render.shell.home_layout import router as home_layout_router
 from fused_render.shell.notifications import router as notifications_router
 from fused_render.shell.prefs import router as prefs_router
@@ -49,6 +51,10 @@ from fused_render.server.common import (
 from fused_render.server.routers.apps import router as apps_router
 from fused_render.server.routers.app_api import router as app_api_router
 from fused_render.server.routers.background_apps import router as background_apps_router
+from fused_render.server import browser_gate
+from fused_render.server.routers.browser_drive import router as browser_drive_router
+from fused_render.server.routers.browser_profiles import router as browser_profiles_router
+from fused_render.server.routers.browser_signins import router as browser_signins_router
 from fused_render.server.routers.claude_agent import router as claude_agent_router
 from fused_render.server.routers.claude_remote import router as claude_remote_router
 from fused_render.server.routers.claude_artifacts import router as claude_artifacts_router
@@ -64,6 +70,7 @@ from fused_render.server.routers.claude_sessions import router as claude_session
 from fused_render.server.routers.marketplace import router as marketplace_router
 from fused_render.server.routers.github import router as github_router
 from fused_render.server.routers.clipboard import router as clipboard_router
+from fused_render.server.routers.omarchy import router as omarchy_router
 from fused_render.server.routers.capture import router as capture_router
 from fused_render.server.routers.terminal import router as terminal_router
 from fused_render.server.routers.config import router as config_router
@@ -824,6 +831,22 @@ def create_app(start_dir: str, lean: bool = False) -> FastAPI:
 
         udf_store.start_pruner()
 
+    # Secret files a Claude run saved (`request_secret`) whose run is gone or
+    # whose time is up: swept now and every minute, so one never outlives its
+    # run waiting for a next save. A lean `open` server skips this hook; its
+    # first saved secret starts the same sweeper (`_save_secret`).
+    @on_startup
+    async def _startup_secret_sweeper():
+        from fused_render import claude_agent
+
+        def start():
+            try:
+                claude_agent.agent_module().start_secret_sweeper()
+            except Exception:  # noqa: BLE001 - housekeeping never blocks startup
+                logging.getLogger(__name__).exception("secret sweeper not started")
+
+        await asyncio.to_thread(start)
+
     # The idle-unload reaper (SPEC AI-13): unloads a resident local model once
     # nothing has used it for the configured window (default 5 min, 0 = off).
     # No startup hook for it — `supervisor._start_resident` calls
@@ -844,11 +867,10 @@ def create_app(start_dir: str, lean: bool = False) -> FastAPI:
     # too (where a startup hook would have been skipped) and never starts
     # it at all on a process that never touches an AI route.
 
-    # Hub-metadata pre-warming (code review finding 1, on top of SPEC AI-17)
-    # and the daily Hub-catalog delta refresh (docs/HUB_CATALOG_SPEC.md item 4):
-    # no startup hooks. `ai_runtime._hub_meta_cached` (every `hub_metadata.cached()`
+    # Hub-metadata pre-warming (code review finding 1, on top of SPEC AI-17):
+    # no startup hook. `ai_runtime._hub_meta_cached` (every `hub_metadata.cached()`
     # read on the AI catalog path) and `api_hub_search` call
-    # `supervisor.start_hub_metadata_refresh()` / `start_hub_catalog_refresh()`
+    # `supervisor.start_hub_refreshers()`
     # on first use — idempotent, started in `lean` mode too, never started on a
     # process that never opens an AI catalog page. Same shape as
     # `hw_detect.cached_hardware()` -> `start_hardware_refresh()` above. The
@@ -984,6 +1006,7 @@ def create_app(start_dir: str, lean: bool = False) -> FastAPI:
         threading.Thread(target=_run_gc, name="project-venv-gc", daemon=True).start()
 
     app.exception_handler(Exception)(unhandled_exception)
+    browser_gate.install(app)
     # A route whose feature group is not installed: 503 + `missing_extra`
     # naming the extra (fused_render/extras.py).
     from fused_render import extras as _extras
@@ -1054,6 +1077,8 @@ def create_app(start_dir: str, lean: bool = False) -> FastAPI:
     app.include_router(recents_router)
     # Recently closed tabs and windows (SPEC §56 WS-60).
     app.include_router(recently_closed_router)
+    # Browser tab history for the address field's suggestions (SPEC §58 BT-14, D1740).
+    app.include_router(browser_history_router, dependencies=browser_gate.GATE)
     # The app call log (calls.py): GET /api/calls/config + the page-error
     # event POST. The records themselves are written by the middleware above.
     app.include_router(shell_calls.router)
@@ -1161,6 +1186,15 @@ def create_app(start_dir: str, lean: bool = False) -> FastAPI:
     # The Current apps desk (fused_render/current_apps.py): GET the table,
     # DELETE one app (archiving its tasks). Fed by the tasks listing above.
     app.include_router(current_apps_router)
+    # Browser profiles and domain files (routers/browser_profiles.py, D1741 /
+    # D1742): which folder under <fused_dir>/browser/ is which profile, the
+    # sites each one visited, and the chats started on a web tab. Writes are
+    # X-Fused guarded. Every browser router refuses while Browser is off (D1803).
+    app.include_router(browser_profiles_router, dependencies=browser_gate.GATE)
+    # Copy sign-ins into a profile from Chrome or a bot browser (D1744).
+    app.include_router(browser_signins_router, dependencies=browser_gate.GATE)
+    # The chat drives the browser tab on screen (D1745).
+    app.include_router(browser_drive_router, dependencies=browser_gate.GATE)
     # Uninstall (AF-15): off every list and, by the user's choice, off disk —
     # with or without the app's own `.fused/` data.
     app.include_router(app_uninstall_router)
@@ -1557,6 +1591,9 @@ def create_app(start_dir: str, lean: bool = False) -> FastAPI:
     # local-machine seam that lets a Copy here paste in Finder/Explorer and a
     # copy there paste here (SPEC §3).
     app.include_router(clipboard_router)
+    # The current Omarchy desktop theme (routers/omarchy.py): the palette the
+    # "Omarchy" colour preset paints the shell with; `available: false` anywhere else.
+    app.include_router(omarchy_router)
     # The filesystem metadata index (fused_render/index/): scan control,
     # status polling, stats/lookup, and the in-folder corpus the explorer's
     # search reads. Engine-side there is no HTTP; this router is the adapter.

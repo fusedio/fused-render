@@ -77,4 +77,9 @@ def agent_module() -> ModuleType:
             if _MOD is None:
                 _MOD = importlib.import_module("fused_render.claude_agent.agent")
                 _MOD.warm_host_runtime()
+                # The chat's ended-call lines (D1794): agent.py never imports
+                # `fused_render`, so the server hands it the reader.
+                from fused_render import browser_call_record
+
+                _MOD.HISTORY_EXTRAS = browser_call_record.history_lines
     return _MOD

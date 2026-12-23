@@ -8,6 +8,7 @@
 // container query: the thing worth measuring is whether THIS name fits, not how
 // wide the column is.
 import { useLayoutEffect, useRef, type ReactNode } from "react";
+import { siteLabel } from "@platform/lib/web-chat";
 import { AgentMark } from "@platform/ui/AgentMark";
 import { useAgent } from "./agent-context";
 import { ComposerCard, type ComposerCardProps } from "./Composer";
@@ -63,9 +64,11 @@ export type HomeCardProps = Omit<ComposerCardProps, "variant"> & {
   /** The place tags (shell/claude-rail PlaceTags) of a chat on no page —
    *  the workspace panel's home: under the path, as its task's head will. */
   place?: ReactNode;
+  /** A row drawn right above the composer (a web tab's quick actions, D1748). */
+  above?: ReactNode;
 };
 
-export function HomeCard({ name, path, worktree, place, ...card }: HomeCardProps) {
+export function HomeCard({ name, path, worktree, place, above, ...card }: HomeCardProps) {
   const titleRef = useRef<HTMLDivElement | null>(null);
   useHomeTitleFit(titleRef, name);
   const { backend } = useAgent();
@@ -76,11 +79,13 @@ export function HomeCard({ name, path, worktree, place, ...card }: HomeCardProps
             (Akshil, 2026-09-08). `.c-spark` still carries the accent and the
             10px of air after it, so the measured fit above is unchanged. */}
         <AgentMark backend={backend} className="c-spark" />
-        <span>{name}</span>
+        {/* A site file names its site, never `.fusedsite` (D1742). */}
+        <span>{siteLabel(name)}</span>
       </div>
       {path ? <div className="c-home-sub">{path}</div> : null}
       {place ? <div className="c-home-place">{place}</div> : null}
       {worktree ? <div className="c-home-worktree">{worktree}</div> : null}
+      {above}
       <ComposerCard {...card} variant="home" />
     </>
   );

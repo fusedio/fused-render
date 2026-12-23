@@ -484,6 +484,24 @@ def test_task_results_match_title_and_number_open_first():
     assert len(launcher.task_results("t", [_task(str(i), "t") for i in range(9)])) == launcher.TASK_RESULTS
 
 
+def test_task_results_match_web_chat_profile_and_site():
+    """A chat started on a web tab (D1742) is found by its browser profile's
+    name and by the sites it went to, a step under a title match."""
+    web = _task("w", "Compare breeds", tid="TASK-010", at=1)
+    web["web"] = {"profile": "bp_0123456789ab", "profile_name": "Work", "profile_colour": "green",
+                  "site": "en.wikipedia.org", "last_url": "https://search.yahoo.com/",
+                  "sites": ["en.wikipedia.org", "search.yahoo.com"]}
+    titled = _task("t", "Work log", tid="TASK-011", at=0)
+    rows = [web, titled, _task("x", "Unrelated", tid="TASK-012")]
+    assert [r["path"] for r in launcher.task_results("work", rows)] == ["t", "w"]
+    assert [r["path"] for r in launcher.task_results("wikipedia", rows)] == ["w"]
+    assert [r["path"] for r in launcher.task_results("yahoo", rows)] == ["w"]
+    assert launcher.task_results("personal", rows) == []
+    # A row with no web facts (or a malformed one) is matched by title alone.
+    rows[2]["web"] = "nonsense"
+    assert launcher.task_results("nonsense", rows) == []
+
+
 def test_task_page_for():
     assert launcher.task_page_for("pending:a/b") == "/tasks?peek=pending%3Aa%2Fb"
     assert launcher.task_page_for("") is None
@@ -1091,3 +1109,94 @@ def test_pages_type_lists_every_page_empty_and_ranks_when_typed(home, tmp_path):
     # Without view=palette the native page ignores the type: the default reply.
     plain = client.get("/api/launcher?type=page&q=preferences").json()
     assert "pages" not in plain
+
+
+def _no_slow_groups(monkeypatch):
+    """The address field (BT-14, D1740) must never reach buckets, tasks, bots or pages."""
+    from fused_render.server.routers import tasks as tasks_router
+
+    def boom(*a, **k):
+        raise AssertionError("searched a slow group")
+
+    for name in ("remote_results", "bot_results", "page_results", "task_results"):
+        monkeypatch.setattr(launcher, name, boom)
+    monkeypatch.setattr(tasks_router, "launcher_task_rows", boom)
+
+
+def test_address_view_typed_is_apps_and_files_mixed(groups, monkeypatch):
+    _no_slow_groups(monkeypatch)
+    body = groups.get("/api/launcher?q=cat&view=address&type=task").json()  # type is ignored
+    assert set(body) == {"query", "apps", "files", "files_reason", "mixed"}
+    assert [r["kind"] for r in body["apps"]] == ["app", "appfile", "canvas", "new-canvas"]  # no home row
+    assert [r["kind"] for r in body["files"]] == ["file"]
+    assert {r["kind"] for r in body["mixed"]} <= {"app", "appfile", "canvas", "new-canvas", "file"}
+    assert "file" in {r["kind"] for r in body["mixed"]}
+
+
+def test_address_view_pasted_path_is_its_one_row(home, tmp_path, monkeypatch):
+    _no_slow_groups(monkeypatch)
+    f = tmp_path / "pasted.txt"
+    f.write_text("x")
+    body = _client(tmp_path).get("/api/launcher", params={"q": str(f), "view": "address"}).json()
+    assert set(body) == {"query", "apps", "files", "files_reason", "mixed"}
+    assert [r["path"] for r in body["files"]] == [str(f)] and body["mixed"] == body["files"]
+    assert body["apps"] == []
+
+
+def test_address_view_empty_lists_recents_without_tasks(groups, monkeypatch):
+    _no_slow_groups(monkeypatch)
+    body = groups.get("/api/launcher?view=address").json()
+    assert set(body) == {"query", "apps", "files", "recents"}
+    assert body["files"] == [] and body["query"] == ""
+    # Every app and canvas as Cmd+K names it (the registry), nothing else.
+    assert [r["name"] for r in body["apps"]] == ["cat-app", "cat-file", "cat-one", "cat-two"]
+    assert set(body["recents"]) == {"canvases", "files", "apps", "tasks"}
+    assert body["recents"]["tasks"] == []
+
+
+@pytest.mark.usefixtures("browser_switch_on")
+def test_a_site_file_row_prints_its_site_key(tmp_path):
+    """A browser profile's site file (D1742): ⌘K and the recents name it by
+    its site key, never `.fusedsite`; its path and url are the file's."""
+    site = tmp_path / "en.wikipedia.org.fusedsite"
+    site.write_text("{}")
+    row = launcher._file_row(str(site), False)  # noqa: SLF001
+    assert row["name"] == row["title"] == "en.wikipedia.org"
+    assert row["path"].endswith("en.wikipedia.org.fusedsite")
+    folder = launcher._file_row(str(tmp_path / "x.fusedsite"), True)  # noqa: SLF001
+    assert folder["name"] == "x.fusedsite"
+
+
+def test_address_view_never_lists_a_site_file(home, tmp_path, monkeypatch):
+    """D1743 / BT-17: a profile's site file is never an address-field row —
+    not in the recents, not by name, not pasted (a site is its profile's
+    history rows; another profile's file would leak across profiles)."""
+    _no_slow_groups(monkeypatch)
+    site = tmp_path / "github.com.fusedsite"
+    site.write_text("{}")
+    plain = tmp_path / "github-notes.md"
+    plain.write_text("x")
+    site_row = launcher._file_row(str(site), False)  # noqa: SLF001
+    plain_row = launcher._file_row(str(plain), False)  # noqa: SLF001
+    monkeypatch.setattr(launcher, "palette_recents",
+                        lambda *a, **k: {"apps": [], "canvases": [], "files": [site_row, plain_row],
+                                            "tasks": []})
+    monkeypatch.setattr(launcher, "file_results",
+                        lambda q, *a, **k: {"files": [site_row, plain_row], "reason": ""})
+    client = _client(tmp_path)
+    empty = client.get("/api/launcher?view=address").json()
+    assert [r["path"] for r in empty["recents"]["files"]] == [str(plain)]
+    typed = client.get("/api/launcher?q=github&view=address").json()
+    assert [r["path"] for r in typed["files"]] == [str(plain)]
+    assert str(site) not in [r.get("path") for r in typed["mixed"]]
+    pasted = client.get("/api/launcher", params={"q": str(site), "view": "address"}).json()
+    assert pasted["files"] == [] and pasted["mixed"] == []
+    # …nor its site folder (D1816); a plain folder still is one.
+    from fused_render.server.routers import launcher as routes
+    from fused_render.shell import browser_profiles
+
+    monkeypatch.setattr(browser_profiles, "is_site_folder", lambda p: p == str(tmp_path / "github.com"))
+    rows = [launcher._file_row(str(tmp_path / n), True) for n in ("github.com", "github")]  # noqa: SLF001
+    assert routes._no_site_files(rows) == rows[1:]  # noqa: SLF001
+    assert rows[0]["url"].endswith("/github.com?_site=1") and "?" not in rows[1]["url"]
+    assert rows[0]["site"] is True and rows[0]["name"] == "github.com" and "site" not in rows[1]

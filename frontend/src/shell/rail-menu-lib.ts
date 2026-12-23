@@ -126,6 +126,9 @@ export const markAllBotsRead = (): void => markBotsRead();
 export function botRingRows(
   b: BotPulseRow,
   on: { onOpen: () => void; onOpenPage: () => void },
+  /** The text Retry sends, or null for no Retry row. An open menu passes what
+   *  it opened with, so a poll that lands late adds no row under the pointer. */
+  retry: string | null = stuckNow(b.id, b.status)?.retry ?? null,
 ): MenuEntry[] {
   const rows: MenuEntry[] = [
     { label: "Open", icon: MenuIcons.open, onClick: on.onOpen },
@@ -139,7 +142,6 @@ export function botRingRows(
   // store's events, which the right-click loaded). The presses are the
   // banner's; a refusal leaves the face red, as a failed pin leaves it.
   if (!b.expert && botFailed(b.status)) {
-    const retry = stuckNow(b.id, b.status)?.retry;
     rows.push("separator");
     if (retry) rows.push({ ...STUCK_ROWS.retry, icon: MI.retry, onClick: () => void retryBot(b, retry).catch(() => {}) });
     rows.push({ ...STUCK_ROWS.ignore, icon: MI.ignore, onClick: () => void ignoreBot(b).catch(() => {}) });

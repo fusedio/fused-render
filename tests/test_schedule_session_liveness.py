@@ -148,6 +148,46 @@ def test_a_transcript_whose_turn_just_ended_reads_as_idle(projects_dir):
     assert not session_liveness.session_running(LIVE_SESSION, _now().timestamp())
 
 
+def _api_error(age=session_liveness.API_ERROR_QUIET_SEC + 5):
+    """The CLI's last word on a run that died on an API failure that is not a
+    usage limit (a past-due subscription): an `isApiErrorMessage` row, then
+    nothing for `age` seconds."""
+    return _typing(20) + [{
+        "type": "assistant", "isApiErrorMessage": True,
+        "timestamp": _iso(_at(-age)),
+        "message": {"role": "assistant", "content": [
+            {"type": "text", "text": "Claude Code can't use your Claude "
+                                     "subscription"}]}}]
+
+
+def test_a_transcript_ending_on_an_api_error_row_reads_as_idle(projects_dir):
+    _write_transcript(projects_dir, LIVE_SESSION, _api_error())
+    assert not session_liveness.session_running(LIVE_SESSION, _now().timestamp())
+
+
+def test_an_api_error_row_the_cli_may_still_recover_from_reads_as_running(projects_dir):
+    """Max-output-tokens recovery and the fallback model after repeated 529s
+    write an `isApiErrorMessage` row and carry on in the same turn: until the
+    transcript has been quiet for a while the row is not the turn's end."""
+    _write_transcript(projects_dir, LIVE_SESSION, _api_error(age=2))
+    assert session_liveness.session_running(LIVE_SESSION, _now().timestamp())
+
+
+def test_a_turn_opened_after_an_api_error_row_reads_as_running(projects_dir):
+    _write_transcript(projects_dir, LIVE_SESSION, _api_error() + _typing(1))
+    assert session_liveness.session_running(LIVE_SESSION, _now().timestamp())
+
+
+def test_run_now_after_a_failed_turn_is_not_held_as_a_running_turn(
+        target, spawned, projects_dir):
+    _write_transcript(projects_dir, LIVE_SESSION, _api_error())
+    entry = schedule.create(str(target), "try again", _at(3600),
+                            session_id=LIVE_SESSION)
+    res = schedule.run_now(entry["id"])
+    assert "running right now" not in (res.get("reason") or "")
+    assert len(spawned) == 1
+
+
 def test_a_session_with_no_transcript_is_not_running(projects_dir):
     assert not session_liveness.session_running("never-existed",
                                                 _now().timestamp())

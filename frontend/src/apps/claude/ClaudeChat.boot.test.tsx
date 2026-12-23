@@ -351,6 +351,63 @@ test("the FOREIGN posture's target is never the chat's pane: has_pane 0, no app-
   expect(started()[0].params.message).toContain("fix the chart");
 });
 
+test("the panel's first send holds its folder until start names the session (no home-follow away)", async () => {
+  // A loaded server held `start` for seconds; a tab switch in that window
+  // re-pointed the panel at the other tab's home, because `_right` named no
+  // session yet and the words had already left the box.
+  const inner = globalThis.fetch;
+  let answerStart: () => void = () => {};
+  (globalThis as { fetch: unknown }).fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (String(input) === "/api/claude/agent") {
+      const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, string>;
+      if (body.action === "start") {
+        runs.push({ action: "start", params: body });
+        await new Promise<void>((r) => (answerStart = r));
+        return jsonRes({ run_id: "r-held", session_id: "s-held" });
+      }
+    }
+    return inner(input, init);
+  };
+  const { draftWouldHold } = await import("@platform/lib/router");
+  const { r } = await mountChat({
+    annotateTarget: hostFrameStub(),
+    annotatePage: () => ({ key: "/explorer/view/w/q", label: "q", path: "/w/q", kind: "folder" }),
+  });
+  expect(draftWouldHold("/w/p")).toBe(false);
+  const box = r.root.findAllByType("textarea")[0]!;
+  await act(async () => {
+    box.props.onChange({ target: { value: "hi" }, currentTarget: { value: "hi" } });
+  });
+  await act(async () => {
+    r.root.findAllByType("form")[0]!.props.onSubmit({ preventDefault: () => {} });
+  });
+  await settle(20);
+  expect(started()).toHaveLength(1);
+  expect(draftWouldHold("/w/p")).toBe(true);
+  await act(async () => answerStart());
+  await settle(20);
+  expect(draftWouldHold("/w/p")).toBe(false);
+});
+
+test("a refused first send lets the panel's folder go (the hold is the send's, not the chat's)", async () => {
+  startAnswer = { error: "target not found: /x" };
+  const { draftWouldHold } = await import("@platform/lib/router");
+  const { r } = await mountChat({
+    annotateTarget: hostFrameStub(),
+    annotatePage: () => ({ key: "/explorer/view/w/q", label: "q", path: "/w/q", kind: "folder" }),
+  });
+  const box = r.root.findAllByType("textarea")[0]!;
+  await act(async () => {
+    box.props.onChange({ target: { value: "hi" }, currentTarget: { value: "hi" } });
+  });
+  await act(async () => {
+    r.root.findAllByType("form")[0]!.props.onSubmit({ preventDefault: () => {} });
+  });
+  await settle(20);
+  expect(started()).toHaveLength(1);
+  expect(draftWouldHold("/w/p")).toBe(false);
+});
+
 test("a refused start says its message once: the red row, with the trouble card still up", async () => {
   startAnswer = { error: "target not found: /x" };
   const { r } = await mountChat({ initialAsk: "go" });

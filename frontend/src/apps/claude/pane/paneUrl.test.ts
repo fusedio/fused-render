@@ -197,6 +197,7 @@ describe("the nouns: ONE writer for every piece of chrome", () => {
 
   test("the placeholder is kind-derived, and kind-FREE until the kind is known", () => {
     expect(homePlaceholderFor("project")).toBe("Ask Claude about this project…");
+    expect(homePlaceholderFor("page")).toBe("Ask Claude about this page…");
     expect(homePlaceholderFor("")).toBe("Ask Claude…");
   });
 

@@ -19,6 +19,7 @@ import {
   typeLabel,
   listIsEmpty,
   orderRows,
+  webUrlRow,
   parentPath,
   rowGlyph,
   rowHint,
@@ -292,6 +293,16 @@ describe("paletteRows", () => {
     expect(rows.map((x) => x.name)).toEqual(["c1", "f1", "f2", "a1", "t1", "t2"]);
     expect([...sections]).toEqual([[0, "Canvases"], [1, "Files"], [3, "Apps"], [4, "Tasks"]]);
   });
+  test("a browser site: under Sites, by its profile, never a path or the extension", () => {
+    const site: LauncherRow = { kind: "file", path: "/Users/me/Fused/browser/Personal/reddit.com.fusedsite", name: "reddit.com" };
+    const { rows, sections } = paletteRows({ recents: { files: [site, r("f1")] } } as typeof data, "", null);
+    expect(rows.map((x) => x.name)).toEqual(["f1", "reddit.com"]);
+    expect([...sections]).toEqual([[0, "Files"], [1, "Sites"]]);
+    expect(rowSubtitle(site)).toBe("Personal");
+    expect(typeLabel(site)).toBe("Site");
+    // Browser off: the server keeps the whole name, a plain file.
+    expect(rowSubtitle({ ...site, name: "reddit.com.fusedsite" })).toBe("~/Fused/browser/Personal");
+  });
   test("an empty group draws no head", () => {
     const { sections } = paletteRows(data, "  ", null);
     expect([...sections]).toEqual([[0, "Canvases"], [1, "Files"]]);
@@ -358,5 +369,23 @@ describe("filterChoices", () => {
     expect(filterChoices(":fi ")).toBeNull();
     expect(filterChoices("foo")).toBeNull();
     expect(filterChoices(" :f")).toBeNull();
+  });
+});
+
+describe("webUrlRow (cmd+K paste a URL)", () => {
+  test("a bare domain or a full URL becomes a browser row", () => {
+    expect(webUrlRow("example.com")?.url).toBe("https://example.com");
+    expect(webUrlRow("https://foo.bar/baz?q=1")?.url).toBe("https://foo.bar/baz?q=1");
+    expect(webUrlRow("sub.domain.co.uk/path")?.url).toBe("https://sub.domain.co.uk/path");
+    const r = webUrlRow("github.com");
+    expect(r?.kind).toBe("weburl");
+    expect(r?.subtitle).toBe("Open in browser");
+  });
+  test("a plain word or a phrase is not a URL", () => {
+    expect(webUrlRow("hello")).toBeNull();
+    expect(webUrlRow("open my tasks")).toBeNull();
+    expect(webUrlRow("localhost")).toBeNull(); // no dot, no scheme
+    expect(webUrlRow("")).toBeNull();
+    expect(webUrlRow("a b.com")).toBeNull(); // has a space
   });
 });

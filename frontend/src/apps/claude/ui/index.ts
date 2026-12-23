@@ -217,4 +217,12 @@ export type { WorktreeMenuProps, WorktreeMenuBodyProps, WorktreeRequest } from "
 export { TasksChip, TasksPanel, tasksPanelScope, useTasksOpen } from "./TasksPanel";
 export type { TasksPanelProps, FetchTaskOutput } from "./TasksPanel";
 export { AgentPeekContext, TasksContext, useAgentPeek, useTaskIndex } from "./tasksContext";
-export { AllowDeniedContext, useAllowDenied } from "./allowDeniedContext";
+export {
+  AllowDeniedContext,
+  ChatBusyContext,
+  DeniedRiskContext,
+  useAllowDenied,
+  useChatBusy,
+  useDeniedRisk,
+} from "./allowDeniedContext";
+export { AutoApprovedContext, useAutoApproved } from "./autoApprovedContext";

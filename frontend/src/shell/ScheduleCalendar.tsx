@@ -538,7 +538,9 @@ function ChipPopover({
       if (intent.kind === "resend") {
         said = (await resendScheduledMessage(intent.entryId)).note ?? "";
       } else {
-        await runScheduledNow(intent.entryId);
+        // Held behind a live turn (D1716): the server's sentence, not a close.
+        const res = await runScheduledNow(intent.entryId);
+        if (!res.ok && res.reason === "held") said = res.note ?? "";
       }
       // The grid has to re-read either way — a pending run has become sent, or a
       // failed task has grown a new pending message somewhere in the window.

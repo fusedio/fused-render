@@ -468,7 +468,10 @@ def test_every_git_spawn_in_the_repo_can_posix_spawn():
                 # the package, none of them git), so flagging it in a file that
                 # resolves git AT ALL costs nothing and fails loudly the day
                 # someone writes one.
+                # `self.run(...)` is a method on the instance, never a subprocess.
                 if (_resolves_git(tree) and node.args
+                        and not (isinstance(node.func.value, ast.Name)
+                                 and node.func.value.id == "self")
                         and isinstance(node.args[0], (ast.Name, ast.JoinedStr))
                         and not _exempted(src_lines, node)):
                     problems.append(

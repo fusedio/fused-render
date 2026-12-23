@@ -62,6 +62,7 @@ from fused_render._platform import is_within
 from fused_render import app_id as app_identity
 from fused_render import app_listing
 from fused_render import appfile_container as container
+from fused_render.browser_voices import is_voices_file
 from fused_render.zip_import import ZipRejected, ZipTooLarge, extract_to_staging
 
 logger = logging.getLogger(__name__)
@@ -282,6 +283,8 @@ def _iter_app_files(app_dir: str):
                 f for f in filenames
                 if not f.startswith(".") and f not in _SKIP_FILES
                 and not os.path.islink(os.path.join(dirpath, f))
+                # remembered voices are never exported (D1798)
+                and not is_voices_file(os.path.join(dirpath, f))
             )
             drop = roots.ignored(dirpath, dirnames + files)
             if drop:

@@ -143,19 +143,30 @@ def _expiry(oauth: dict) -> Optional[float]:
     return None
 
 
+def account_path() -> str:
+    """Claude Code's `.claude.json` — `~/.claude.json`, or inside
+    CLAUDE_CONFIG_DIR. Several MB on a busy machine: `auto_retry` stats it
+    and parses it again only when it moved (D1717)."""
+    custom = os.environ.get("CLAUDE_CONFIG_DIR")
+    return (os.path.join(custom, ".claude.json") if custom
+            else os.path.expanduser("~/.claude.json"))
+
+
 def _account() -> Optional[dict]:
     """Who is signed in — name and email — off Claude Code's own
-    `oauthAccount` record (`~/.claude.json`, or `.claude.json` inside
-    CLAUDE_CONFIG_DIR). A file read, never a request: the profile endpoint
-    throttles like the usage one."""
-    custom = os.environ.get("CLAUDE_CONFIG_DIR")
-    path = (os.path.join(custom, ".claude.json") if custom
-            else os.path.expanduser("~/.claude.json"))
+    `oauthAccount` record (`account_path`). A file read, never a request: the
+    profile endpoint throttles like the usage one."""
     try:
-        with open(path) as f:
-            acct = (json.load(f) or {}).get("oauthAccount") or {}
-    except (OSError, ValueError, AttributeError):
+        with open(account_path()) as f:
+            data = json.load(f)
+    except (OSError, ValueError):
         return None
+    return account_from(data)
+
+
+def account_from(data: Any) -> Optional[dict]:
+    """`_account` off an already-parsed `.claude.json`."""
+    acct = (data.get("oauthAccount") if isinstance(data, dict) else None) or {}
     if not isinstance(acct, dict):
         return None
 

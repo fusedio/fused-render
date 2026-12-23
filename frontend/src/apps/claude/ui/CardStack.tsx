@@ -18,18 +18,20 @@
 // In this tree that is two render sites for one list: `placement="open"` right
 // above the working line, `placement="parked"` as the live turn's last child.
 import type { ChatController } from "../protocol/controller-api";
-import { ANSWERABLE_TOOL, CANVAS_OPEN_TOOL, PLAN_TOOL } from "../protocol/summaries";
+import { ANSWERABLE_TOOL, CANVAS_OPEN_TOOL, PLAN_TOOL, SECRET_TOOL } from "../protocol/summaries";
 import type { PermissionMode, PermissionRow } from "../protocol/types";
 import { OpenCanvasCard } from "./OpenCanvasCard";
 import { PermCard } from "./PermCard";
 import { PlanCard } from "./PlanCard";
 import { QuestionCard } from "./QuestionCard";
+import { SecretCard } from "./SecretCard";
 
 /** Just the controller methods a card can call. Narrow on purpose: a card must
  *  not be able to start or stop a run. */
 export interface CardActions {
   decidePermission: ChatController["decidePermission"];
   answerQuestion: ChatController["answerQuestion"];
+  answerSecret: ChatController["answerSecret"];
   decidePlan: ChatController["decidePlan"];
   dismissCard: ChatController["dismissCard"];
   /** The chat's hop (`onNavigate`): the open-canvas card's Open. */
@@ -103,6 +105,8 @@ export function CardStack({
           />
         ) : row.tool === PLAN_TOOL ? (
           <PlanCard key={row.id} row={row} pickerMode={pickerMode} onDecide={actions.decidePlan} />
+        ) : row.tool === SECRET_TOOL ? (
+          <SecretCard key={row.id} row={row} onAnswer={actions.answerSecret} />
         ) : row.tool === CANVAS_OPEN_TOOL ? (
           <OpenCanvasCard
             key={row.id}

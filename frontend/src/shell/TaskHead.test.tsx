@@ -264,6 +264,25 @@ test("the folder stands before the number: the host's place, the task's own chip
   expect(byClass(render(head({ place: null })), "task-head-place")).toHaveLength(0);
 });
 
+test("a web chat's head: one pill, its profile then its site (the List row's, D1816)", () => {
+  const web = {
+    profile: "bp_000000000002",
+    profile_name: "Work",
+    profile_colour: "green",
+    site: "en.wikipedia.org",
+    last_url: "https://en.wikipedia.org/wiki/Cat",
+    sites: ["en.wikipedia.org"],
+  };
+  const r = render(head({ task: task({ project: "/ws/browser/Work/en.wikipedia.org", target: "/ws/browser/Work/en.wikipedia.org", web }) }));
+  const place = JSON.stringify(byClass(r, "task-head-place")[0]);
+  expect(byClass(r, "schedule-tv-id")).toHaveLength(1);
+  expect(place.indexOf("Work")).toBeLessThan(place.indexOf("en.wikipedia.org"));
+  // The profile's own chat names the profile alone.
+  const own = render(head({ task: task({ project: "/ws/browser/Work", target: "/ws/browser/Work", web: { ...web, site: null } }) }));
+  expect(JSON.stringify(byClass(own, "task-head-place")[0])).not.toContain("is-joined");
+  expect(JSON.stringify(byClass(render(head()), "task-head-place")[0])).not.toContain("is-joined");
+});
+
 test("no reply line of its own: only a host's subtitle trails the title (2026-11-16)", () => {
   // The task's last reply is NOT drawn by the head: the panel, the Tasks
   // card, the New task chat, the panes and the Cards popup show none.

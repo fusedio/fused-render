@@ -160,16 +160,25 @@ def test_the_last_failure_always_stays(agent, transcript):
     assert [t["role"] for t in turns] == ["user", "error"]
 
 
-def test_a_failure_followed_only_by_another_failure_stays(agent, transcript):
-    """Two different failures in a row: neither says the other is over, and a
-    reader who retried twice should see what happened both times."""
+def test_a_failure_with_a_later_send_below_it_goes(agent, transcript):
+    """D1715: a warning lives only at the tail. The retry below the first
+    failure takes it away; the newest failure, at the tail, stays."""
     turns = transcript([
         _user("go"),
         _assistant("API Error: overloaded", isApiErrorMessage=True),
-        _user("go"),
+        _user("go on"),
         _assistant("API Error: Can't reach the API server", isApiErrorMessage=True),
     ])
-    assert [t["role"] for t in turns] == ["user", "error", "user", "error"]
+    assert [t["role"] for t in turns] == ["user", "user", "error"]
+    assert "reach the API" in turns[-1]["text"]
+
+
+def test_failures_together_at_the_tail_all_stay(agent):
+    """D1715: several warnings in a row at the tail sit together."""
+    user = {"role": "user", "text": "go"}
+    a = {"role": "error", "text": "API Error: overloaded"}
+    b = {"role": "error", "text": "API Error: 500"}
+    assert agent._drop_resolved_errors([user, a, b]) == [user, a, b]
 
 
 # ------------------------------------------------ a limit row that is over
@@ -195,6 +204,18 @@ def test_a_limit_the_chat_moved_past_is_not_restored(agent, transcript):
         _user("any regressions?"),
         _assistant("None found."),
     ])
+    # …and the resend it made is the same message, one bubble (D1707).
+    assert [t["role"] for t in turns] == ["user", "assistant"]
+
+
+def test_a_limit_the_chat_moved_past_under_new_words_keeps_both(agent,
+                                                                transcript):
+    turns = transcript([
+        _user("any regressions?"),
+        _limit_row(),
+        _user("and the tests?"),
+        _assistant("None found."),
+    ])
     assert [t["role"] for t in turns] == ["user", "user", "assistant"]
 
 
@@ -216,15 +237,15 @@ def test_a_limit_still_binding_is_restored(agent, transcript):
     assert turns[-1]["quota"]["status"] == "rejected"
 
 
-def test_a_limit_with_only_a_retry_after_it_is_restored(agent, transcript):
-    """A user turn and then nothing: the retry is in flight or died writing
-    nothing, and the limit may well still bind."""
+def test_a_limit_with_only_a_retry_after_it_is_not_restored(agent, transcript):
+    """D1715: the retry below it is a turn landing under the warning, so the
+    row goes — and the resend is the same message, one bubble (D1707)."""
     turns = transcript([
         _user("go"),
         _limit_row(resets_at=int(time.time()) + 3600),
         _user("go"),
     ])
-    assert [t["role"] for t in turns] == ["user", "error", "user"]
+    assert [t["role"] for t in turns] == ["user"]
 
 
 def test_a_limit_without_a_reset_and_nothing_after_is_restored(agent, transcript):
@@ -247,17 +268,17 @@ def test_the_reset_rule_is_the_limits_alone(agent):
     assert agent._drop_resolved_errors([user, old_break], now=200) == [user, old_break]
 
 
-def test_a_limit_followed_by_another_kind_of_failure_is_restored(agent, transcript):
-    """A retry that died on the network lifts nothing: the limit may still
-    bind, so both rows stay (only a REPLY or a newer limit row retires it)."""
+def test_a_limit_followed_by_another_kind_of_failure_shows_the_newest(agent, transcript):
+    """D1715: the retry under the limit row takes it away; the network
+    failure the retry died on is the tail, and stays."""
     turns = transcript([
         _user("go"),
         _limit_row(resets_at=int(time.time()) + 3600),
         _user("go"),
         _assistant("API Error: Can't reach the API server", isApiErrorMessage=True),
     ])
-    assert [t["role"] for t in turns] == ["user", "error", "user", "error"]
-    assert "usage limit" in turns[1]["text"]
+    assert [t["role"] for t in turns] == ["user", "error"]
+    assert "reach the API" in turns[-1]["text"]
 
 
 def test_a_newer_limit_row_retires_the_older_one(agent, transcript):
@@ -267,7 +288,8 @@ def test_a_newer_limit_row_retires_the_older_one(agent, transcript):
         _user("go"),
         _limit_row(resets_at=int(time.time()) + 3600),
     ])
-    assert [t["role"] for t in turns] == ["user", "user", "error"]
+    # The resend is the same message, one bubble, under the newer card (D1707).
+    assert [t["role"] for t in turns] == ["user", "error"]
 
 
 def test_a_bare_429_with_a_rejected_window_is_the_limit_too(agent, transcript):
@@ -312,10 +334,9 @@ def test_a_limit_followed_by_a_tool_only_reply_is_not_restored(agent, transcript
     assert [t["role"] for t in turns] == ["user", "user", "assistant"]
 
 
-def test_a_tool_only_turn_between_two_failures_resolves_nothing(agent, transcript):
-    """A retry that called a tool and then died again never answered: the
-    assistant turn it leaves has segments but no words, and the first
-    failure is as unresolved as the second (CodeRabbit #1699)."""
+def test_a_tool_only_turn_between_two_failures_takes_the_first(agent, transcript):
+    """D1715: words or not, a turn below a failure takes it away; only the
+    failure at the tail stays."""
     tool_row = {"type": "assistant",
                 "message": {"role": "assistant", "content": [
                     {"type": "tool_use", "id": "t1", "name": "Read",
@@ -323,13 +344,13 @@ def test_a_tool_only_turn_between_two_failures_resolves_nothing(agent, transcrip
     turns = transcript([
         _user("go"),
         _assistant("API Error: overloaded", isApiErrorMessage=True),
-        _user("go"),
+        _user("go on"),
         tool_row,
         _assistant("API Error: overloaded again", isApiErrorMessage=True),
     ])
     roles = [t["role"] for t in turns]
-    assert roles.count("error") == 2
-    assert "overloaded" in [t for t in turns if t["role"] == "error"][0]["text"]
+    assert roles == ["user", "user", "assistant", "error"]
+    assert "overloaded again" in turns[-1]["text"]
 
 
 # ------------------------------------------------ a turn whose process died
@@ -433,6 +454,37 @@ def test_a_failure_already_on_file_is_not_doubled(agent, tmp_path, transcript):
                         _assistant("API Error: no network",
                                    isApiErrorMessage=True)])
     assert [t["role"] for t in turns] == ["user", "error"]
+
+
+def test_a_dead_run_the_session_went_on_past_adds_no_failure(
+        agent, tmp_path, transcript):
+    """D1715: the run died, then the session went on in a terminal — the
+    transcript's last rows were written after the run's log stopped. The
+    crash line would sit under a good answer for good."""
+    d = _stage_run(agent, tmp_path, _OUT_OPEN)
+    old = time.time() - 3600
+    os.utime(d / "out.jsonl", (old, old))
+    later = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 60))
+    turns = transcript([_user("build it"), _tool_call(),
+                        {**_user("carry on"), "timestamp": later},
+                        {**_tool_call("t2"), "timestamp": later}])
+    assert [t["role"] for t in turns] == ["user", "assistant", "user", "assistant"]
+
+
+def test_a_terminal_that_went_on_inside_the_slack_adds_no_failure(
+        agent, tmp_path, transcript):
+    """CodeRabbit #3062: the run died and a terminal answered seconds later —
+    inside the clock's slack. The run's log names its own last row by uuid;
+    a message after it in the transcript was somebody else's."""
+    _stage_run(agent, tmp_path, [
+        *_OUT_OPEN[:2], {**_OUT_OPEN[2], "uuid": "run-own"}])
+    turns = transcript([_user("build it"), {**_tool_call(), "uuid": "run-own"},
+                        {**_user("carry on"), "uuid": "term-1"},
+                        {**_assistant("Done."), "uuid": "term-2"}])
+    assert [t["role"] for t in turns] == ["user", "assistant", "user", "assistant"]
+    # …while a transcript that ends on the run's own row still says it died.
+    turns = transcript([_user("build it"), {**_tool_call(), "uuid": "run-own"}])
+    assert [t["role"] for t in turns] == ["user", "assistant", "error"]
 
 
 def test_a_stop_older_than_the_slack_is_still_a_stop_not_a_crash(

@@ -1306,7 +1306,7 @@ def _spawn_relauncher_logged(bundle: str, pid: int):
 
 def begin_relaunch(*, quit_action, bundle=None, spawn=None,
                    running=None, installed=None, same_version=False,
-                   fda_granted=None) -> bool:
+                   fda_granted=None, stale=None) -> bool:
     """<scheme>://relaunch: quit through the normal teardown and park a
     relauncher on our pid. True if the relaunch was started.
 
@@ -1344,12 +1344,28 @@ def begin_relaunch(*, quit_action, bundle=None, spawn=None,
     and reads fine — quitting it would re-run the pidfile race the version
     guard exists to avoid. `fda_granted` is the in-process probe
     (shell/fda.py granted()), injectable for tests. The bundle check and the
-    quit-in-flight check still apply."""
+    quit-in-flight check still apply.
+
+    `stale` (with `same_version`) replaces the Full Disk Access test with
+    another "does THIS process need replacing" probe: <scheme>://relaunch?
+    reason=browser passes `browser_profiles.waiting_for_restart` (D1749), so a
+    fresh instance the OS launched to deliver the link, which already has
+    profiles live, does not quit itself again."""
     if bundle is None:
         bundle = bundle_path()
     if bundle is None:
         logger.info("relaunch deep link ignored: not running from a bundle")
         return False
+    if same_version and stale is not None:
+        if not stale():
+            logger.info("relaunch deep link ignored: this process needs no restart")
+            return False
+        if spawn is None:
+            spawn = _spawn_relauncher_logged
+        if not quit_action(on_claim=lambda: spawn(bundle, os.getpid())):
+            logger.info("relaunch deep link ignored: quit already in progress")
+            return False
+        return True
     if same_version:
         if fda_granted is None:
             from fused_render.shell import fda as shell_fda
@@ -2074,6 +2090,7 @@ def main() -> None:
             ADD_DEPLOYMENT_PARAM,
             DEPLOYMENT_PREFS_PAGE,
             deployment_payload_from,
+            is_browser_relaunch_url,
             is_fda_relaunch_url,
             is_launch_url,
             is_relaunch_url,
@@ -2083,6 +2100,17 @@ def main() -> None:
         logger.info("deep-link open-URLs event: %s", raws)
         state["docs"] = True  # a deep-link launch shouldn't also open the home tab
         for raw in raws:
+            if is_browser_relaunch_url(raw):
+                # <scheme>://relaunch?reason=browser (Preferences' or a browser
+                # tab's "Restart now", D1749): profiles go live only in a fresh
+                # process; windows come back from the snapshot, session hosts
+                # (running chats) outlive the quit.
+                from fused_render.shell import browser_profiles
+
+                logger.info("browser relaunch deep link: quitting to respawn with profiles")
+                begin_relaunch(quit_action=_do_quit, same_version=True,
+                               stale=browser_profiles.waiting_for_restart)
+                continue
             if is_fda_relaunch_url(raw):
                 # <scheme>://relaunch?reason=fda (FdaStrip / FdaStep's
                 # "Relaunch" button): a Full Disk Access grant only reaches a
@@ -2334,7 +2362,7 @@ def main() -> None:
         # The last restores never stood (the app died within
         # SESSION_SURVIVE_S of each): after MAX_FAILED_RESTORES in a row this
         # one is skipped — Home opens — and its windows go on the recently
-        # closed list, so Reopen Closed Window / ⌥⇧T bring them back. One
+        # closed list, so Reopen Closed Window / ⌘⇧T bring them back. One
         # death (a force-quit, a kill in the first seconds) restores again.
         failed = relaunch_windows.failed_restores(RESTORING_MARKER)
         if relaunch_windows.should_skip_restore(failed):

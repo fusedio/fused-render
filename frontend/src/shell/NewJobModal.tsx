@@ -25,7 +25,7 @@ import { MicButton } from "@apps/claude/ui/MicButton";
 import { insertAt, useCanDictate, useDictation } from "@platform/lib/dictation";
 import { AgentMark } from "@platform/ui/AgentMark";
 import { Lists } from "@apps/claude/ui/Lists";
-import { paneChatUrl, taskPane } from "@apps/claude/ui/list-rows";
+import { paneChatUrl } from "@apps/claude/ui/list-rows";
 import { ChatMount } from "@apps/claude";
 import { homePlaceholderFor, type TargetNoun } from "@apps/claude/pane/paneUrl";
 import { runAppEntry } from "@apps/claude/protocol/agent";
@@ -198,7 +198,7 @@ import { CanvasGlyph } from "@apps/canvases/glyph";
 // learnt one of the two controls has learnt both — a field that found
 // `~/Desktop` for "desktop" while the filter beside it did not would be two
 // searches wearing one word.
-import { cardTitleLine, projectMatches, taskChatTarget, taskColumn, taskHref, tildePath } from "./tasks-lib";
+import { cardTitleLine, projectMatches, projectName, taskChatTarget, taskColumn, taskHref, tildePath } from "./tasks-lib";
 // THE PATH HALF OF A ROW: as much of it as fits, cut out of the MIDDLE, and the
 // whole of it on hover. See PathTip.tsx for why neither `text-overflow` (it
 // only ever cuts the tail, and the tail is the half that names the folder) nor
@@ -370,7 +370,7 @@ export function folderFieldRows({
       .filter((project) => projectMatches(project, q))
       .map((project) => ({
         path: project,
-        name: leafOf(project),
+        name: projectName(project),
         where: project,
       })),
   };
@@ -1320,7 +1320,7 @@ const LEGACY_RECUR_UNITS: readonly RecurrenceRule["freq"][] = [...RECUR_UNITS, "
 // contract and stay exactly as they are on the wire; only the reading changes.
 
 /** Claude Code's own picker order: ask → accept edits → plan → auto. */
-const PERMISSION_ORDER = ["prompt", "acceptEdits", "plan", "auto"];
+const PERMISSION_ORDER = ["prompt", "risky", "acceptEdits", "plan", "auto"];
 const permissionRank = (m: string) => {
   const i = PERMISSION_ORDER.indexOf(m);
   return i < 0 ? PERMISSION_ORDER.length : i;
@@ -4725,7 +4725,9 @@ export default function NewJobModal({
   // Snapshots): the same reads the chat's landing makes for this target, the
   // same component drawing them. A row is a door: the card goes, the rail
   // opens the chat.
-  const landingRecent = useRecentTasks(landing, landing ? landingTarget || null : null);
+  // The folder's projects below it too, as the chat's landing lists (D1819).
+  const landingPane = landing ? landingTarget || null : null;
+  const landingRecent = useRecentTasks(landing, landingPane, undefined, false, landingPane);
   const { artifacts: landingArtifacts, snaps: landingSnaps } = useLandingReads(
     landing ? landingTarget || null : null,
     landingRecent,
@@ -6239,13 +6241,20 @@ export default function NewJobModal({
             // shown in the card. Anything else (a Page, an Upcoming entry's
             // card) still leaves.
             onNavigate={(url) => {
+              // Match the row by its session, not by an exact URL: the Recent
+              // chats press now carries the chat's own place and a `_pane=both`
+              // marker (opens both panes elsewhere), so a byte compare against
+              // `paneChatUrl(taskPane(...))` would miss and leave the card. On
+              // the Tasks page the row still opens IN the card (Akshil
+              // 2026-12-22).
+              const sid = new URLSearchParams(url.split("?")[1] || "").get("session_id") || "";
               const row = landingRecent?.find((t) => !!t.session_id
-                && (taskHref(t) === url
-                  || paneChatUrl(taskPane(t, landingTarget || null), t.session_id) === url));
+                && (taskHref(t) === url || (!!sid && t.session_id === sid)));
               if (row) setLandingChat(row);
               else openFromLanding(url);
             }}
             {...(onOpenDraft ? { onFillDraft: onOpenDraft } : {})}
+            onLeave={onClose}
           />
           </AgentProvider>
         </div>

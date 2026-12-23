@@ -33,6 +33,7 @@ ALLOWED = {
     "platform/lib/claude-defaults.ts": "signal",
     "platform/lib/holiday-flag.ts": "cache",      # last "Holiday decorations" answer, re-read on boot; its storage event tells the window's other documents (D1683)
     "platform/lib/last-chat.ts": "tab",            # last chat picked, per window (sessionStorage)
+    "platform/lib/omarchyStore.ts": "cache",       # last Omarchy palette, re-read from the server on boot; its storage event tells the window's other documents
     "platform/lib/peek-session.ts": "tab",         # chats mounted in this window's panes (sessionStorage)
     "platform/lib/pending-claude-ask.ts": "tab",
     "platform/lib/presence.ts": "signal",
@@ -41,7 +42,6 @@ ALLOWED = {
     "platform/lib/ui-layout.ts": "import",
     "platform/ui/IconPicker.tsx": "display",        # picker recents / colour (per viewer)
     "platform/ui/ServerStatusBanner.tsx": "dev",
-    "platform/ui/UpdateNotifier.tsx": "tab",
     # ---- shell ------------------------------------------------------------
     "shell/CanvasFolder.tsx": "tab",               # last canvas view (Workbench or Listing) in this window
     "shell/CurrentAppsSection.tsx": "signal",       # desk-changed nudge (+ the desk's last rows, a cache re-read on boot, D1572)
@@ -57,8 +57,8 @@ ALLOWED = {
     "shell/tasks-lib.ts": "display",                # Tasks "Sort by" choice (per viewer)
     "shell/tasksPulse.ts": "signal",                # chat-activity listener (+ seen import)
     "shell/usage-lib.ts": "display",                # Token chip's last picked harness tab (per viewer)
+    "shell/workspace/browser/BrowserPage.tsx": "tab",  # page pills hidden for a site until the window closes (D1784)
     # ---- apps -------------------------------------------------------------
-    "apps/ai_models/local/HubSearchScreen.tsx": "cache",
     "apps/bots/lib/layout.ts": "display",           # bots column layout (per viewer)
     "apps/bots/state/store.ts": "import",
     "platform/lib/canvas-open.ts": "cache",   # last fused whoami handle per env

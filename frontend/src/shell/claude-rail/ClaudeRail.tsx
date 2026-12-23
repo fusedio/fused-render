@@ -200,7 +200,7 @@ import { useUrlVersion } from "@platform/lib/hooks";
 import { TaskContextMenu, primeTaskMenu } from "@apps/claude/ui/Kebab";
 import { AgentProvider } from "@apps/claude/ui/agent-context";
 import { botFailed } from "@platform/lib/bot-status";
-import { loadStuck, stuckKnown } from "@apps/bots/state/stuck-actions";
+import { loadStuck, stuckKnown, stuckNow } from "@apps/bots/state/stuck-actions";
 import { archiveAllTasks, botRingRows, fromKeyboard, markAllBotsRead, markAllTasksRead, markBotsRead, railDoorRows, railTasksRows } from "@shell/rail-menu-lib";
 import { useBotsAvailable, useBotsMissing } from "@platform/lib/bots-available";
 import type { ScreenPlace } from "@platform/lib/screen-context";
@@ -269,6 +269,7 @@ import {
   ringPress,
   placeName,
   placeLabel,
+  webPlaceName,
   placeRoot,
   heldThroughTab,
   capList,
@@ -279,6 +280,7 @@ import {
   SECTION_SLOTS_MAX,
   type RailSection,
   queuedEditHref,
+  railRingFailed,
   railRows,
   railScope,
   readMark,
@@ -638,7 +640,9 @@ function ringFacts({ pulse: t, row }: RailRow, unread: boolean): RingFacts {
     // The red centre dot the List gives a draft row and a settled row holding
     // unsent words (tasks-lib.draftRing).
     draftHeld: !!row && draftRing(merged as Task),
-    ...(row?.failed ? { failed: true } : {}),
+    // Red off `failed` on a SETTLED row only (`railRingFailed`, the List's
+    // rule): a chat running again is not drawn Blocked.
+    ...(railRingFailed(row, t.status) ? { failed: true } : {}),
     // A face PICKED by hand whatever the star (2026-11-16); one that came with
     // the star only while starred, by the PULSE's word — the row the star
     // itself is read from: the listing row lags it, and its old slot would
@@ -904,9 +908,9 @@ export function ClaudeRail({
    *  (claude-rail-lib `railRows`). The caller hands a stable array while
    *  nothing changed: the seats derive from it. */
   otherPlaces: readonly RailPlace[];
-  /** THE WORKSPACE'S BOTS TABS (rail-inbox `botsTabsOf`; D1673): while one
-   *  is open the inbox's bots stay, as a tab's tasks do. The caller hands a
-   *  stable object while nothing changed. */
+  /** THE WORKSPACE'S BOTS TABS (rail-inbox `botsTabsOf`; D1673, D1719): the
+   *  bot each one shows is listed in the inbox. The caller hands a stable
+   *  object while nothing changed. */
   botsTabs?: BotsTabs;
   /** THE LEFT BAR'S SEAT ("Tasks on the left"; platform/lib/rail-seat): given,
    *  the rail's column is drawn inside it — a portal, so every prop, store
@@ -1099,16 +1103,13 @@ export function ClaudeRail({
   // …AND ITS BOTS, among the tasks (owner, 2026-12-13: "same for bots …
   // tasks and bots together"). A bot pinned to the foot is listed here too
   // while it calls for the reader (D1673: "if it goes it doesn't show up on
-  // left side"); its foot seat stays where it is. And they stay as the
-  // tasks do (D1673; owner, 2026-12-14: "no difference between bots and
-  // tasks in left side"): a listed bot, read or not, while a Bots tab is
-  // open, and the bot a Bots tab shows (rail-inbox `inboxBotKeep`).
-  // A BOTS TAB OPEN LISTS EVERY BOT (D1685; owner, 2026-12-14: "when tab is
-  // open we show all tasks, so by that logic we should show all bots based
-  // on status and recency"): as an open tab lists all its tasks, whatever
-  // they say; `inboxItems` orders them by status, then recency. EXPERTS
-  // TOO (D1690; rail-inbox `inboxListBots`): the Bots page and the left +
-  // list them, so the bar reaches them as well.
+  // left side"); its foot seat stays where it is.
+  // A BOTS TAB ADDS ITS OWN BOT ALONE (D1719; owner, 2026-12-19: "it should
+  // only show the selected bot or the ones that have not been read"): the
+  // bot a Bots tab shows is listed whatever it says (rail-inbox
+  // `inboxBotKeep`); every other bot is listed only while it calls for the
+  // reader, Bots tab open or not. EXPERTS TOO (D1690; rail-inbox
+  // `inboxListBots`).
   const inboxBotWas = useRef<ReadonlySet<string>>(new Set());
   const inboxBots = useMemo(
     () =>
@@ -1116,10 +1117,10 @@ export function ClaudeRail({
         ? inboxKeep(
             inboxListBots(botRows),
             (b) => b.id,
-            (b) => botsTabs.open || inboxWantsBot(b),
+            inboxWantsBot,
             {
               was: inboxBotWas.current,
-              ...inboxBotKeep(inboxBotWas.current, botsTabs, botKey !== null && (botPinned || botHeld) ? botKey : null, botPinIds),
+              ...inboxBotKeep(botsTabs, botKey !== null && (botPinned || botHeld) ? botKey : null, botPinIds),
             },
           )
         : [],
@@ -3347,19 +3348,26 @@ export function ClaudeRail({
             hideHint();
             botIntent.forget(b.id);
             const seq = ++menuSeq.current;
-            const open = { kind: "bot" as const, id: b.id, x: e.clientX, y: e.clientY, at: e.currentTarget, seq, kbd: fromKeyboard(e) };
+            const at = { kind: "bot" as const, id: b.id, x: e.clientX, y: e.clientY, at: e.currentTarget, seq, kbd: fromKeyboard(e) };
+            const open = () => setRailMenu({ ...at, retry: stuckNow(b.id, b.status)?.retry ?? null });
             // A RED BOT'S RETRY (D1699) is the banner's: only when its failed
             // task's text is known, read off the bots store's events — which
             // nothing may have fed yet off the Bots page. One poll first (a
             // second at most), so the menu opens whole rather than growing a
-            // row under the pointer; a later right-click wins.
+            // row under the pointer; a later right-click wins, and any press,
+            // key or scroll meanwhile means the menu is no longer wanted.
             if (botFailed(b.status) && !b.expert && !stuckKnown(b.id, b.seq)) {
+              const gone = new AbortController();
+              for (const type of ["pointerdown", "keydown", "wheel", "blur"]) {
+                window.addEventListener(type, () => gone.abort(), { capture: true, signal: gone.signal });
+              }
               void loadStuck(b.id, b.seq).then(() => {
-                if (menuSeq.current === seq) setRailMenu(open);
+                if (menuSeq.current === seq && !gone.signal.aborted) open();
+                gone.abort();
               });
               return;
             }
-            setRailMenu(open);
+            open();
           }}
           onClick={(e) => {
             if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
@@ -3724,7 +3732,8 @@ export function ClaudeRail({
   type RailMenu = { x: number; y: number; at: Element | null; seq: number; kbd: boolean } & (
     | { kind: "task"; seat: RailRow; inList: boolean }
     | { kind: "more"; key: string }
-    | { kind: "bot"; id: string }
+    // `retry`: what its Retry row sends, as known when it opened (D1699).
+    | { kind: "bot"; id: string; retry: string | null }
   );
   /** How wide a task's menu may grow: window A's width (`railCardSize`),
    *  never past the room left of the pointer. Its head ellipsises. */
@@ -3844,7 +3853,7 @@ export function ClaudeRail({
           else pressBotRing(b.id, href);
         },
         onOpenPage: () => void navigateUrl(href),
-      });
+      }, railMenu.retry);
       // THE HEAD: the face's own hover row — its name — and its state.
       const header = (
         <div className="hint-row">
@@ -4102,7 +4111,7 @@ export function ClaudeRail({
               // No door, no ring (as before): a form-scheduled row with no
               // session, or a pulse-only draft the listing has not named yet.
               if (!href) return null;
-              const words = draft ? "draft" : statusWords(unread ? t : { ...t, unread: 0 }, !!row?.failed);
+              const words = draft ? "draft" : statusWords(unread ? t : { ...t, unread: 0 }, railRingFailed(row, t.status));
               const peeked = foot ? favHoverKey === t.key : peekKey === t.key;
               // ONE ACTIVE RING PER SECTION, no persistent wash on a
               // favourite, no hover card on the open favourite's ring in
@@ -4216,7 +4225,9 @@ export function ClaudeRail({
                   data-hint-title={line.hint || label}
                   // The row's own folder or canvas, said before its title
                   // (owner, 2026-11-30; hints.ts `renderRowHint`).
-                  data-hint-place={placeLabel(t)}
+                  data-hint-place={t.web?.profile ? webPlaceName(t) : placeLabel(t)}
+                  // A web chat's site, its own part of the pill (D1742).
+                  data-hint-site={t.web?.profile ? (t.web.site ?? "") : ""}
                   data-hint-reply={titleOnly ? "" : reply}
                   // Beside the ring, not at the pointer (platform/lib/hints
                   // `placeBeside`): a 48px column at the window's edge.

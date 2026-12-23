@@ -164,6 +164,21 @@ export const hasEnvChoice = (prefs: Prefs): boolean => (prefs.workbench?.enabled
 /** The Default environment row, for a page that names the default. */
 export const DEFAULT_ENV_PREFS_URL = "/preferences?tab=integrations&s=workbench-default";
 
+/** The Browser switch reads on (D1801): the preference on, and its tabs can
+ *  run here — the Linux app's native windows, or the macOS app's Chromium
+ *  engine on disk. The rows under it are drawn only then. */
+export const browserOn = (prefs: Prefs): boolean =>
+  prefs.browser?.enabled === true &&
+  (prefs.browser.linux === true || prefs.chromium_windows?.engine?.state === "ready");
+
+/** "Assisted calls and suggested actions" reads on (D1815): its switch and Browser's. */
+const browserAssistRowOn = (prefs: Prefs): boolean => browserOn(prefs) && prefs.browser_assist?.enabled === true;
+
+/** "Remember voices" is drawn with it, and also while it is off for as long as
+ *  voices are saved, so they can always be deleted (D1815). */
+const voicesRowOn = (prefs: Prefs): boolean =>
+  browserAssistRowOn(prefs) || (browserOn(prefs) && prefs.browser_listen_voices?.stored === true);
+
 const ENTRIES = [
   // ── General ──────────────────────────────────────────────────────────────
   {
@@ -180,7 +195,7 @@ const ENTRIES = [
     section: "Appearance",
     label: "Colour theme",
     description: "",
-    keywords: "theme palette contrast high-contrast midnight color accessibility",
+    keywords: "theme palette contrast high-contrast midnight nord gruvbox omarchy color accessibility",
   },
   {
     // D1683: on by default; the decorations show only Dec 1 – Jan 7.
@@ -330,6 +345,14 @@ const ENTRIES = [
     badge: "Beta",
   },
   {
+    id: "auto-retry",
+    group: "tasks",
+    section: "Running",
+    label: "Auto-retry blocked tasks",
+    description: "Retries blocked tasks when usage is back or you switch accounts.",
+    keywords: "retry blocked usage limit account seat switch automatic",
+  },
+  {
     id: "chat-recap",
     group: "tasks",
     section: "Summaries & notifications",
@@ -377,7 +400,7 @@ const ENTRIES = [
     section: "Running",
     label: "Default approvals for new chats",
     description: "Each chat's own pick still wins and is remembered.",
-    keywords: "approvals permission mode default auto plan ask accept edits",
+    keywords: "approvals permission mode default auto plan ask accept edits risky when risky",
   },
   {
     id: "claude-max-sessions",
@@ -503,15 +526,64 @@ const ENTRIES = [
     keywords: "read aloud speech tts listen accessibility pdf voice",
   },
   // ── Experimental flags ─────────────────────────────────────────────────────────────
+  // THE BROWSER SWITCH (D1801): web links as tabs of the window (SPEC §58),
+  // each drawn by a second web view, in the macOS app's Chromium windows (the
+  // switch turns the engine on for new windows) and the Linux app's native
+  // windows. Read once per window load, so the switch reloads the window.
   {
-    id: "chromium-windows",
+    id: "browser",
     group: "features",
     section: "Other",
-    label: "Chromium engine for windows",
-    description: "New app windows use Chromium instead of the system WebKit view — faster for heavy apps. The menu-bar dock, launcher and pinned popover always use WebKit.",
-    keywords: "chromium cef webkit engine rendering performance blink",
+    label: "Browser",
+    description: "Open web pages as tabs in the window, with Claude's help. The window reloads when you switch it.",
+    keywords: "browser web tab tabs url link links github localhost dev server chromium engine open site page",
+    available: ({ prefs }) => !!prefs.chromium_windows?.available || prefs.browser?.linux === true,
+  },
+  // CALLS AND SUGGESTIONS (D1815): Listen in a tab's bar and every call
+  // feature after it (D1781), suggestion pills (D1780) and learning from
+  // browsing (D1747), parked together: off by default, drawn only while
+  // Browser is on, and moved live (no reload).
+  {
+    id: "browser-assist",
+    group: "features",
+    section: "Other",
+    label: "Assisted calls and suggested actions",
+    description: "AI listens to calls from a tab and suggests next steps. It transcribes meeting notes and suggests actions it can take, based on your patterns or common tasks on that website.",
+    keywords: "assisted call calls meeting listen transcript notes pills suggestions suggested actions suggest learn browsing ai",
+    available: ({ prefs }) => !!prefs.chromium_windows?.available || prefs.browser?.linux === true,
+    child: true,
+    parent: { id: "browser", on: browserOn },
+  },
+  // REMEMBER VOICES (D1798, BT-33): a voice signature of the people on a
+  // call is other people's biometric data, so off by default; the list and
+  // Forget live in the row. Names from the page never need it. An ordinary
+  // setting under Assisted calls and suggested actions (D1815), drawn while it is on
+  // or voices are still saved.
+  {
+    id: "browser-listen-voices",
+    group: "features",
+    section: "Other",
+    label: "Remember voices across calls",
+    description: "Keeps a voice signature of the people you talk to, so later calls can name them: on this Mac only, never the audio, never sent anywhere. Remembering someone's voice may need their consent where you live.",
+    keywords: "call voice voices signature fingerprint speaker who is speaking remember forget biometric consent",
     macOnly: true,
     available: ({ prefs }) => !!prefs.chromium_windows?.available,
+    child: true,
+    parent: { id: "browser-assist", on: voicesRowOn },
+  },
+  // CALL LOOKUPS (D1800): the model a call question's breakout looks the
+  // answer up with. An ordinary setting under Assisted calls and suggested actions (D1815).
+  {
+    id: "browser-call-lookup-model",
+    group: "features",
+    section: "Other",
+    label: "AI model that listens to your call",
+    description: "The AI model that answers questions during a call. Fast answers sooner. Smarter is more careful.",
+    keywords: "call lookup lookups ai model listens haiku sonnet fast smarter answer breakout",
+    macOnly: true,
+    available: ({ prefs }) => !!prefs.chromium_windows?.available,
+    child: true,
+    parent: { id: "browser-assist", on: browserAssistRowOn },
   },
   {
     id: "spotlight-apps",
@@ -776,9 +848,10 @@ export function parentOff(entry: Pick<SettingEntry, "parent">, prefs: Prefs | nu
 }
 
 /** Everything search can find on this machine: child rows included even
- *  while their parent is off (2026-11-20). */
+ *  while their parent is off (2026-11-20) — but never Browser's or Calls and
+ *  suggestions', which with their switch off do not exist (D1803, D1815). */
 export function searchableSettings(ctx: SettingsContext): (SettingEntry & { id: SettingId })[] {
-  return SETTINGS.filter((e) => isVisible(e, ctx));
+  return SETTINGS.filter((e) => isVisible(e, ctx) && !((e.parent?.id === "browser" || e.parent?.id === "browser-assist") && parentOff(e, ctx.prefs)));
 }
 
 /** The rows a group draws: what search can find, less the child rows whose

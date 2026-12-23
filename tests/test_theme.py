@@ -279,6 +279,19 @@ def _preset_ids():
     return re.findall(r"id:\s*\"([\w-]+)\"", body)
 
 
+def _bundled_palette_modes():
+    """{preset id: mode} of the palettes bundled in the frontend."""
+    src = read_repo_file("frontend/src/platform/lib/bundledPalettes.ts")
+    body = src[src.index("export const BUNDLED_PALETTES"):]
+    return dict(re.findall(r"^  (\w+): \{\s*mode: \"(light|dark)\"", body, re.M))
+
+
+def _tokens_css_preset_ids():
+    """The presets whose palette lives in tokens.css; the rest are generated."""
+    bundled = _bundled_palette_modes()
+    return [i for i in _preset_ids() if i != "default" and i not in bundled]
+
+
 # D1342 reverses D1335's "the runtime never learns about presets": an opted-in
 # view now receives the shell's live palette as a fixed `--fused-*` token set,
 # copied from the shell's computed style (no palette table in runtime.js).
@@ -358,11 +371,10 @@ def test_nested_view_copies_the_framing_views_tokens_and_follows_the_shell(token
     assert live["theme"] == "light"
 
 
-def test_every_non_default_preset_has_a_dark_and_a_light_block():
-    ids = _preset_ids()
-    assert ids[0] == "default"
+def test_every_tokens_css_preset_has_a_dark_and_a_light_block():
+    assert _preset_ids()[0] == "default"
     css = read_repo_file("frontend/src/styles/tokens.css")
-    for pid in ids[1:]:
+    for pid in _tokens_css_preset_ids():
         dark = re.search(
             r':root\[data-theme-name="%s"\]\s*\{([^{}]*)\}' % re.escape(pid), css
         )
@@ -379,18 +391,86 @@ def test_every_non_default_preset_has_a_dark_and_a_light_block():
 
 
 def test_bootstrap_preset_ids_match_theme_ts_in_index_and_lan():
-    expected = [i for i in _preset_ids() if i != "default"]
+    expected = _tokens_css_preset_ids()
     for path in ("frontend/index.html", "frontend/lan.html"):
         html = read_repo_file(path)
         head = html[: html.index("</head>")]
         guard = re.search(
-            r'getItem\("fused-render:theme-preset"\);\s*if \(([^)]*)\)', head
+            r'if \(([^)]*)\)\s*\{\s*document\.documentElement\.setAttribute\("data-theme-name", preset\)',
+            head,
         )
         assert guard, f"{path}: no preset guard in the bootstrap"
         assert re.findall(r'"([\w-]+)"', guard.group(1)) == expected, path
         for pid in expected:
             assert f'html[data-theme-name="{pid}"]' in head, (path, pid)
             assert f'html[data-theme-name="{pid}"][data-theme="light"]' in head, (path, pid)
+
+
+def test_bundled_palettes_are_listed_and_painted_before_first_paint():
+    """Nord and Gruvbox are generated from bundled palettes (lib/bundledPalettes.ts),
+    so they have no tokens.css block. They are THEME_PRESETS entries, and the
+    pre-paint bootstrap in index.html stamps their attributes, their mode and
+    their first-paint background (`--bg` of the palette)."""
+    modes = _bundled_palette_modes()
+    assert set(modes) == {"nord", "gruvbox"}
+    assert set(modes) <= set(_preset_ids())
+    palettes = read_repo_file("frontend/src/platform/lib/bundledPalettes.ts")
+    html = read_repo_file("frontend/index.html")
+    head = html[: html.index("</head>")]
+    assert 'preset === "nord" || preset === "gruvbox"' in head
+    assert 'setAttribute("data-theme-palette", "")' in head
+    for pid, mode in modes.items():
+        assert f'bundledMode = "{mode}"' in head
+        bg = re.search(
+            rf"^  {pid}: \{{[\s\S]*?background: \"(#[0-9a-f]{{6}})\"", palettes[palettes.index("BUNDLED_PALETTES"):], re.M
+        ).group(1)
+        assert f'html[data-theme-name="{pid}"] {{ background: {bg}; }}' in head, pid
+
+
+def test_omarchy_bootstrap_spellings_match_theme_ts():
+    """The Omarchy preset is generated at runtime (lib/omarchyTheme.ts), so it has
+    no tokens.css block and is not in THEME_PRESETS; what must agree across the
+    TS store and the pre-paint bootstrap is the storage keys, the preset id and
+    the injected <style>'s id."""
+    store = read_repo_file("frontend/src/platform/lib/omarchyStore.ts")
+    theme = read_repo_file("frontend/src/platform/lib/theme.ts")
+    cache_key = re.search(r'OMARCHY_CACHE_KEY = "([^"]+)"', store).group(1)
+    style_id = re.search(r'OMARCHY_STYLE_ID = "([^"]+)"', store).group(1)
+    preset_id = re.search(r'OMARCHY_PRESET = \{ id: "([\w-]+)"', theme).group(1)
+    assert (cache_key, style_id, preset_id) == (
+        "fused-render:omarchy-theme", "fused-omarchy-theme", "omarchy",
+    )
+    html = read_repo_file("frontend/index.html")
+    head = html[: html.index("</head>")]
+    assert f'localStorage.getItem("{cache_key}")' in head
+    assert f'.id = "{style_id}"' in head
+    assert f'preset === "{preset_id}"' in head
+    assert f'setAttribute("data-theme-name", "{preset_id}")' in head
+    assert f'html[data-theme-name="{preset_id}"]' in head, "first-paint background"
+    # the cache the bootstrap reads must carry what it reads
+    for field in ("mode", "css"):
+        assert re.search(rf"\b{field}\b\s*[:,]", store), field
+
+
+def test_view_runtime_follows_the_omarchy_mode():
+    """Opted-in views must paint the mode the Omarchy preset dictates, not the
+    saved appearance preference, so runtime.js reads the same keys the shell
+    writes."""
+    store = read_repo_file("frontend/src/platform/lib/omarchyStore.ts")
+    theme = read_repo_file("frontend/src/platform/lib/theme.ts")
+    runtime = read_repo_file("fused_render/static/runtime.js")
+    cache_key = re.search(r'OMARCHY_CACHE_KEY = "([^"]+)"', store).group(1)
+    preset_key = re.search(r'PRESET_KEY = "([^"]+)"', theme).group(1)
+    assert f'var OMARCHY_CACHE_KEY = "{cache_key}";' in runtime
+    assert f'var PRESET_KEY = "{preset_key}";' in runtime
+    assert 'preset !== "omarchy"' in runtime
+    # ...and the bundled palettes' modes, which the runtime cannot import
+    modes = _bundled_palette_modes()
+    assert re.search(r"var BUNDLED_PRESET_MODES = (\{[^}]*\});", runtime)
+    declared = dict(
+        re.findall(r'(\w+): "(light|dark)"', re.search(r"var BUNDLED_PRESET_MODES = (\{[^}]*\});", runtime).group(1))
+    )
+    assert declared == modes
 
 
 def test_unsaved_appearance_starts_dark_everywhere():
