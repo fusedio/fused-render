@@ -146,7 +146,13 @@ import {
   parseLaneChoices,
   parseListMemory,
   projectMatches,
+  chipEntry,
+  chipSite,
+  heldProjects,
+  projectFilterOptions,
+  projectName,
   projectOptions,
+  taskSite,
   relativeWhen,
   ranOffSchedule,
   scheduledMark,
@@ -7819,5 +7825,76 @@ describe("taskChatDoor — a Tasks tab's press, as the workspace panel opens it 
   it("no conversation to open (a form's queued row): none — that press is the form's", () => {
     expect(taskChatDoor(task({ key: "pending:e2", session_id: "", status: "queued", entry_origin: "form" }, 0))).toBeNull();
     expect(taskChatDoor(task({ key: "pending:e3", session_id: "", status: "upcoming" }, 0))).toBeNull();
+  });
+});
+
+describe("a web chat's site in the Project filter (D1816)", () => {
+  const dir = "/ws/browser/Personal";
+  const site = (host: string, d = dir) => `${d}/${host}.fusedsite`;
+  const web = { profile: "bp_1", profile_name: "Personal", site: "x" } as unknown as Task["web"];
+  const chat = (key: string, host: string | null, d = dir) =>
+    task({ key, session_id: key, project: d, target: host ? site(host, d) : d, web });
+  const rows = [
+    chat("r1", "reddit.com"),
+    chat("r2", "reddit.com"),
+    chat("g", "github.com"),
+    chat("gone", null),
+    chat("w", "reddit.com", "/ws/browser/Work"),
+    task({ key: "code", project: "/me/code", target: "/me/code/a.py" }),
+  ];
+  const kept = (projects: string[]) => filterTasks(rows, { ...EMPTY_FILTERS, projects }).map((t) => t.key).sort();
+
+  it("a web chat's site is its origin's file; no other task has one, nor one whose file is gone", () => {
+    expect(rows.map(taskSite)).toEqual([
+      site("reddit.com"),
+      site("reddit.com"),
+      site("github.com"),
+      null,
+      site("reddit.com", "/ws/browser/Work"),
+      null,
+    ]);
+  });
+
+  it("each site once, right after its profile; the New task form's list keeps the folders alone", () => {
+    expect(projectFilterOptions(rows)).toEqual([
+      "/me/code",
+      dir,
+      site("github.com"),
+      site("reddit.com"),
+      "/ws/browser/Work",
+      site("reddit.com", "/ws/browser/Work"),
+    ]);
+    expect(projectOptions(rows)).toEqual(["/me/code", dir, "/ws/browser/Work"]);
+  });
+
+  it("reads as the place tag does, and answers a search by it", () => {
+    expect(projectName(site("reddit.com"))).toBe("Personal / reddit.com");
+    expect(projectName("/me/code")).toBe("code");
+    expect(projectMatches(site("reddit.com"), "reddit")).toBe(true);
+    expect(projectMatches(site("reddit.com"), "browser")).toBe(false);
+  });
+
+  it("the profile keeps all its chats, a site its own", () => {
+    expect(kept([dir])).toEqual(["g", "gone", "r1", "r2"]);
+    expect(kept([site("reddit.com")])).toEqual(["r1", "r2"]);
+    expect(kept([site("github.com"), "/me/code"])).toEqual(["code", "g"]);
+  });
+
+  it("a web chat's pill names its site and stands for that entry; with the file gone, its profile", () => {
+    expect([rows[0]!, rows[3]!, rows[5]!].map(chipSite)).toEqual(["reddit.com", null, null]);
+    expect([rows[0]!, rows[3]!, rows[5]!].map(chipEntry)).toEqual([site("reddit.com"), dir, "/me/code"]);
+  });
+
+  it("a site's pill is lit by its own entry or its whole profile, and its press lets both go", () => {
+    const pill = site("reddit.com");
+    expect(heldProjects(pill, [pill, dir, site("github.com"), "/me/code"])).toEqual([pill, dir]);
+    expect(heldProjects(pill, [site("github.com"), site("reddit.com", "/ws/browser/Work"), "/ws/browser/Work"])).toEqual([]);
+  });
+
+  it("a folder's pill stands for its folder; a profile's for its chosen sites too", () => {
+    expect(heldProjects(dir, [site("reddit.com"), "/me/code"])).toEqual([site("reddit.com")]);
+    expect(heldProjects(dir, [dir, site("github.com")])).toEqual([dir, site("github.com")]);
+    expect(heldProjects(dir, [site("reddit.com", "/ws/browser/Work")])).toEqual([]);
+    expect(heldProjects("/me/code", ["/me/code/a", "/me/code"])).toEqual(["/me/code"]);
   });
 });

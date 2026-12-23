@@ -104,6 +104,11 @@
   padding-inline: 8px;
 }
 
+/* A web chat's pill says two names (D1816): a little more room. */
+.task-head-place:has(> .schedule-tv-id > .schedule-tv-id-name.is-joined) {
+  max-width: 220px;
+}
+
 /* WHERE IN THE PLACE (TaskHead `where`; Akshil, 2026-11-16): the Canvas,
    node or file tag, at the row's right end before the count slot. Held at
    its own width like the place (the ladder folds its word, never squeezes
@@ -1137,6 +1142,21 @@
   background: none;
   text-decoration: underline;
   text-underline-offset: 2px;
+}
+/* A WEB CHAT'S `profile / site` IS ONE TAG (D1816): both halves open the same
+   tab, so a door under the pointer lights the whole pill, never an underline
+   under one half. The accent pill (below) has its own wash. */
+.task-head .task-head-crumb.is-joined:has(.place-tag.is-site) a.place-tag.is-door:is(:hover, :focus-visible) {
+  text-decoration: none;
+  outline: none;
+}
+.task-head .task-head-crumb.is-joined:has(.place-tag.is-site):not(:has(> .task-head-place a.place-tag.is-door)):has(a.place-tag.is-door:is(:hover, :focus-visible)) {
+  color: var(--fg);
+  background: rgba(var(--tint), 0.14);
+}
+.task-head .task-head-crumb.is-joined:has(.place-tag.is-site):has(a.place-tag.is-door:focus-visible) {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
 }
 .task-head .task-head-crumb.is-joined .place-tag.has-icon {
   gap: 3px;

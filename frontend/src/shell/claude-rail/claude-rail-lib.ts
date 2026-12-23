@@ -95,6 +95,12 @@ export type RailPlace =
        *  null/absent. The rail still lists the folder as a whole; the right
        *  panel's home lists that file's chats first (`homeSplit`, D1682). */
       file?: string | null;
+      /** A BROWSER TAB (D1816, SPEC BT-42): `dir` is its profile, `file` its
+       *  site's file (null: a blank tab or a start page) and `chat` the
+       *  session its address is attached to. The rail lists that site's
+       *  chats and that one, never the whole profile (`onWebTab`). `active`:
+       *  the tab on screen (`railRows`). */
+      web?: { chat: string | null; active?: boolean };
       sessionless?: boolean;
     }
   | {
@@ -137,7 +143,25 @@ function inFolder(t: Pick<TaskPulseTask, "target" | "project">, dir: string): bo
 export function onRail(t: TaskPulseTask, place: RailPlace): boolean {
   if (!t.session_id && !place.sessionless) return false;
   if (taskColumn(t) === "archived") return false;
+  if (place.kind === "folder" && place.web) return onWebTab(t, place.dir, place.file ?? null, place.web);
   return inScope(t, place);
+}
+
+/** A SITE IS ITS OWN FOLDER ON THE RAIL (D1816): a browser tab's chats are
+ *  the ones whose origin is its site (a web chat's `target` is its origin's
+ *  site file, so the profile is in the path), plus the chat attached to the
+ *  tab, whichever site that one started on. The tab ON SCREEN also lists the
+ *  profile's rows no site claims — a draft, a scheduled or queued task, a chat
+ *  from the New task form, all on the profile folder itself with no web
+ *  record — so nothing made on a web tab leaves its rail. */
+function onWebTab(
+  t: Pick<TaskPulseTask, "target" | "session_id" | "web">,
+  dir: string,
+  site: string | null,
+  web: { chat: string | null; active?: boolean },
+): boolean {
+  if ((!!site && t.target === site) || (!!web.chat && t.session_id === web.chat)) return true;
+  return !!web.active && !t.web && trimSlash(t.target || "") === trimSlash(dir);
 }
 
 /** Is the row in this place AS NARROWED: in it (`inPlace`) and, on a canvas
@@ -564,6 +588,14 @@ export function placeRoot(place: RailPlace): string {
   return place.kind === "folder" ? `folder:${trimSlash(place.dir)}` : `file:${place.file}`;
 }
 
+/** ARE TWO TABS ONE PLACE to the rail (`railRows` `others`): their root —
+ *  for browser tabs the site and the attached chat too, so two sites of one
+ *  profile are two places (D1816). */
+export function railTabKey(place: RailPlace): string {
+  const root = placeRoot(place);
+  return place.kind === "folder" && place.web ? `${root}\n${place.file ?? ""}\n${place.web.chat ?? ""}` : root;
+}
+
 /** DOES THE ACTIVE TAB STAND ON THIS PLACE (D1689)? Its own root — or, for a
  *  folder, a file directly in it: a file tab's place is its folder (the + menu
  *  names it so, WorkspaceHost `newTaskTag`), so that folder's chats are not
@@ -759,7 +791,8 @@ export function railRows(
   // "let's do the same with file explorer, when we open a file"): the seats
   // are the folder's (the folder page's own rail), the file's first, the
   // rest marked `off`.
-  const { seats, narrow } = placeSeats(rows, listing, place, now);
+  const own: RailPlace = place.kind === "folder" && place.web ? { ...place, web: { ...place.web, active: true } } : place;
+  const { seats, narrow } = placeSeats(rows, listing, own, now);
   let out = seats;
   if (narrow) {
     const ours: RailRow[] = [];
@@ -784,8 +817,10 @@ export function railRows(
     for (const s of placeSeats(rows, listing, other, now).seats) {
       if (seen.has(s.pulse.key)) continue;
       seen.add(s.pulse.key);
-      // A file tab's folder rows live in the folder, not on the file.
-      theirs.push({ ...s, off: true, at: inPlace(s.pulse, other) ? other : widePlace(other) });
+      // A file tab's folder rows live in the folder, not on the file; a
+      // browser tab's attached chat may live anywhere (D1816).
+      const web = other.kind === "folder" && !!other.web;
+      theirs.push({ ...s, off: true, at: inPlace(s.pulse, other) ? other : web ? ownPlace(s.pulse) : widePlace(other) });
     }
   }
   // …handed over in the order ONE place's rows are (`placeSeats`): the
