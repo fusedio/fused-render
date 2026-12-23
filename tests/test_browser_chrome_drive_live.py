@@ -40,7 +40,7 @@ bl.FACTORIES["recognizer"] = Loud
 PAGE = b"""<!doctype html><title>Drive me</title>
 <button onclick="document.title='pressed:'+event.isTrusted">Press</button><input placeholder="Name" oninput="document.title='name:'+this.value">
 <input type="password" placeholder="Secret"><a href="/next">Next</a>
-<button onclick="const c=new AudioContext(),o=c.createOscillator();o.connect(c.destination);o.start();document.title='playing'">Play</button>
+<button onclick="const c=window.c=new AudioContext(),o=c.createOscillator();c.onerror=()=>window.cerr=1;o.connect(c.destination);o.start();document.title='playing'">Play</button>
 <button onclick="navigator.mediaDevices.getUserMedia({audio:true,video:true}).then(s=>document.title='got '+s.getTracks().length,e=>document.title=e.name)">Camera</button>
 """
 
@@ -119,6 +119,26 @@ def test_a_chat_opens_reads_clicks_types_and_looks(server, window, site):
     live.until("its tab is gone", lambda: "gone" in drive(server, "read").get("error", ""))
 
 
+def _sound_facts(server, window) -> str:
+    """What a machine where nothing was heard says of its sound: the
+    transcript, the live view's numbers and the page's audio clocks."""
+    view = live.View(window, "w2")
+
+    def ask(js):
+        view.send(t="eval", n=1, js=js, main=True)
+        return view.wait("the page's answer", lambda m: isinstance(m, dict) and m["t"] == "reply")["r"]
+
+    ask("navigator.mediaDevices.enumerateDevices().then(d=>window.dev=d.map(x=>x.kind).join());"
+        "window.c2=new AudioContext({sinkId:{type:'none'}});window.t0=[c.currentTime,c2.currentTime];1")
+    time.sleep(1.5)
+    page = ask("JSON.stringify({playing:[c.state,t0[0],c.currentTime,c.sampleRate,c.baseLatency,window.cerr],none:[c2.state,t0[1],c2.currentTime],dev:window.dev})")
+    said = server.request("POST", "/api/browser/listen", json={"op": "transcript", "chat": "ear"}).json()
+    while not window.got.empty():
+        window.seen.append(window.got.get())
+    pics = [e for e in window.seen if isinstance(e, dict) and e.get("type") in ("listen-live", "listen")]
+    return "\n".join(map(str, ("transcript:", said, "live:", pics[-2:], "page:", page)))
+
+
 def test_both_sides_of_a_call_are_heard_until_stop(server, window, site):
     window.show("w2", site + "/")
     window.titled("w2", "Drive me")
@@ -133,7 +153,10 @@ def test_both_sides_of_a_call_are_heard_until_stop(server, window, site):
         said = server.request("POST", "/api/browser/listen", json={"op": "transcript", "chat": "ear"}).json()
         return {row["who"] for row in said.get("lines", [])}
 
-    live.until("both sides", lambda: lines() >= {"Others", "You"})
+    try:
+        live.until("both sides", lambda: lines() >= {"Others", "You"})
+    except AssertionError as e:
+        raise AssertionError(f"{e}\n{_sound_facts(server, window)}") from None
     window.send(op="listen", id="w2", on=False)
     window.wait("the microphone is let go", lambda e: e["type"] == "mic" and not e["on"])
     said = server.request("POST", "/api/browser/listen", json={"op": "transcript", "chat": "ear"}).json()
