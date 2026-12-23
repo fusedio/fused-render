@@ -161,6 +161,7 @@ def _ask(kind, cache, system, reply, parse, tool, tool_input, context, call, tim
 
 
 def severity(tool: str, tool_input, *, context: str = "", call=None, timeout: float = 6.0) -> str | None:
+    # Severity is its own fast, cached call, ahead of the summary (D1805).
     return _ask("severity", _sev_cache, SEVERITY_PROMPT, '{"severity": "low|medium|high"}',
                 parse_severity, tool, tool_input, context, call, timeout, whole_only=True)
 

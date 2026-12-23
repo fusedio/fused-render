@@ -1,4 +1,4 @@
-"""The "Ask when risky" decision: should this call get a card, or go through?
+"""The "Ask when risky" decision: should this call get a card, or go through? (D1804)
 
 One function, `decide(tool, tool_input, cwd=...)`, shared by the Claude
 approval server and every other backend's host, so the mode means the same
@@ -112,7 +112,7 @@ def _within(path: str, cwd: str) -> bool:
 
 
 def hard_ask(tool: str, tool_input: dict, cwd: str) -> str | None:
-    """The reason this call must always get a card, or None."""
+    """The reason this call must always get a card, or None. (D1804)"""
     if tool == "Bash":
         command = tool_input.get("command")
         if not isinstance(command, str):

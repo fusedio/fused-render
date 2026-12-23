@@ -590,7 +590,7 @@ def _exact_rule_content(tool_name: str, tool_input: dict):
 PERMISSION_MODES = {"plan": "plan", "prompt": "default",
                     "risky": "default", "riskyStrict": "default",
                     "acceptEdits": "acceptEdits", "auto": "auto"}
-#: The Ask-when-risky modes and the highest severity each lets through unasked.
+#: The Ask-when-risky modes and the highest severity each lets through unasked (D1804).
 RISKY_THRESHOLDS = {"risky": "medium", "riskyStrict": "low"}
 DEFAULT_PERMISSION_MODE = "prompt"
 
@@ -4493,6 +4493,7 @@ _DENIED_RISK_RETRY_S = 10.0
 
 
 def _denied_risk_worker(got: dict, tool: str, tool_input: dict) -> None:
+    # The blocked-by-auto line shows the same risk read as a card (D1806).
     """Fills `got` (the entry itself, so an eviction from `_DENIED_RISK` while
     the model call is out costs nothing)."""
     def fail():

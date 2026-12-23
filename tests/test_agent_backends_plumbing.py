@@ -801,7 +801,7 @@ def test_the_catalog_endpoint_serves_the_registry(client, monkeypatch):
     assert codex["enabled"] is False
     assert codex["label"] == "Codex"
     assert codex["default_model"] == "gpt-6-luna"
-    assert codex["modes"] == ["prompt", "acceptEdits", "auto"]
+    assert codex["modes"] == ["prompt", "risky", "riskyStrict", "acceptEdits", "auto"]
     assert codex["caps"]["plan_mode"] is False
     assert codex["caps"]["live_model_switch"] is True
     assert codex["caps"]["live_mode_switch"] is True
@@ -810,7 +810,7 @@ def test_the_catalog_endpoint_serves_the_registry(client, monkeypatch):
     assert gemini["enabled"] is False
     assert gemini["label"] == "Gemini"
     assert gemini["default_model"] == "auto"
-    assert gemini["modes"] == ["prompt", "acceptEdits", "auto"]
+    assert gemini["modes"] == ["prompt", "risky", "riskyStrict", "acceptEdits", "auto"]
     # No effort control at all: an empty vocabulary, every model `reasoning`
     # off, so the pill never shows (docs/GEMINI_BACKEND.md D7).
     assert gemini["efforts"] == []
@@ -824,7 +824,7 @@ def test_the_catalog_endpoint_serves_the_registry(client, monkeypatch):
     assert opencode["enabled"] is False
     assert opencode["label"] == "OpenCode"
     assert opencode["default_model"] == "anthropic/claude-sonnet-5-5"
-    assert opencode["modes"] == ["prompt", "acceptEdits", "auto"]
+    assert opencode["modes"] == ["prompt", "risky", "riskyStrict", "acceptEdits", "auto"]
     # No effort control (docs/OPENCODE_BACKEND.md D7); ids are
     # `provider/model` throughout.
     assert opencode["efforts"] == []
@@ -841,7 +841,7 @@ def test_the_catalog_endpoint_serves_the_registry(client, monkeypatch):
     assert cursor["enabled"] is False
     assert cursor["label"] == "Cursor"
     assert cursor["default_model"] == "auto"
-    assert cursor["modes"] == ["prompt", "acceptEdits", "auto"]
+    assert cursor["modes"] == ["prompt", "risky", "riskyStrict", "acceptEdits", "auto"]
     # No effort control (docs/CURSOR_BACKEND.md D7); one seeded model, the
     # account's list comes from the CLI (D11a).
     assert cursor["efforts"] == []
