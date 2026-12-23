@@ -3349,7 +3349,9 @@ export function ClaudeRail({
             botIntent.forget(b.id);
             const seq = ++menuSeq.current;
             const at = { kind: "bot" as const, id: b.id, x: e.clientX, y: e.clientY, at: e.currentTarget, seq, kbd: fromKeyboard(e) };
-            const open = () => setRailMenu({ ...at, retry: stuckNow(b.id, b.status)?.retry ?? null });
+            // Only off events as new as this row: older ones name an earlier task.
+            const open = () =>
+              setRailMenu({ ...at, news: b.seq, retry: stuckKnown(b.id, b.seq) ? (stuckNow(b.id, b.status)?.retry ?? null) : null });
             // A RED BOT'S RETRY (D1699) is the banner's: only when its failed
             // task's text is known, read off the bots store's events — which
             // nothing may have fed yet off the Bots page. One poll first (a
@@ -3732,8 +3734,9 @@ export function ClaudeRail({
   type RailMenu = { x: number; y: number; at: Element | null; seq: number; kbd: boolean } & (
     | { kind: "task"; seat: RailRow; inList: boolean }
     | { kind: "more"; key: string }
-    // `retry`: what its Retry row sends, as known when it opened (D1699).
-    | { kind: "bot"; id: string; retry: string | null }
+    // `retry`: what its Retry row sends, as known when it opened (D1699),
+    // good only while the bot is still at `news`.
+    | { kind: "bot"; id: string; news: number; retry: string | null }
   );
   /** How wide a task's menu may grow: window A's width (`railCardSize`),
    *  never past the room left of the pointer. Its head ellipsises. */
@@ -3853,7 +3856,7 @@ export function ClaudeRail({
           else pressBotRing(b.id, href);
         },
         onOpenPage: () => void navigateUrl(href),
-      }, railMenu.retry);
+      }, b.seq === railMenu.news ? railMenu.retry : null);
       // THE HEAD: the face's own hover row — its name — and its state.
       const header = (
         <div className="hint-row">

@@ -10,6 +10,7 @@ import { archiveCurrentAppTasks, archiveTask, markWholeTaskRead } from "@platfor
 import { announceBotsChanged, botHasUnread, botsRowsNow, publishBots, type BotPulseRow } from "@platform/lib/botsPulse";
 import { api, expertApi, markBotSeen } from "@apps/bots/lib/api";
 import { MI, STUCK_ROWS } from "@apps/bots/components/menuIcons";
+import { notify } from "@platform/lib/notifications";
 import { ignoreBot, retryBot, stuckNow } from "@apps/bots/state/stuck-actions";
 import { botFailed } from "@platform/lib/bot-status";
 import { entryMenu, type EntryMenuRows } from "@apps/explorer/lib/bar-menus";
@@ -114,6 +115,8 @@ export function markBotsRead(ids?: readonly string[]): void {
 }
 export const markAllBotsRead = (): void => markBotsRead();
 
+const refused = (e: unknown): void => void notify({ title: String((e as Error | null)?.message || e), tone: "error" });
+
 /** A PINNED BOT'S RIGHT-CLICK (owner, 2026-12-11: "consistent with the task
  *  menu"), the Bots page menu's own rows a rail ring can act on with no Bots
  *  page behind it (apps/bots menuIcons `menuItems`, BotMenu
@@ -140,11 +143,11 @@ export function botRingRows(
   // while it is in `error`, Retry only when the banner would offer it (its
   // failed task's text known: apps/bots state/stuck-actions `stuckNow`, the
   // store's events, which the right-click loaded). The presses are the
-  // banner's; a refusal leaves the face red, as a failed pin leaves it.
+  // banner's; a refusal leaves the face red and says why.
   if (!b.expert && botFailed(b.status)) {
     rows.push("separator");
-    if (retry) rows.push({ ...STUCK_ROWS.retry, icon: MI.retry, onClick: () => void retryBot(b, retry).catch(() => {}) });
-    rows.push({ ...STUCK_ROWS.ignore, icon: MI.ignore, onClick: () => void ignoreBot(b).catch(() => {}) });
+    if (retry) rows.push({ ...STUCK_ROWS.retry, icon: MI.retry, onClick: () => void retryBot(b, retry).catch(refused) });
+    rows.push({ ...STUCK_ROWS.ignore, icon: MI.ignore, onClick: () => void ignoreBot(b).catch(refused) });
   }
   if (!b.expert && botHasUnread(b)) {
     rows.push("separator", { label: "Mark as read", icon: MI.read, onClick: () => markBotsRead([b.id]) });

@@ -2318,6 +2318,11 @@ class Bot:
             self.screen = "\n".join(lines[:SCREEN_LINES])
             self.screen_at = time.time()
 
+    def keep_screen(self):
+        """The next task is the failed one sent again: the page note stays with it (screen_section drops an older one)."""
+        with self.lock:
+            self.screen_at = time.time()
+
     def screen_section(self, changed=False):
         """The USER'S SCREEN block for the model, or "" (none known, or the task did not come from the chat:
         a routine or a text says nothing about the window). `changed`: only when it differs from what this

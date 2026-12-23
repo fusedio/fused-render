@@ -37,7 +37,7 @@ export async function loadStuck(id: string, seq: number, capMs = 1200): Promise<
 export async function retryBot(b: Pick<Bot, "id" | "seq">, text: string, screen?: string): Promise<void> {
   setBase(b.id, b.seq);
   markSeen(b.id, b.seq);
-  await api.send(b.id, text, null, undefined, undefined, screen);
+  await api.send(b.id, text, null, undefined, undefined, screen, screen === undefined);
   announceBotsChanged();
   await poll();
 }

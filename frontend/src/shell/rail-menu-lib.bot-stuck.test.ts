@@ -109,6 +109,7 @@ describe("a left-bar face's right-click (botRingRows)", () => {
     await settle();
     const send = calls.find((c) => c.method === "POST" && c.url === "/api/bots/kettle/send");
     expect((send?.body as { text?: string })?.text).toBe(TASK);
+    expect((send?.body as { same_screen?: boolean })?.same_screen).toBe(true); // its page note goes with it
     expect(calls.some((c) => c.url.endsWith("/ignore"))).toBe(false);
   });
 });
