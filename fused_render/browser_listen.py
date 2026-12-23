@@ -99,6 +99,9 @@ PREF = "browser_listen_enabled"
 RATE = 16000
 #: How often the tab's queue is pulled.
 PULL_S = 0.25
+#: The most sound one pull may bring, as base64 of 16-bit PCM: 25 s (the page's
+#: queue keeps about 20). More is no queue of ours: dropped.
+MAX_PULL = 25 * RATE * 2 * 4 // 3 + 4
 #: Final segments kept in memory per tab (the file keeps them all).
 MAX_SEGMENTS = 2000
 #: What one `browser_transcript` answer carries at most.
@@ -1258,7 +1261,7 @@ class TabSource:
                         last_log = time.time()
                         # Counts and levels only: never audio, never words (privacy, D1787).
                         logger.info("%s", diag_line(value))
-                    if pcm:
+                    if isinstance(pcm, str) and 0 < len(pcm) <= MAX_PULL:
                         self._feed(base64.b64decode(pcm))
                 self._screen_step()
             except RuntimeError as exc:
@@ -1270,10 +1273,14 @@ class TabSource:
                     logger.info("listen: tab capture gave up (%s)", type(exc).__name__)
                     self._left("error")
                     return
-            except Exception:  # noqa: BLE001 — never kill the app's thread pool
+            except Exception as exc:  # noqa: BLE001 — never kill the app's thread pool
                 logger.debug("listen: tab capture step failed", exc_info=True)
                 self._started = False
                 misses += 1
+                if misses > 20:   # a page that hangs: each miss waited its timeout
+                    logger.info("listen: tab capture gave up (%s)", type(exc).__name__)
+                    self._left("error")
+                    return
             self._stop.wait(PULL_S)
         if self._started:
             try:
@@ -2092,9 +2099,11 @@ class Session:
             logger.info("listen: the recogniser failed for %s", who)
             if who == WHO_MIC and self.state == LISTENING:
                 # The call's side still works: only your voice goes unheard.
+                # The microphone is let go: never open with nothing transcribing it.
                 _end_recognizer(self._recs.pop(WHO_MIC, None))
-                self._note("Your voice is not transcribed: %s" % (_clean(detail)[:160] if detail else
-                                                                    "the speech engine stopped for the microphone."))
+                self._stop_mic()
+                self._note("Your microphone is off: %s" % (_clean(detail)[:160] if detail else
+                                                           "its speech engine stopped."))
             else:
                 why = _clean(detail)[:200] if detail else "The speech engine failed."
                 self._fail("%s Turn Listen off and on to retry." % why)
@@ -2112,7 +2121,10 @@ class Session:
             self._ring_bytes = 0
         for rec in recs:
             _end_recognizer(rec)
-        for src in self._sources[1:]:
+        self._stop_mic()
+
+    def _stop_mic(self) -> None:
+        for src in self._sources[1:]:   # the first is the tab's
             try:
                 src.stop()
             except Exception:  # noqa: BLE001

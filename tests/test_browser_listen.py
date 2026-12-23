@@ -419,7 +419,7 @@ def test_a_failed_microphone_recogniser_leaves_the_call_side_listening(listen):
     tab_rec, mic_rec = _Rec.made
     mic_rec.on_state("error", None)
     snap = bl.session_of(owner, "w1").snapshot()
-    assert snap["state"] == bl.LISTENING and "Your voice" in snap["detail"]
+    assert snap["state"] == bl.LISTENING and "Your microphone is off" in snap["detail"] and _Src.made[1].stopped
     tab_rec.on_state("error", None)
     snap = bl.session_of(owner, "w1").snapshot()
     assert snap["state"] == bl.ERROR and "Turn Listen off and on" in snap["detail"]

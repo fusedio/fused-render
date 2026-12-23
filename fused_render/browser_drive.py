@@ -1582,11 +1582,12 @@ def available() -> str | None:
     import sys
 
     from fused_render import browser_chrome
-    from fused_render.shell import browser_profiles
+    from fused_render.shell import browser_profiles, prefs
 
     if not browser_profiles.enabled():
         return "The browser is off (Settings → Experimental flags → Browser)."
-    if sys.platform == "darwin" and os.environ.get("FUSED_RENDER_DESKTOP_INSTANCE_ID"):
+    if sys.platform == "darwin" and os.environ.get("FUSED_RENDER_DESKTOP_INSTANCE_ID") \
+            and prefs.chromium_engine_in_use():
         return None
     state = browser_chrome.status()  # Chrome-backed tabs (D1813)
     if not state["host"]:
@@ -1879,8 +1880,7 @@ def _screenshot(tab: "_Tab", a: dict) -> dict:
         # library to need, and nothing big on the wire.
         clip = params.setdefault("clip", {"x": float(geo.get("sx") or 0), "y": float(geo.get("sy") or 0),
                                           "width": css_w, "height": css_h})
-        dpr = float(tab.eval("devicePixelRatio") or 1)
-        clip["scale"] = min(1.0, SHOT_MAX_SIDE / (max(css_w, css_h) * dpr))
+        clip["scale"] = min(1.0, SHOT_MAX_SIDE / max(1.0, max(css_w, css_h) * tab.owner.pixel_ratio(tab.vid)))
         params.update(format="jpeg", quality=round(SHOT_QUALITY * 100))
     url = tab.state().get("url") or ""
     if _closed_field_holds_value(tab):

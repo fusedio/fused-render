@@ -169,11 +169,36 @@ def test_route_needs_the_fused_header(tmp_path):
 
     from fused_render.server import create_app
 
-    client = TestClient(create_app(start_dir=str(tmp_path)))
+    client = TestClient(create_app(start_dir=str(tmp_path)), base_url="http://127.0.0.1:1777", client=("127.0.0.1", 5000))
     r = client.post("/api/browser/drive", json={"op": "read"})
     assert r.status_code == 403
     r = client.post("/api/browser/drive", json={"op": "nope"}, headers={"X-Fused": "1"})
     assert r.status_code == 400 and "op must be" in r.json()["error"]
+
+
+@pytest.mark.usefixtures("browser_switch_on")
+@pytest.mark.parametrize("path", ["/api/browser/drive", "/api/browser/listen"])
+def test_driving_and_listening_answer_this_machine_under_its_own_name_only(tmp_path, monkeypatch, path):
+    """A page that re-points its name at 127.0.0.1 is same-origin with the
+    server and sends X-Fused: its Host gives it away. The app's own tool
+    server (its FUSED_RENDER_BROWSER_ORIGIN is a loopback address) passes."""
+    from fastapi.testclient import TestClient
+
+    from fused_render import browser_listen
+    from fused_render.claude_agent import permission_server
+    from fused_render.server import create_app
+
+    monkeypatch.setattr(drive, "run", lambda body: {"ran": True})
+    monkeypatch.setattr(browser_listen, "tool", lambda body: {"ran": True})
+    app = create_app(start_dir=str(tmp_path))
+
+    def asked(base, peer="127.0.0.1"):
+        return TestClient(app, base_url=base, client=(peer, 5000)).post(path, json={}, headers={"X-Fused": "1"}).status_code
+
+    assert asked("http://127.0.0.1:1777") == asked("http://localhost:1777") == 200
+    assert asked("http://rebound.example:1777") == asked("http://127.0.0.1:1777", "192.168.1.9") == 403
+    monkeypatch.setenv("FUSED_RENDER_BROWSER_ORIGIN", "http://127.0.0.1:1777")
+    assert asked(permission_server._browser_origin()) == 200
 
 
 # ---- the tools on the permission server --------------------------------------------------

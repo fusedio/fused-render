@@ -161,6 +161,16 @@ export function isExternalLink(url: string | undefined): url is string {
   }
 }
 
+/** How long a permission question stands before a press on it counts (ms). */
+export const ASK_GUARD_MS = 500;
+
+/** Does a press begun at `downAt` answer the question painted at `shownAt`
+ *  (0: not yet)? Not in its first moments: a page can ask for a double click
+ *  where Allow is about to appear, and that yes would be kept. */
+export function answersAsk(shownAt: number, downAt: number): boolean {
+  return shownAt > 0 && downAt - shownAt >= ASK_GUARD_MS;
+}
+
 export function askTitle(a: PageAsk): string {
   switch (a.kind) {
     case "external":

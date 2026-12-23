@@ -71,6 +71,7 @@ import logging
 import os
 import queue
 import re
+import secrets
 import shutil
 import socket
 import subprocess
@@ -543,6 +544,8 @@ class Page:
         self.uses: dict = {}                # document -> (what it captures, when it said so)
         self.uses_told = {"camera": False, "microphone": False}
         self.uses_watched = False
+        self.media_asking: set = set()      # requests being answered: (session, document, n)
+        self.media_quiet = False            # a question was closed unanswered: none till the person acts
         self.claude = Drive()               # what the chat's tools keep of it
         self.docs = 0                       # documents its top frame has shown
         self.world: int | None = None       # `evaluate`'s, in this document
@@ -851,7 +854,9 @@ class Page:
             self.unask(key)
 
     def unask(self, key: str) -> None:
-        self.permission_asks.pop(key, None)
+        held = self.permission_asks.pop(key, None)
+        if held is not None:
+            held[2](False)
         if self.asks.pop(key, None) is not None:
             self.tell({"t": "unask", "key": key})
 
@@ -984,6 +989,8 @@ class Page:
             self.title = ""  # never the last page's name on this one's address
         self.drop_asks(lambda a: True)
         self.uses = {}
+        self.media_asking.clear()
+        self.media_quiet = False
         self.tabs.tell_uses(self)
         self.tabs.site_opened(self)
         # A hop to another site is another renderer: what is told once per
@@ -1383,13 +1390,25 @@ class ChromeTabs(ClaudeSide, MediaSide, BrowserTabs):
     the window's socket."""
 
     def __init__(self, host: "Host", token: str, send) -> None:
+        self.host = host
         super().__init__(ChromeBackend(host, self), port=host.port, allowed=available)
-        self.host, self.token, self.send, self.dpr = host, token, send, 1.0
+        self.token, self.send, self.dpr = token, send, 1.0
         self._fresh = False
         self._counted: dict[str, tuple[int, str]] = {}
         self.mics: dict = {}                # listening tab -> its `ShellMic`
         self.synced = False                 # its tabs have been said once
         self.doc = ""                       # the shell document, across its reconnections
+
+    @property
+    def _popup_seq(self) -> int:
+        """Popup ids count over the whole host, never from 1 again: a chat, a
+        call and its notes are remembered by view id, across windows and
+        across a window's connections."""
+        return self.host.popup_seq
+
+    @_popup_seq.setter
+    def _popup_seq(self, n: int) -> None:
+        self.host.popup_seq = max(self.host.popup_seq, n)
 
     def ref(self) -> WindowRef:
         return WindowRef(self)
@@ -1586,8 +1605,9 @@ class Viewer:
 class Host:
     """Every window, viewer and Chrome of this server."""
 
-    def __init__(self) -> None:
+    def __init__(self, popups_from: int = 0) -> None:
         self.loop = Loop()
+        self.popup_seq = popups_from
         self.port = 0
         self.scale = 1.0
         self.windows: dict[str, ChromeTabs] = {}
@@ -1811,7 +1831,8 @@ class Host:
         self.loop.after(WATCH_S, self._watch)
 
 
-HOST = Host()
+# From anywhere: a window that outlived the last server brings that one's ids.
+HOST = Host(popups_from=secrets.randbelow(10 ** 9) * 1000)
 
 
 # ---- the tabs, for Claude's features (`browser_engine`) ----------------------------------------

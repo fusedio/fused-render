@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { askTitle, boxInSlot, copiedOf, cursorOf, hitOf, isExternalLink, MAX_OPTIONS, navKey, pagePoint, pointedOf, readFrame } from "./chrome-stream-lib";
+import { answersAsk, ASK_GUARD_MS, askTitle, boxInSlot, copiedOf, cursorOf, hitOf, isExternalLink, MAX_OPTIONS, navKey, pagePoint, pointedOf, readFrame } from "./chrome-stream-lib";
 
 const frame = (head: string, body: number[]): ArrayBuffer => {
   const h = new TextEncoder().encode(head);
@@ -77,4 +77,11 @@ test("a link and a copy are taken only in the shape they should have", () => {
   expect(pointedOf({ href: "https://example.com/", sel: "a", edit: true })).toEqual({ href: "https://example.com/", sel: "a", edit: true });
   expect(copiedOf({ n: 2, text: "hi" })).toEqual({ n: 2, text: "hi" });
   expect(copiedOf({ n: "2", text: "hi" })).toBeNull();
+});
+
+test("a press begun before a permission question has stood a while does not answer it", () => {
+  expect(answersAsk(0, 5000)).toBe(false); // not painted yet
+  expect(answersAsk(1000, 990)).toBe(false); // already down when it came
+  expect(answersAsk(1000, 1000 + ASK_GUARD_MS - 1)).toBe(false); // the second of a double click
+  expect(answersAsk(1000, 1000 + ASK_GUARD_MS)).toBe(true);
 });

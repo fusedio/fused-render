@@ -308,6 +308,11 @@ class ClaudeSide:
             out[i] = RuntimeError("%s: %s" % (calls[i][0], error)) if error else (result or {})
         return out
 
+    def pixel_ratio(self, vid: str) -> float:
+        """Device pixels per CSS pixel of the tab's page, by our own account."""
+        entry = self._views.get(vid)
+        return max(0.1, self.dpr * (entry.handle.zoom if entry is not None else 1.0))
+
     def devtools(self, vid: str, method: str, params: dict | None = None, timeout: float = 10.0) -> dict:
         res = self.devtools_batch(vid, [(method, params or {})], timeout)[0]
         if isinstance(res, Exception):
@@ -369,6 +374,8 @@ class ClaudeSide:
         if c is None:
             return
         self.fronted(True, True)
+        if p.get("type") in ("mousePressed", "keyDown", "rawKeyDown"):
+            self._views[vid].handle.media_quiet = False
         if method == "Input.dispatchMouseEvent" and p.get("type") == "mousePressed":
             try:
                 where = "document.elementFromPoint(%f, %f)" % (float(p.get("x")), float(p.get("y")))

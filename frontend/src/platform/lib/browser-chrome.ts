@@ -12,7 +12,7 @@
 // this window's tabs with it. It is opened again, and told the hello and the
 // last whole state anew, each tab on the address it was last on.
 import { micFollow, micStop } from "./browser-chrome-mic";
-import { BROWSER_NATIVE_EVENT, setBrowserStandIn, type BrowserNativeMessage, type BrowserSyncView } from "./browser-native";
+import { BROWSER_NATIVE_EVENT, setBrowserStandIn, type BrowserNativeEvent, type BrowserNativeMessage, type BrowserSyncView } from "./browser-native";
 
 const RETRY_MS = [250, 500, 1000, 2000, 5000];
 
@@ -63,6 +63,17 @@ export function stateAgain(views: BrowserSyncView[], last: ReadonlyMap<string, s
   return views.map((v) => ({ ...v, url: last.get(v.id) ?? v.url }));
 }
 
+/** What the server can no longer say when the connection goes: it ended this
+ *  window's tabs with it, so nothing listens, captures or is driven any more.
+ *  (The tabs made again on reconnecting start with none of it.) */
+export function endedMarks(ids: readonly string[]): BrowserNativeEvent[] {
+  return ids.flatMap((id): BrowserNativeEvent[] => [
+    { type: "listen", id, state: "off", detail: null, site: null },
+    { type: "capture", id, camera: false, microphone: false },
+    { type: "drive", id, on: false, chat: null },
+  ]);
+}
+
 function dispatch(detail: unknown): void {
   window.dispatchEvent(new CustomEvent(BROWSER_NATIVE_EVENT, { detail }));
 }
@@ -111,6 +122,7 @@ function connect(): void {
     if (ws !== mine) return;
     ws = null;
     micStop();
+    for (const detail of endedMarks(sync?.views.map((v) => v.id) ?? [])) dispatch(detail);
     if (hello) retry = window.setTimeout(connect, RETRY_MS[Math.min(tries++, RETRY_MS.length - 1)]);
   };
 }

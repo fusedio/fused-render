@@ -32,7 +32,7 @@ import { Input } from "@platform/shadcn/ui/input";
 import { Label } from "@platform/shadcn/ui/label";
 import ContextMenu, { type MenuEntry } from "@platform/ui/ContextMenu";
 import { DIALOG_CLASS, FOOTER_CLASS, HEADER_CLASS, POPOVER_SIZE } from "@platform/ui/dialog-shell";
-import { askTitle, copiedOf, cursorOf, cutHit, cutPointed, hitOf, isExternalLink, MAX_COPY, navKey, pagePoint, pointedOf, readFrame, type FrameHead, type PageAsk } from "./chrome-stream-lib";
+import { answersAsk, askTitle, copiedOf, cursorOf, cutHit, cutPointed, hitOf, isExternalLink, MAX_COPY, navKey, pagePoint, pointedOf, readFrame, type FrameHead, type PageAsk } from "./chrome-stream-lib";
 
 /** How often the pointer's shape is asked of the page while it moves. */
 const CURSOR_MS = 80;
@@ -631,6 +631,17 @@ function AskDialog({ ask, onAnswer, onFiles }: { ask: PageAsk; onAnswer: (more: 
   // A key meant for the page must not answer for the site for good: a
   // permission question starts with no button focused.
   const cardId = useId();
+  // …nor a click under way as the question appeared (`answersAsk`). One
+  // question, one card: the next is mounted anew and waits anew.
+  const shownAt = useRef(0);
+  const downAt = useRef(0);
+  useEffect(() => {
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => (shownAt.current = performance.now()));
+    });
+    return () => cancelAnimationFrame(frame);
+  }, []);
+  const counts = (e: { detail: number }) => ask.kind !== "permission" || answersAsk(shownAt.current, e.detail === 0 ? performance.now() : downAt.current);
   const refuse = () => onAnswer({ ok: ask.kind === "alert", mute });
   const accept = () => {
     if (ask.kind === "files") return onFiles();
@@ -670,14 +681,14 @@ function AskDialog({ ask, onAnswer, onFiles }: { ask: PageAsk; onAnswer: (more: 
               )}
             </div>
           )}
-          <DialogFooter className={FOOTER_CLASS}>
+          <DialogFooter className={FOOTER_CLASS} onPointerDownCapture={() => (downAt.current = performance.now())}>
             {ask.kind !== "alert" && (
               // Only the two buttons answer for the site for good: closing the dialog refuses this once.
-              <Button type="button" variant="outline" onClick={() => (ask.kind === "permission" ? onAnswer({ ok: false, no: true }) : refuse())}>
+              <Button type="button" variant="outline" onClick={(e) => (ask.kind !== "permission" ? refuse() : counts(e) && onAnswer({ ok: false, no: true }))}>
                 {ask.kind === "permission" ? "Don’t Allow" : "Cancel"}
               </Button>
             )}
-            <Button type="submit" autoFocus={ask.kind !== "prompt" && ask.kind !== "auth" && ask.kind !== "permission"}>
+            <Button type="submit" onClick={(e) => counts(e) || e.preventDefault()} autoFocus={ask.kind !== "prompt" && ask.kind !== "auth" && ask.kind !== "permission"}>
               {yes}
             </Button>
           </DialogFooter>

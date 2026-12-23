@@ -6,20 +6,32 @@ peer never reaches it. A refusal is `{"error": <sentence>}`.
 """
 from __future__ import annotations
 
-from fastapi import APIRouter, Body, Header
+from fastapi import APIRouter, Body, Header, Request
 
+from fused_render import browser_chrome
 from fused_render import browser_drive as drive
 from fused_render.server.common import _error, _require_fused
 
 router = APIRouter()
 
 
+def _guard(request: Request, x_fused: str | None):
+    """These act on tabs signed in as the person and can open a microphone:
+    X-Fused, AND a request of this machine under one of its own names. A web
+    page that re-points its name at 127.0.0.1 is same-origin with us and can
+    send any header; its Host is still its own."""
+    guard = _require_fused(x_fused)
+    if guard is None and not browser_chrome.is_local(request):
+        return _error("This computer only.", 403)
+    return guard
+
+
 @router.post("/api/browser/drive")
-def api_browser_drive(body: dict = Body(default={}), x_fused: str | None = Header(default=None)):
+def api_browser_drive(request: Request, body: dict = Body(default={}), x_fused: str | None = Header(default=None)):
     """`{op, url?, ref?, text?, submit?}` → the snapshot of the browser tab on
     screen (`browser_drive` documents both). A plain `def`: it waits for the
     main thread, so it runs on the server's worker threads."""
-    guard = _require_fused(x_fused)
+    guard = _guard(request, x_fused)
     if guard is not None:
         return guard
     try:
@@ -30,11 +42,11 @@ def api_browser_drive(body: dict = Body(default={}), x_fused: str | None = Heade
 
 
 @router.post("/api/browser/listen")
-def api_browser_listen(body: dict = Body(default={}), x_fused: str | None = Header(default=None)):
+def api_browser_listen(request: Request, body: dict = Body(default={}), x_fused: str | None = Header(default=None)):
     """`{op: on|off|transcript, since?, chat?}`: the chat's `browser_listen` /
     `browser_transcript` tools (D1781 / SPEC BT-26, `browser_listen.tool`).
     Loopback only, like the drive route."""
-    guard = _require_fused(x_fused)
+    guard = _guard(request, x_fused)
     if guard is not None:
         return guard
     from fused_render import browser_listen

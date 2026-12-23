@@ -10,6 +10,7 @@ import pytest
 from fused_render import browser_chrome as bc
 from fused_render import browser_drive as drive
 from fused_render import browser_engine
+from fused_render import browser_policy as bp
 from test_browser_chrome import TOKEN, WEB, home, rig  # noqa: F401 — fixtures
 
 OTHER = "b" * 32
@@ -49,12 +50,17 @@ def test_the_engine_is_the_host_whose_windows_are_there(tabs, monkeypatch):
 def test_drive_is_offered_where_the_host_is_and_says_why_not(home, monkeypatch):  # noqa: F811
     monkeypatch.delenv("FUSED_RENDER_DESKTOP_INSTANCE_ID", raising=False)
     assert drive.available() is None and bc.capabilities()["drive"] is True
+    from fused_render.shell import prefs
+
+    monkeypatch.setattr(sys, "platform", "darwin")    # a Mac app whose copy has no engine: the same words
+    monkeypatch.setenv("FUSED_RENDER_DESKTOP_INSTANCE_ID", "x")
+    monkeypatch.setattr(prefs, "chromium_engine_in_use", lambda: False)
     monkeypatch.setattr(bc.bots_browser, "found_chrome", lambda: None)
     assert "Chrome" in drive.available()
     monkeypatch.setattr(bc, "_native_host", lambda: True)   # the Linux app's own views
     assert "cannot be driven" in drive.available()
-    from fused_render.shell import prefs
-
+    monkeypatch.setattr(prefs, "chromium_engine_in_use", lambda: True)
+    assert drive.available() is None                  # its own Chromium windows
     prefs.write_pref(prefs.BROWSER_KEY, False)
     assert "off" in drive.available()
 
@@ -189,15 +195,13 @@ def test_chrome_sizes_the_picture_itself(tabs, monkeypatch):
             done({"data": base64.b64encode(jpeg).decode()}, None)
         elif done is not None:
             value = {"innerWidth": {"w": 2800, "h": 700, "sx": 0, "sy": 90}}.get(params.get("expression", "")[5:15])
-            if params.get("expression") == "devicePixelRatio":
-                value = 2
             done({"result": {"value": value}, "root": {}}, None)
 
     tabs.cdp.call = call
     monkeypatch.setattr(drive._Tab, "snapshot", lambda self, *a, **k: {})
     tab = drive._Tab(tabs.owner, "w1", tabs.main)
-    monkeypatch.setattr(tab, "eval", lambda js: 2 if js == "devicePixelRatio" else
-                        {"w": 2800, "h": 700, "sx": 0, "sy": 90} if "innerWidth" in js else {"held": 0, "covered": 0})
+    monkeypatch.setattr(tab, "eval", lambda js: {"w": 2800, "h": 700, "sx": 0, "sy": 90} if "innerWidth" in js
+                        else {"held": 0, "covered": 0})
     monkeypatch.setattr(drive, "_closed_field_holds_value", lambda _t: False)
     out = drive._screenshot(tab, {})
     assert tabs.shot["format"] == "jpeg" and tabs.shot["clip"] == {
@@ -362,6 +366,44 @@ def test_a_chat_whose_tab_was_closed_or_taken_neither_hears_nor_starts(hears, mo
         hears.bl.tool({"op": "on", "chat": "c1"}, hears.main)
 
 
+def test_a_failed_side_of_the_persons_lets_their_microphone_go(hears):
+    hears.send(op="listen", id="w1", on=True)
+    assert hears.until(lambda: hears.owner.mics)
+    hears.host.window_message(TOKEN, '{"op":"mic","on":true}')
+    assert hears.until(lambda: len(_Rec.made) == 2)
+    _Rec.made[1].on_state("error", "it broke")
+    assert hears.until(lambda: {"type": "mic", "on": False} in hears.events and not hears.owner.mics)
+    assert _states(hears)[-1] == "listening"
+
+
+def test_a_pull_takes_no_more_sound_than_the_page_can_hold_and_a_hung_page_ends_it(tabs, monkeypatch):
+    import base64
+    import threading
+
+    from fused_render import browser_listen as bl
+
+    monkeypatch.setattr(bl, "PULL_S", 0.0)
+    monkeypatch.setattr(bl, "_main", lambda fn: fn())
+    fed, left, step = [], threading.Event(), [0]
+    src = bl.TabSource(tabs.owner, "w1", "example.com", lambda pcm: fed.append(len(pcm)), lambda why: left.set())
+    src._inject = lambda: True
+    src._page_check = lambda: True
+    src._speakers = lambda: None
+
+    def ev(expression):
+        step[0] += 1
+        if step[0] == 1:
+            return {"result": {"value": {"pcm": "A" * (bl.MAX_PULL + 4)}}}
+        if step[0] == 2:
+            return {"result": {"value": {"pcm": base64.b64encode(b"\0" * 320).decode()}}}
+        raise TimeoutError("no answer")
+
+    src._eval = ev
+    src.start()
+    assert left.wait(10) and fed == [320]
+    src.stop()
+
+
 def test_every_document_carries_the_dormant_registry(hears):
     from fused_render import browser_caps
     from fused_render.browser_listen import HOOK_JS
@@ -408,10 +450,10 @@ def cams(tabs):
     media._HINTED.clear()
     tabs.viewer, tabs.seen = tabs.view("w1")
 
-    def wants(*kinds, n=1, origin=ORIGIN_OF_WEB, ctx=7, session="T1"):
+    def wants(*kinds, n=1, origin=ORIGIN_OF_WEB, own=None, ctx=7, session="T1"):
         tabs.cdp.answers["Runtime.evaluate"] = {"result": {"value": origin}}
         tabs.event(session, "Runtime.bindingCalled", name=media._BIND, executionContextId=ctx,
-                   payload=json.dumps({"n": n, "kinds": list(kinds)}))
+                   payload=json.dumps({"n": n, "o": own or origin, **{k: True for k in kinds}}))
 
     def replies():
         return [p["expression"].split("](")[1] for p in _sent(tabs, "Runtime.evaluate") if media._ANSWER in p["expression"]]
@@ -441,24 +483,45 @@ def test_a_no_is_kept_and_a_closed_dialog_keeps_nothing(cams):
     cams.wants("microphone")
     cams.tell("w1", cams.viewer, t="answer", key=cams.asks()[-1]["key"], ok=False)
     assert cams.replies() == ["1, false)"] and cams.grants() == []
-    cams.wants("microphone", n=2)
+    cams.wants("microphone", n=2)                     # again at once: not put to the person
+    assert len(cams.asks()) == 1 and cams.replies() == ["1, false)", "2, false)"]
+    cams.tell("w1", cams.viewer, t="cdp", m="Input.dispatchMouseEvent", p={"type": "mousePressed", "x": 1, "y": 1})
+    cams.wants("microphone", n=4)
     cams.tell("w1", cams.viewer, t="answer", key=cams.asks()[-1]["key"], ok=False, no=True)
     assert cams.grants() == [(ORIGIN_OF_WEB, "microphone", "denied")]
     cams.wants("microphone", n=3)
-    assert len(cams.asks()) == 2 and cams.replies() == ["1, false)", "2, false)", "3, false)"]
+    assert len(cams.asks()) == 2 and cams.replies() == ["1, false)", "2, false)", "4, false)", "3, false)"]
 
 
 def test_another_sites_frame_is_never_the_one_asking(cams):
-    for bad in ("https://evil.test", "null", None, "https://example.com:444"):
-        cams.wants("camera", origin=bad)
-    assert cams.asks() == [] and cams.grants() == [] and set(cams.replies()) == {"1, false)"}
+    for i, bad in enumerate(("https://evil.test", "null", None, "https://example.com:444")):
+        cams.wants("camera", n=i, origin=bad)
+    cams.wants("camera", n=9, own="null")             # a sandboxed frame of the site's own address
+    assert cams.asks() == [] and cams.grants() == [] and cams.replies() == [f"{i}, false)" for i in (0, 1, 2, 3, 9)]
+
+
+def test_another_sites_frame_has_what_the_tabs_site_was_given_after_a_restart_too(cams):
+    from fused_render.shell import browser_site_permissions as sp
+
+    sp.set_state(cams.chrome.profile_id, bp.origin_key(WEB), ["camera"], "allow")
+    cams.wants("camera", origin="https://widget.test")
+    assert cams.asks() == [] and cams.replies() == ["1, true)"]
+    assert cams.grants() == [(bp.origin_key(WEB), "camera", "granted")]   # told to this Chrome first
+
+
+def test_a_request_asked_again_is_one_question(cams):
+    cams.wants("camera")
+    cams.wants("camera")                              # a frame moved: the script says it again
+    assert len(cams.asks()) == 1 and cams.replies() == []
+    cams.event("T1", "Page.frameNavigated", frame={"id": "F2", "parentId": "T1", "url": "https://ad.test/"})
+    assert cams.page.media_asking and len(cams.page.permission_asks) == 1
 
 
 def test_a_message_can_only_ask(cams):
-    for payload in ("{", "[]", json.dumps({"n": True, "kinds": ["camera"]}), json.dumps({"n": "1", "kinds": ["camera"]}),
-                    json.dumps({"n": 1, "kinds": ["screen", "geolocation"]}), json.dumps({"n": 1, "kinds": "camera"})):
+    for payload in ("{", "[]", json.dumps({"n": True, "camera": True}), json.dumps({"n": "1", "camera": True}),
+                    json.dumps({"n": 1, "screen": True, "geolocation": True}), json.dumps({"n": 1, "camera": "yes"})):
         cams.event("T1", "Runtime.bindingCalled", name=media._BIND, executionContextId=7, payload=payload)
-    cams.event("T1", "Runtime.bindingCalled", name="other", executionContextId=7, payload='{"n":1,"kinds":["camera"]}')
+    cams.event("T1", "Runtime.bindingCalled", name="other", executionContextId=7, payload='{"n":1,"camera":true}')
     assert cams.asks() == [] and cams.grants() == [] and cams.replies() == []
 
 
@@ -487,9 +550,21 @@ def test_the_marks_follow_what_the_page_holds(cams, monkeypatch):
     uses(camera=True, microphone=True)
     uses(camera=False, microphone=True)
     assert told() == [(True, True), (False, True)]
-    monkeypatch.setattr(media, "USE_S", -1.0)         # not a word for too long
-    cams.owner._still(cams.page)
+    monkeypatch.setattr(media, "USE_S", -1.0)         # silent for too long
+    answer: list = [None]
+
+    def call(method, params=None, session=None, done=None):
+        if done is not None and params.get("expression") == "1":
+            done(None, answer[0]) if answer[0] else None
+
+    real, cams.cdp.call = cams.cdp.call, call
+    cams.owner._still(cams.page)                      # an alert() is up: no answer, still in use
+    assert told()[-1] == (False, True)
+    answer[0] = "Cannot find context with specified id"
+    cams.page.uses_watched = False
+    cams.owner._still(cams.page)                      # its frame is gone
     assert told()[-1] == (False, False)
+    cams.cdp.call = real
     uses(camera=True, microphone=False)
     cams.event("T1", "Page.frameNavigated", frame={"id": "T1", "url": "https://other.test/"})
     assert told()[-1] == (False, False)
@@ -529,6 +604,32 @@ def test_a_site_never_answered_reads_ask_and_a_blocked_one_denied(cams):
     cams.tell("w1", cams.viewer, t="answer", key=cams.asks()[-1]["key"], ok=True)
     cams.send(op="perm", id="w1", do="set", kind="microphone", state="block")
     assert opened() == [("microphone", "denied")]     # the granted one is left as it is
+
+
+def test_block_offers_a_reload_wherever_there_was_a_grant(cams):
+    """Whatever the page's own mark says."""
+    cams.wants("microphone")
+    cams.tell("w1", cams.viewer, t="answer", key=cams.asks()[-1]["key"], ok=True)
+    cams.send(op="perm", id="w1", do="set", kind="microphone", state="block")
+    [told] = [e for e in cams.events if e.get("type") == "site-perms"]
+    assert told["in_use"]["microphone"] is False and told["reload"] is True
+    assert cams.grants()[-1][1:] == ("microphone", "denied")
+
+
+def test_a_popups_id_is_never_used_twice(tabs):
+    def popup(owner):
+        owner.tool_pressed("w1")
+        return owner.popup("w1", WEB).vid
+
+    first = popup(tabs.owner)
+    tabs.host.close_window(TOKEN)
+    tabs.host.open_window(OTHER, 1777, tabs.events.append, lambda: None)
+    for msg in ({"op": "hello", "v": 1, "keys": []}, {"op": "sync", "dpr": 1, "views": [{"id": "w1", "url": WEB, "rect": [0, 0, 9, 9]}]}):
+        tabs.host.window_message(OTHER, json.dumps(msg))
+    tabs.host.loop.run()
+    again = popup(tabs.host.windows[OTHER])
+    assert again != first and int(again[1:]) > int(first[1:])
+    assert bc.HOST is tabs.host and bc.Host().popup_seq == 0
 
 
 def test_only_a_test_gets_a_fake_camera(monkeypatch):

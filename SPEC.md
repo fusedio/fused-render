@@ -16109,5 +16109,11 @@ nothing of this section is drawn.
   control), closing the question refuses once and keeps nothing. Only a yes
   makes the tab's Chrome grant that one origin. A frame of another site asks
   nothing and has what the tab's site was given. The computer's own privacy
-  settings still apply to that Chrome. The in-use marks count the page's live
-  tracks (D1813).
+  settings still apply to that Chrome. Block or reset ends a capture under way
+  at once (Chrome does it) and a reload is offered wherever there had been a
+  grant. A press begun in the question's first half second does not answer it;
+  closed unanswered, it is not put again until the person acts in the page or
+  it moves. Speech recognition by the browser is refused there: it would use
+  the microphone with no mark. The in-use marks count the page's live tracks
+  from inside the page: right for an honest page, a best effort against a
+  hostile one, unlike the macOS engine's own count (D1813).
