@@ -9,7 +9,7 @@
 import { getBrowserSiteFile, type BrowserProfile } from "@platform/lib/api";
 import { browserProfileUi, defaultProfileId, noteProfileUsed, profilesChanged } from "@platform/lib/browser-profiles";
 import { copyToClipboard } from "@platform/lib/clipboard";
-import { maybeSiteDir, siteDoor } from "@platform/lib/web-chat";
+import { browserTabsLive, maybeSiteDir, siteDoor } from "@platform/lib/web-chat";
 import { basename } from "@platform/lib/format";
 import { notify } from "@platform/lib/notifications";
 import { chatUrl } from "@platform/lib/queue";
@@ -25,17 +25,7 @@ function host(): WorkspaceHostApi | null {
   return workspaceHost() ?? topWorkspaceHost();
 }
 
-/** Are browser tabs live in this window (the host has them and native did
- *  not say it cannot keep profiles apart)? Off: a plain browser, a WebKit
- *  window, the switch off. */
-export function browserTabsLive(): boolean {
-  try {
-    const b = host()?.browser;
-    return !!b && b.profilesNative?.() !== false;
-  } catch {
-    return false;
-  }
-}
+export { browserTabsLive };
 
 /** Open an http(s) page in the default browser. */
 export function openInDefaultBrowser(url: string): void {
