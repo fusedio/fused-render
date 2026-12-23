@@ -529,6 +529,13 @@ def test_a_page_gets_the_camera_only_after_the_persons_yes_and_is_not_asked_agai
     assert [e["kinds"] for e in cams.events if e.get("type") == "perm-hint"] == [["microphone"]]
 
 
+def test_only_a_mac_is_said_to_ask_too(cams, monkeypatch):
+    for n, (system, words) in enumerate((("win32", ""), ("linux", ""), ("darwin", "macOS may ask you too, once."))):
+        monkeypatch.setattr(media.sys, "platform", system)
+        cams.wants("camera", n=n)
+        assert cams.asks()[-1]["text"] == words
+
+
 def test_a_no_is_kept_and_a_closed_dialog_keeps_nothing(cams):
     cams.wants("microphone")
     cams.tell("w1", cams.viewer, t="answer", key=cams.asks()[-1]["key"], ok=False)

@@ -23,15 +23,19 @@ import os
 os.environ["FUSED_RENDER_BROWSER_FAKE_MEDIA"] = "1"
 from fused_render import browser_listen as bl
 class Loud:
+    # Each side its own words: a "You" line saying what "Others" just said is the
+    # speakers heard by the microphone, and is dropped (`browser_listen._echo`).
+    words = ["a steady tone from the page", "my own voice"]
     problem = staticmethod(lambda: None)
     def __init__(self, on_segment, on_state, locale=None):
         self.on_segment, self.on_state, self.at, self.said = on_segment, on_state, 0.0, False
+        self.text = Loud.words.pop(0)   # the tab's recogniser is made first
     def start(self): self.on_state("ready", None)
     def write(self, pcm):
         self.at += len(pcm) / 32000
         if not self.said and bl.rms(pcm) > 0.05:
             self.said = True
-            self.on_segment(max(0.0, self.at - 0.2), self.at, "something loud", True)
+            self.on_segment(max(0.0, self.at - 0.2), self.at, self.text, True)
     def close(self): pass
     kill = close
 bl.FACTORIES["recognizer"] = Loud
@@ -148,12 +152,15 @@ def test_both_sides_of_a_call_are_heard_until_stop(server, window, site):
     window.send(op="mic", on=True)
     loud = (b"\x00\x40" * 40 + b"\x00\xc0" * 40) * 20
 
-    def lines() -> set:
-        window.ws.send(loud)
+    def lines(mic=True) -> set:
+        if mic:
+            window.ws.send(loud)
         said = server.request("POST", "/api/browser/listen", json={"op": "transcript", "chat": "ear"}).json()
         return {row["who"] for row in said.get("lines", [])}
 
     try:
+        # The tab first: the order in which one side could be taken for the other's echo.
+        live.until("the tab's side", lambda: "Others" in lines(mic=False))
         live.until("both sides", lambda: lines() >= {"Others", "You"})
     except AssertionError as e:
         raise AssertionError(f"{e}\n{_sound_facts(server, window)}") from None
