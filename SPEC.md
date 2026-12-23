@@ -15970,3 +15970,13 @@ nothing of this section is drawn.
   the file. A failed turn stays pending (Summarise now). Shorter calls get
   "Too short to summarise". Every chat's prompt names the calls folders; the
   read-only `calls_list` tool lists them (D1792, D1794).
+- **BT-42 A site is a folder on the rail.** A browser tab's place on the
+  rail (WS-27) is its site, not its profile's folder: the chats whose origin
+  site file (BT-16) is the tab's, plus the chat attached to the tab,
+  whichever site that one started on. A blank tab and a start page have no
+  site. Two tabs on one site are one place; the same host in two profiles is
+  two. An inactive browser tab adds only its own site's chats, faded; the
+  count item and its list follow. A tab not loaded since a restart asks the
+  server for its site (`GET /api/browser/site`). Nothing moves on disk: the
+  profile folder's own page still lists every chat of the profile, and the
+  running, blocked and unread chats still show from anywhere (D1816).

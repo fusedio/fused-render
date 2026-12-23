@@ -1906,6 +1906,21 @@ export function placeOfUrl(url: string): RailPlace | null {
 }
 
 /**
+ * A BROWSER TAB'S PLACE AS THE RAIL READS IT (D1816, SPEC BT-42): its site is
+ * its folder. `place` is what its page said (the profile folder and the site's
+ * file), `site` the site file the server named for a tab whose page is not
+ * loaded. A blank tab or a start page has no site; the attached chat is read
+ * off the address. Any other tab's place comes back as it is.
+ */
+export function webTabPlace(url: string, place: RailPlace | null, site?: string | null): RailPlace | null {
+  if (!isBrowserUrl(url)) return place;
+  const said = place?.kind === "folder" ? place : null;
+  const dir = said?.dir ?? site?.slice(0, site.lastIndexOf("/"));
+  if (!dir) return place;
+  return { kind: "folder", dir, file: blankLike(url) ? null : (site ?? said?.file ?? null), web: { chat: chatOf(url) } };
+}
+
+/**
  * Where `url` (same-origin path+query) opens in a workspace:
  *   - a chat door (`/explorer/view/<p>?…_side=claude…`, what every taskHref /
  *     chatUrl / chatPaneUrl builds) → the panel's chat on `<p>` with the door

@@ -45,6 +45,7 @@ import {
   placeLabel,
   placeProject,
   railRows,
+  railTabKey,
   sectionProjects,
   railScope,
   readMark,
@@ -1442,5 +1443,68 @@ describe("web chats", () => {
     const plain = placeTags(under, folder, { pageRoot: null, here: false, sessionId: "s-1" });
     expect(plain.map((x) => x.label)).toEqual(["Work", "en.wikipedia.org"]);
     expect(JSON.stringify(plain.map((x) => [x.label, x.door?.title]))).not.toContain(".fusedsite");
+  });
+});
+
+describe("a browser tab's site is its own folder on the rail (D1816)", () => {
+  const profile = "/ws/browser/Personal";
+  const file = (site: string, dir = profile) => `${dir}/${site}.fusedsite`;
+  const chat = (key: string, site: string | null, dir = profile, over: Partial<Task> = {}) =>
+    pulse(task({ key, project: dir, target: site ? file(site, dir) : dir, ...over }));
+  const tab = (site: string | null, sid: string | null = null, dir = profile): RailPlace => ({
+    kind: "folder",
+    dir,
+    file: site && file(site, dir),
+    web: { chat: sid },
+  });
+  const rows = [
+    chat("reddit", "reddit.com"),
+    chat("github", "github.com"),
+    chat("search", "google.com"),
+    chat("folder", null),
+    chat("work", "reddit.com", "/ws/browser/Work"),
+  ];
+  const drawn = (place: RailPlace, others: RailPlace[] = []) =>
+    railRows(rows, new Map(), { ...place, sessionless: true }, Date.now(), others).map((s) => [s.pulse.key, !!s.off]);
+
+  it("lists its site's chats alone, the same host in another profile apart", () => {
+    expect(drawn(tab("reddit.com"))).toEqual([["reddit", false]]);
+    expect(drawn(tab("reddit.com", null, "/ws/browser/Work"))).toEqual([["work", false]]);
+  });
+
+  it("the attached chat stays, whichever site it started on", () => {
+    expect(drawn(tab("reddit.com", "s-github")).map(([k]) => k).sort()).toEqual(["github", "reddit"]);
+    expect(onRail(chat("github", "github.com", profile, { status: "archived" }), tab("reddit.com", "s-github"))).toBe(false);
+  });
+
+  it("a blank tab lists none", () => {
+    expect(drawn(tab(null))).toEqual([]);
+  });
+
+  it("an inactive browser tab adds its own site's chats, faded, and none twice", () => {
+    expect(drawn(tab("reddit.com"), [tab("github.com"), tab("reddit.com", "s-search")])).toEqual([
+      ["reddit", false],
+      ["github", true],
+      ["search", true],
+    ]);
+    expect(drawn({ kind: "folder", dir: "/elsewhere" }, [tab("github.com")])).toEqual([["github", true]]);
+  });
+
+  it("an attached chat of another place names its own place, not the tab's", () => {
+    const seats = railRows(rows, new Map(), { kind: "folder", dir: "/elsewhere" }, Date.now(), [tab("github.com", "s-work")]);
+    expect(seats.find((s) => s.pulse.key === "work")?.at).toMatchObject({ kind: "folder", dir: "/ws/browser/Work" });
+  });
+
+  it("the profile folder's own page lists the whole profile", () => {
+    expect(drawn({ kind: "folder", dir: profile }).map(([k]) => k).sort()).toEqual(["folder", "github", "reddit", "search"]);
+  });
+
+  it("two tabs are one place on one site; other places keep their root", () => {
+    expect(railTabKey(tab("reddit.com"))).toBe(railTabKey(tab("reddit.com")));
+    expect(railTabKey(tab("reddit.com"))).not.toBe(railTabKey(tab("github.com")));
+    expect(railTabKey(tab("reddit.com"))).not.toBe(railTabKey({ kind: "folder", dir: profile }));
+    for (const p of [PLACE, { kind: "folder", dir: profile, file: file("x.com") }, { kind: "file", file: "/a/b.py", dir: "/a" }] as RailPlace[]) {
+      expect(railTabKey(p)).toBe(placeRoot(p));
+    }
   });
 });
