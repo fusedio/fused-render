@@ -102,7 +102,7 @@ class Session:
         self.agent = agent
         # A resume names its thread; a fresh one learns it off the init row,
         # because Codex mints it (D2).
-        self._sid = str(uuid.uuid4()) if resume else ""
+        self._sid = resume if isinstance(resume, str) else str(uuid.uuid4()) if resume else ""
         self.cwd = str(tmp_path / "proj")
         os.makedirs(self.cwd, exist_ok=True)
         run_id = time.strftime("%Y%m%d-%H%M%S") + "-" + os.urandom(3).hex()
@@ -1688,3 +1688,50 @@ def test_a_codex_that_cannot_be_spawned_fails_the_turn_in_both_directions(agent,
                                cli=cli, peer=peer)
         assert "was not run" in host_mod._Host._match_grant(host)
         assert host.cli is cli and host.peer is peer and host.granted is granted and host.mode == mode
+
+
+@pytest.mark.parametrize("before,after,policy", [(None, "auto", "never"), ("auto", "default", "untrusted")])
+def test_a_mode_switch_before_the_first_turn_starts_the_thread_again(start, agent, before, after, policy):
+    """Nothing to resume yet: the new CLI starts a thread, under the session's own id for everyone but Codex."""
+    import agent_roots
+    s = start(cli_mode=before, browser=True)
+    assert _wait_for(lambda: s.sent_by_host("thread/start"))
+    assert _wait_for(lambda: s.sid)
+    s.control("set_permission_mode", mode=after)
+    s.say("one")
+    rows = s.wait_results(1)
+    assert not rows[0]["is_error"] and _launches(s) == 2 and s.sent_by_host("thread/resume") == []
+    turn = s.turn_starts()[0]
+    assert turn["approvalPolicy"] == policy and turn["threadId"] != s.sid
+    assert {r["session_id"] for r in s.out()} == {s.sid} and _said(s.out()) == ["one"]
+    assert "Hello world" in json.dumps(s.tx())                     # its replies are heard under the new id
+    # Written down, so the next host, the terminal and erase find it.
+    assert agent_roots.codex_thread(s.sid) == turn["threadId"]
+    # From its first turn on it is resumed, by that id.
+    s.control("set_permission_mode", mode="default" if after == "auto" else "auto")
+    s.say("two")
+    assert not s.wait_results(2)[-1]["is_error"]
+    assert [m["msg"]["params"]["threadId"] for m in s.sent_by_host("thread/resume")] == [turn["threadId"]]
+
+
+def test_a_later_host_and_the_terminal_use_a_renamed_threads_id(start, agent, tmp_path):
+    import agent_roots
+    own = str(uuid.uuid4())
+    sid, folder = str(uuid.uuid4()), os.path.join(agent_roots.codex_dir(), "threads")
+    os.makedirs(folder, exist_ok=True)
+    with open(os.path.join(folder, sid), "w") as fh:
+        fh.write(own)
+    s = start(resume=sid)
+    s.say("on")
+    s.wait_results(1)
+    assert [m["msg"]["params"]["threadId"] for m in s.sent_by_host("thread/resume")] == [own]
+    assert s.turn_starts()[0]["threadId"] == own and {r["session_id"] for r in s.out()} == {sid}
+    from fused_render.agent_backends.codex import _terminal_resume
+    assert _terminal_resume("/w", sid) == "cd /w && codex resume " + own
+    assert _terminal_resume("/w", "plain") == "cd /w && codex resume plain"
+    assert agent_roots.codex_thread("../x") == "../x"
+    for junk in ("", "--yolo", own[-12:], own + "\n" + sid, own + "/..", "\xff"):
+        with open(os.path.join(folder, sid), "w") as fh:
+            fh.write(junk)
+        assert agent_roots.codex_thread(sid) == sid, junk
+        assert _terminal_resume("/w", sid) == "cd /w && codex resume " + sid

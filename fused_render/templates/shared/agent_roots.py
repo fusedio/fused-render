@@ -90,6 +90,25 @@ def codex_dir() -> str:
     return os.path.join(home, "codex")
 
 
+_UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+
+
+def codex_thread(session_id: str) -> str:
+    """Codex's own id for the thread of a session: the session's id, unless
+    the host had to start the thread again before any turn ran on it
+    (codex_host `_match_grant`), which mints another. Anything but a whole
+    UUID on file reads as the session's own: the answer names files to erase
+    and an argument of `codex resume`."""
+    if not session_id or os.path.basename(session_id) != session_id or session_id in (".", ".."):
+        return session_id
+    try:
+        with open(os.path.join(codex_dir(), "threads", session_id), encoding="utf-8") as fh:
+            thread = fh.read(200).strip()
+        return thread if _UUID.fullmatch(thread) else session_id
+    except (OSError, ValueError):
+        return session_id
+
+
 def codex_cli_home() -> str:
     """Codex CLI's OWN home: `CODEX_HOME`, else `~/.codex` — the rule
     `codex_health.config_dir` applies, for a reader that cannot import the

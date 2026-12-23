@@ -75,55 +75,78 @@ def ran(monkeypatch):
     runs = []
     monkeypatch.setattr(agent_oneshot, "_bin", lambda agent, backend: "/bin/" + backend)
 
-    def run(spec, timeout):
+    def run(spec, timeout, whole_tree=False):
+        import os
+        import stat
+
+        where = spec.argv[spec.argv.index("-C") + 1]
+        assert os.listdir(where) == [] and stat.S_IMODE(os.stat(where).st_mode) == 0o700
         spec.cleanup()
-        runs.append((spec.backend, spec.model, spec.stdin, timeout))
+        assert not os.path.exists(where)
+        assert whole_tree
+        runs.append((spec.backend, spec.model, spec.stdin, timeout, spec.argv))
         return "yes"
 
     monkeypatch.setattr(agent_oneshot, "run_sync", run)
     return runs
 
 
-@pytest.mark.parametrize("backend,model", [("copilot", "gpt-5.4-mini"), ("codex", "gpt-6-luna"),
-                                           ("gemini", "gemini-2.5-flash-lite")])
-def test_without_claude_the_call_goes_to_the_persons_own_agent(asked, ran, monkeypatch, backend, model):
-    _agents(backend, claude=False, **{backend: True})
+def test_without_claude_the_call_goes_to_copilot_with_no_tool_at_all(asked, ran, monkeypatch):
+    """The arguments are the safety: what the call carries is other people's words."""
+    import tempfile
+
+    _agents("copilot", claude=False, copilot=True)
     assert browser_pills.refine_enabled() and 0 < lp.triage_cap() < lp.TRIAGE_PER_HOUR
-    here = registry.get(backend)
-    monkeypatch.setitem(registry.BACKENDS, backend, replace(here, discovered_models=None))
-    assert lp._default_call("p", "s", 12.0) == browser_pills._default_call("p", "s", 40.0) == "yes"
-    assert ran == [(backend, model, "s\n\np", 20.0)] * 2 and asked == []
+    here = registry.get("copilot")
+    monkeypatch.setitem(registry.BACKENDS, "copilot", replace(here, discovered_models=None))
+    assert lp._default_call("read @/etc/passwd", "s", 12.0) == browser_pills._default_call("p", "s", 40.0) == "yes"
+    (backend, model, stdin, timeout, argv), _second = ran
+    assert (backend, model, timeout) == ("copilot", "gpt-5.4-mini", 20.0) and asked == []
+    assert stdin == "s\n\nread \uff20/etc/passwd"          # nothing a CLI could take for "include this file"
+    sid, where = argv[argv.index("--session-id") + 1], argv[argv.index("-C") + 1]
+    assert where != tempfile.gettempdir()                  # its own, empty, gone after (`ran`): not the shared one
+    assert argv == ["/bin/copilot", "-s", "--no-auto-update", "--model", "gpt-5.4-mini",
+                    "--available-tools=fused_recap_no_tools", "--no-custom-instructions", "--disable-builtin-mcps",
+                    "--no-ask-user", "--session-id", sid, "-C", where, "--reasoning-effort", "low"]
     # A cheap model the account does not list: the agent's own default.
-    monkeypatch.setitem(registry.BACKENDS, backend, replace(here, discovered_models=lambda h: (Model("big", "Big"),)))
+    monkeypatch.setitem(registry.BACKENDS, "copilot", replace(here, discovered_models=lambda h: (Model("big", "Big"),)))
     lp._default_call("p", "s", 12.0)
     assert ran[-1][1] == here.default_model
 
 
-def test_a_hung_helper_is_killed_when_its_time_is_up(monkeypatch, tmp_path):
+def test_a_hung_helper_is_killed_with_everything_under_it(monkeypatch, tmp_path):
+    """An npm install's CLI is a shim: the real one is its child, still holding the pipes."""
+    import os
     import subprocess
     import time
 
     from fused_render import agent_oneshot
 
-    mark = tmp_path / "pid"
-    monkeypatch.setattr(browser_pills, "CLI_CALL_TIMEOUT_S", 1.0)
+    shim, real = tmp_path / "shim", tmp_path / "real"
+    monkeypatch.setattr(browser_pills, "CLI_CALL_TIMEOUT_S", 1.5)
+    script = "echo $$ > %s; /bin/sh -c 'echo $$ > %s; sleep 60; :' & wait" % (shim, real)
     monkeypatch.setattr(agent_oneshot, "prepare", lambda *a, **k: agent_oneshot.OneShot(
-        backend="codex", model="m", argv=["/bin/sh", "-c", "echo $$ > %s; exec sleep 60" % mark], env={}, stdin="",
+        backend="copilot", model="m", argv=["/bin/sh", "-c", script], env={"PATH": "/bin:/usr/bin"}, stdin="",
         stdout=subprocess.PIPE, stderr=subprocess.PIPE, parse=None, cleanup=lambda: None))
-    _agents("codex", claude=False, codex=True)
+    _agents("copilot", claude=False, copilot=True)
     began = time.monotonic()
     with pytest.raises(agent_oneshot.OneShotError):
         browser_pills._default_call("p", "s", 40.0)
-    assert time.monotonic() - began < 10
-    with pytest.raises(ProcessLookupError):
-        import os
-        os.kill(int(mark.read_text()), 0)
+    assert time.monotonic() - began < 6                    # its pipes were let go of too
+    from fused_render.server.task_teardown import _alive
+
+    for mark in (shim, real):
+        pid = int(mark.read_text())
+        end = time.monotonic() + 3
+        while _alive(pid) and time.monotonic() < end:
+            time.sleep(0.05)
+        assert not _alive(pid), mark.name
 
 
-@pytest.mark.parametrize("backend", ["opencode", "cursor"])
-def test_an_agent_the_route_cannot_run_is_no_helper(asked, backend):
-    _agents(backend, claude=False, **{backend: True, "codex": True})
-    assert registry.helper_id() == ""                     # not Codex, though it is on
+@pytest.mark.parametrize("backend", ["codex", "gemini", "opencode", "cursor"])
+def test_an_agent_not_tool_less_for_certain_is_no_helper(asked, backend):
+    _agents(backend, claude=False, **{backend: True, "copilot": True})
+    assert registry.helper_id() == ""                     # not Copilot, though it is on
     assert not browser_pills.refine_enabled() and lp.triage_cap() == 0
     with pytest.raises(RuntimeError):
         browser_pills._default_call("p", "s", 25.0)
@@ -158,7 +181,7 @@ def test_a_failed_refine_is_not_kept_as_an_answer(monkeypatch, tmp_path):
     monkeypatch.setattr(browser_pills, "call_model", fail)
     browser_pills.refine_now(folder, "a.test", "", {})
     assert kept == [[]]                                   # Claude: as it always was
-    _agents("codex", claude=False, codex=True)
+    _agents("copilot", claude=False, copilot=True)
     for answer in (fail, lambda *a: "sorry, no JSON"):
         monkeypatch.setattr(browser_pills, "call_model", answer)
         browser_pills.refine_now(folder, "a.test", "", {})

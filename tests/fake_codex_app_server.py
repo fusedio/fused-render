@@ -275,6 +275,8 @@ def _serve(msg):
         _notify("thread/started", thread=_thread())
     elif method == "thread/resume" and LOG and os.path.exists(os.path.join(os.path.dirname(LOG), "refuse-resume")):
         _error(rid, -32600, "no rollout found")
+    elif method == "thread/resume" and LOG and _minted_without_a_turn(str(params.get("threadId") or "")):
+        _error(rid, -32600, "no rollout found for thread id " + str(params.get("threadId")))
     elif method == "thread/resume":
         THREAD_ID = str(params.get("threadId") or "")
         _reply(rid, {"thread": _thread(_replay_turns()), "model": DEFAULT_MODEL,
@@ -405,6 +407,19 @@ def _edit(turn_id, policy, sandbox):
     if decision == "acceptForSession":
         _session_ok.add(path)
     _item("item/completed", turn_id, dict(item, status=_settle(decision)))
+
+
+def _minted_without_a_turn(thread):
+    """As 0.163.0 keeps threads: one this fake minted (in this log, whichever process) exists on disk only from
+    its first turn. A thread from elsewhere is taken as recorded."""
+    minted = ran = False
+    with open(LOG, encoding="utf-8") as fh:
+        for line in fh:
+            sent = json.loads(line).get("sent") or {}
+            params = sent.get("params") or {}
+            minted = minted or (sent.get("method") == "thread/started" and params["thread"]["id"] == thread)
+            ran = ran or (sent.get("method") == "turn/started" and params.get("threadId") == thread)
+    return minted and not ran
 
 
 def _asked_mcp(turn_id, policy):

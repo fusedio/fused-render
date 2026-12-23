@@ -1034,6 +1034,58 @@ def test_erase_under_the_codex_root_takes_the_cli_rollouts_too(
     assert other.exists() and lookalike.exists()
 
 
+def test_erase_takes_the_rollout_of_a_thread_codex_knows_by_another_id(
+        tmp_path, claude_projects, codex_projects, codex_home, client):
+    """D1814: a thread started again before its first turn (`agent_roots.codex_thread`)."""
+    from fused_render.agent_backends import roots
+    target = tmp_path / "p"
+    target.mkdir()
+    _write_transcript(codex_projects, CODEX_SID, str(target), [_user("two")])
+    threads = os.path.join(roots.base_dir("codex"), "threads")
+    os.makedirs(threads, exist_ok=True)
+    with open(os.path.join(threads, CODEX_SID), "w") as fh:
+        fh.write(OTHER_SID)
+    renamed = _rollout(codex_home, "sessions", "2026/10/21", OTHER_SID)
+    r = client.post("/api/tasks/erase", headers=FUSED, json={"key": CODEX_SID})
+    assert r.status_code == 200, r.text
+    assert not renamed.exists() and os.listdir(threads) == []
+
+
+@pytest.mark.parametrize("junk", ["000000000000", "8b21-000000000000", "*", ""])
+def test_erase_with_a_junk_thread_id_touches_only_this_chats_files(
+        tmp_path, claude_projects, codex_projects, codex_home, client, junk):
+    from fused_render.agent_backends import roots
+    target = tmp_path / "p"
+    target.mkdir()
+    _write_transcript(codex_projects, CODEX_SID, str(target), [_user("two")])
+    threads = os.path.join(roots.base_dir("codex"), "threads")
+    os.makedirs(threads, exist_ok=True)
+    with open(os.path.join(threads, CODEX_SID), "w") as fh:
+        fh.write(junk)
+    mine = _rollout(codex_home, "sessions", "2026/10/21", CODEX_SID)
+    other = _rollout(codex_home, "sessions", "2026/10/21", OTHER_SID)     # its id ends as the junk does
+    r = client.post("/api/tasks/erase", headers=FUSED, json={"key": CODEX_SID})
+    assert r.status_code == 200, r.text
+    assert not mine.exists() and other.exists()
+
+
+def test_erase_never_follows_a_thread_id_that_is_another_chat(
+        tmp_path, claude_projects, codex_projects, codex_home, client):
+    from fused_render.agent_backends import roots
+    target = tmp_path / "p"
+    target.mkdir()
+    for sid in (CODEX_SID, OTHER_SID):
+        _write_transcript(codex_projects, sid, str(target), [_user("two")])
+    threads = os.path.join(roots.base_dir("codex"), "threads")
+    os.makedirs(threads, exist_ok=True)
+    with open(os.path.join(threads, CODEX_SID), "w") as fh:
+        fh.write(OTHER_SID)
+    other = _rollout(codex_home, "sessions", "2026/10/21", OTHER_SID)
+    r = client.post("/api/tasks/erase", headers=FUSED, json={"key": CODEX_SID})
+    assert r.status_code == 200, r.text
+    assert other.exists()
+
+
 def test_erase_of_a_claude_session_leaves_the_codex_rollouts_alone(
         tmp_path, claude_projects, codex_home, client):
     target = tmp_path / "p"
