@@ -58,7 +58,8 @@ function isMissingRoute(err: unknown): boolean {
 }
 
 function wire(): void {
-  if (wired || typeof window === "undefined") return;
+  // A stand-in window (unit tests render rows with one) has no listeners to add.
+  if (wired || typeof window === "undefined" || typeof window.addEventListener !== "function") return;
   wired = true;
   window.addEventListener("focus", () => void refreshProfiles());
   try {
