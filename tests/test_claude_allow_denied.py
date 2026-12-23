@@ -542,3 +542,47 @@ def test_denied_risk_without_a_score_is_failed(agent, tmp_path, monkeypatch):
 def test_denied_risk_refuses_a_call_the_classifier_did_not_refuse(agent, tmp_path):
     _write_run(agent, tmp_path, [_call("t1", "Bash", {"command": "ls"})])
     assert "error" in agent._denied_risk("chat1", "t1")
+
+
+def test_a_failed_denied_risk_read_is_tried_again_later(agent, tmp_path, monkeypatch):
+    _write_run(agent, tmp_path, [
+        _call("t1", "Bash", {"command": "ls"}), _result("t1", DENIAL % "[X]")])
+    answers = [None, "high"]
+
+    class Risk:
+        @staticmethod
+        def severity(tool, tool_input):
+            return answers.pop(0)
+
+        @staticmethod
+        def summary(tool, tool_input):
+            return "Does a thing."
+
+    monkeypatch.setattr(agent, "_risk_module", lambda: Risk)
+    agent._DENIED_RISK.clear()
+    assert _await_risk(agent, "chat1", "t1", "failed")["state"] == "failed"
+    # still inside the retry window: the failure stands
+    assert agent._denied_risk("chat1", "t1")["state"] == "failed"
+    agent._DENIED_RISK[("chat1", "t1")]["failed_at"] = 0
+    assert _await_risk(agent, "chat1", "t1")["severity"] == "high"
+
+
+def test_an_evicted_denied_risk_entry_does_not_kill_the_worker(agent, monkeypatch):
+    agent._DENIED_RISK.clear()
+    key = ("chat1", "t1")
+
+    class Risk:
+        @staticmethod
+        def severity(tool, tool_input):
+            agent._DENIED_RISK.clear()      # evicted while the model call was out
+            return "low"
+
+        @staticmethod
+        def summary(tool, tool_input):
+            return "x"
+
+    monkeypatch.setattr(agent, "_risk_module", lambda: Risk)
+    got = {"state": "pending", "severity": "", "summary": ""}
+    agent._DENIED_RISK[key] = got
+    agent._denied_risk_worker(got, "Bash", {"command": "ls"})
+    assert got["state"] == "ready"

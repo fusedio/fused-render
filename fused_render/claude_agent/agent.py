@@ -4488,8 +4488,17 @@ def _allow_denied(session_id: str, tool_use_id: str) -> dict:
 _DENIED_RISK: dict = {}
 
 
-def _denied_risk_worker(key: tuple, tool: str, tool_input: dict) -> None:
-    got = _DENIED_RISK[key]
+#: How long a failed read stands before a later request starts it again.
+_DENIED_RISK_RETRY_S = 10.0
+
+
+def _denied_risk_worker(got: dict, tool: str, tool_input: dict) -> None:
+    """Fills `got` (the entry itself, so an eviction from `_DENIED_RISK` while
+    the model call is out costs nothing)."""
+    def fail():
+        got["state"] = "failed"
+        got["failed_at"] = time.monotonic()
+
     try:
         risk = _risk_module()
         try:
@@ -4497,7 +4506,7 @@ def _denied_risk_worker(key: tuple, tool: str, tool_input: dict) -> None:
         except Exception:  # noqa: BLE001 — no score is the documented failure mode
             sev = None
         if not sev:
-            got["state"] = "failed"
+            fail()
             return
         got["severity"] = sev
         got["state"] = "severity"
@@ -4509,7 +4518,7 @@ def _denied_risk_worker(key: tuple, tool: str, tool_input: dict) -> None:
             got["summary"] = why
         got["state"] = "ready"
     except Exception:  # noqa: BLE001
-        got["state"] = "failed"
+        fail()
 
 
 def _denied_risk(session_id: str, tool_use_id: str) -> dict:
@@ -4523,14 +4532,15 @@ def _denied_risk(session_id: str, tool_use_id: str) -> dict:
     key = (session_id, tool_use_id)
     with _RISK_LOCK:
         got = _DENIED_RISK.get(key)
-        fresh = got is None
+        fresh = got is None or (got["state"] == "failed" and
+                                time.monotonic() - got.get("failed_at", 0) > _DENIED_RISK_RETRY_S)
         if fresh:
             got = _DENIED_RISK[key] = {"state": "pending", "severity": "", "summary": ""}
             while len(_DENIED_RISK) > 256:
                 _DENIED_RISK.pop(next(iter(_DENIED_RISK)))
     if fresh:
         try:
-            threading.Thread(target=_denied_risk_worker, args=(key, call[0], call[1]),
+            threading.Thread(target=_denied_risk_worker, args=(got, call[0], call[1]),
                              daemon=True, name="denied-risk").start()
         except RuntimeError:
             got["state"] = "failed"
