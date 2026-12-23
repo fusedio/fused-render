@@ -154,6 +154,16 @@ def remember_owner(owner, vid: str, chat=None) -> None:
             _CHATS.pop(gone, None)
 
 
+def view_moved(was: str, owner, vid: str) -> None:
+    """View ``was`` is ``owner``'s ``vid`` now (a reload, D1813): notes still
+    being written find the window, under either id."""
+    with _OWNERS_LOCK:
+        if was in _OWNERS:
+            _OWNERS[vid] = _OWNERS[was] = weakref.ref(owner)
+        if was in _CHATS:
+            _CHATS[vid] = _CHATS[was]
+
+
 def owner_of(vid: str):
     with _OWNERS_LOCK:
         ref = _OWNERS.get(vid)

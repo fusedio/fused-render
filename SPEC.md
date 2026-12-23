@@ -16020,7 +16020,12 @@ nothing of this section is drawn.
   picks; the files are uploaded to the server and dropped with the tab),
   downloads into ~/Downloads (the native hosts' press rules), popups and `target=_blank` as
   tabs keeping their opener, page zoom, a right-click menu, comment rounds.
-  A dropped connection makes every tab again on its last address. *Sound* is
+  *A reload* of the app's page in the reader's browser, or a dropped
+  connection, goes on with the same pages (history, scroll, typing, zoom): the
+  server keeps a gone window's pages ten seconds, those of tabs not shown again
+  yet ten minutes. After a server restart each tab is made again on its last
+  address; meanwhile it says it is not connected. A Chrome that cannot start
+  says why where the page would be. *Sound* is
   the page's own, out of that computer's speakers: it goes on while another
   tab is shown and ends with the tab. *Not.* Screen sharing (its BT-36
   capability is false: refused, no control or row for it), location, clipboard
@@ -16040,7 +16045,9 @@ nothing of this section is drawn.
   it can use the browser signed in as the reader. The bots' Chrome is the
   same. The fix, `--remote-debugging-pipe`, is not built. *Settings.* The Browser row
   is drawn there; with no such browser installed it is off and says so; one
-  Fused Render per home runs them at a time.
+  Fused Render per home runs them at a time. A profile takes about 110 MB of
+  Chrome's own lists (Safe Browsing, revocation) on disk; its AI models are not
+  fetched.
 - **BT-40 Every agent.** Codex, Gemini and OpenCode chats have the browser
   and call tools as Copilot's and Cursor's do: the same tool server, the same
   words in their instructions, the same pills and refusals (an expert's

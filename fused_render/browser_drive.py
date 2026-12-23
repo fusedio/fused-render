@@ -175,7 +175,8 @@ NO_WINDOW = ("No Fused Render window with browser tabs is open. Ask the person t
 MARK_TAIL_S = 4.0
 GONE = ("The browser tab this chat was using is gone. Call browser_open to "
         "open a page in a new one.")
-RECONNECTING = "The app's window is reconnecting: try again in a few seconds."
+RECONNECTING = ("The app's window is reconnecting or was just reloaded, and this chat's tab is not drawn "
+                "again yet: try again in a few seconds, or call browser_open for a new one.")
 PERSON_HEAD = "Since your last action the person:"
 PERSON_TAIL = "The snapshot below is the page as it is now."
 STALE_AFTER_PERSON = "Your ref was from the earlier page; choose again from this snapshot."
@@ -1153,8 +1154,8 @@ def _bound_tab(main, chat: str, op: str) -> "_Tab | None":
     if owner is not None and main(lambda: owner.has_view(held[1])):
         return _Tab(owner, held[1], main)
     away = getattr(held[0], "away", None)
-    if away is not None and away():
-        raise Refused(RECONNECTING, 503)  # its window's connection dropped a moment ago: not gone
+    if away is not None and away() and (op != "open" or main(_front_window) is None):
+        raise Refused(RECONNECTING, 503)  # its window dropped or was reloaded: not gone
     _BOUND.pop(chat, None)
     _LOST.add(chat)
     if op != "open":
@@ -1184,14 +1185,25 @@ def _another_chats(tab: "_Tab", chat: str) -> bool:
     return bool(other) and other != chat
 
 
+def view_moved(was: str, owner, vid: str) -> None:
+    """The page of view ``was`` is ``owner``'s ``vid`` now (a Chrome-backed
+    window reloaded, D1813): its chat goes with it."""
+    for c, held in list(_BOUND.items()):
+        if held[1] == was:
+            _BOUND[c] = (owner.ref(vid), vid)
+    for c, held_vid in list(_GIVEN.items()):
+        if held_vid == was:
+            _GIVEN[c] = vid
+
+
 def _bind(chat: str, tab: "_Tab") -> None:
     if not chat:
         return
     import weakref
 
     _BOUND.pop(chat, None)
-    ref = getattr(tab.owner, "ref", None)  # a Chrome-backed window outlives its socket (D1813)
-    _BOUND[chat] = (ref() if ref else weakref.ref(tab.owner), tab.vid)
+    ref = getattr(tab.owner, "ref", None)  # a Chrome-backed tab outlives its window's socket (D1813)
+    _BOUND[chat] = (ref(tab.vid) if ref else weakref.ref(tab.owner), tab.vid)
     _TAKEN.discard(chat)
     _LOST.discard(chat)
     while len(_BOUND) > MAX_BOUND:

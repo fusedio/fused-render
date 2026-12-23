@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { endedMarks, stateAgain } from "./browser-chrome";
+import { claimLeft, endedMarks, stateAgain } from "./browser-chrome";
 import type { BrowserSyncView } from "./browser-native";
 
 const view = (id: string, url: string | null): BrowserSyncView => ({ id, url, rect: null, holes: [], block: false, dim: null });
@@ -20,4 +20,22 @@ test("a dropped connection takes every mark off: nothing listens or captures beh
   ]);
   expect(endedMarks(["w1"])[0]).toMatchObject({ state: "off" });
   expect(endedMarks(["w1"])[1]).toMatchObject({ camera: false, microphone: false });
+});
+
+test("after a reload each tab is the page it was: same profile, same address, each once", () => {
+  const A = "bp_00000000000a";
+  const B = "bp_00000000000b";
+  const u = "https://example.com/";
+  const left = [
+    { id: "w1", url: u, profile: A },
+    { id: "w2", url: u, profile: B },
+    { id: "w3", url: u, profile: A },
+    { id: "p1", url: null, profile: A },
+  ];
+  const { claims, rest } = claimLeft(
+    [{ id: "n1", url: u, profile: B }, { id: "n2", url: u, profile: A }, { id: "n3", url: "https://other.test/", profile: A }, { id: "p1", url: null }],
+    left,
+  );
+  expect(claims).toEqual({ n1: "w2", n2: "w1", p1: "p1" });
+  expect(rest.map((p) => p.id)).toEqual(["w3"]);
 });

@@ -5,7 +5,12 @@ from __future__ import annotations
 import base64
 import json
 import os
+import signal
+import subprocess
+import sys
 import threading
+import time
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -164,6 +169,7 @@ def test_the_launch_is_headless_with_sound_and_closed_to_web_pages(home, monkeyp
     assert "--headless=new" in args and "--mute-audio" not in args
     assert not any(a.startswith(("--remote-allow-origins", "--remote-debugging-address")) for a in args)
     assert f"--user-data-dir={bc.store_dir(PID)}/profile" in args
+    assert any(a.startswith("--disable-features=") and "OnDeviceModel" in a for a in args)
     assert "--deny-permission-prompts" in args and "--auto-reject-capture" in args
     assert bc.TabsProcess.GRANTS == ()
     monkeypatch.setenv(bc.MUTE_ENV, "1")
@@ -225,15 +231,19 @@ def test_the_upload_refuses_the_same_people(home):
 
 # ---- the controller over DevTools ----------------------------------------------------------
 
-def test_a_tab_is_made_on_its_address_guarded_before_it_runs(rig):
+def test_a_tab_is_guarded_before_it_goes_to_its_address(rig):
     rig.sync("w1")
-    assert rig.cdp.of("Target.createTarget") == [{"url": WEB, "newWindow": True}]
+    # Never made on it: that request would go out before the guard stands.
+    assert rig.cdp.of("Target.createTarget") == [{"url": "about:blank", "newWindow": True}]
     rig.came("T1")
     order = [m for m, _p, s in rig.cdp.sent if s == "ST1"]
-    assert order.index("Fetch.enable") < order.index("Runtime.runIfWaitingForDebugger")
+    assert order.index("Fetch.enable") < order.index("Runtime.runIfWaitingForDebugger") < order.index("Page.navigate")
+    assert rig.cdp.of("Page.navigate") == [{"url": WEB}]
     assert rig.cdp.of("Emulation.setDeviceMetricsOverride") == [
         {"width": 800, "height": 600, "deviceScaleFactor": 2.0, "mobile": False}]
-    assert not rig.cdp.of("Page.navigate")
+    for _ in range(2):
+        rig.event("T1", "Page.frameNavigated", frame={"id": "T1", "url": WEB})
+    assert len(rig.cdp.of("Page.resetNavigationHistory")) == 1  # once: no blank page behind the first
     rig.sync()  # its tab closed
     assert rig.cdp.of("Target.closeTarget") == [{"targetId": "T1"}]
 
@@ -361,7 +371,9 @@ def test_chrome_going_away_is_a_crash_its_tabs_can_reload_from(rig):
     assert rig.events[-1] == {"type": "crash", "id": "w1"}
     rig.chrome.cdp = FakeCdp()
     rig.send(op="nav", id="w1", do="reload")
-    assert rig.chrome.cdp.of("Target.createTarget") == [{"url": WEB, "newWindow": True}]
+    assert len(rig.chrome.cdp.of("Target.createTarget")) == 1
+    rig.came("T1")
+    assert rig.chrome.cdp.of("Page.navigate") == [{"url": WEB}]
 
 
 def test_a_refused_leave_puts_the_bar_back(rig):
@@ -388,7 +400,7 @@ def test_a_probe_runs_in_a_world_of_the_apps_own(rig):
     rig.tell("w1", viewer, t="eval", n=2, js="1", main=True)
     assert [p.get("contextId") for p in rig.cdp.of("Runtime.evaluate")] == [9, None]
     assert got[-1] == {"t": "reply", "n": 2, "r": {"type": "string", "value": "pointer"}}
-    rig.cdp.answers["Runtime.evaluate"] = {"result": {"type": "string", "value": "x" * (bc.MAX_TELL + 1)}}
+    rig.cdp.answers["Runtime.evaluate"] = {"result": {"type": "string", "value": "x" * bc.MAX_TELL}}
     rig.tell("w1", viewer, t="eval", n=3, js="1")
     assert got[-1] == {"t": "reply", "n": 3, "r": None}
 
@@ -483,10 +495,7 @@ class FakeProc:
     def session(self):
         return {"port": 1} if self.up else None
 
-    def running(self):
-        return self.up
-
-    def quit(self):
+    def quit(self, sure=False):
         self.quits += 1
         self.up = self.up and not self.obeys
         return not self.up
@@ -535,16 +544,97 @@ def test_the_end_of_a_server_removes_the_files_it_was_given(home):
     assert not os.path.exists(folder) and bc._OWNER["fh"] is None
 
 
-def test_a_session_file_that_names_somebody_elses_port_stops_nothing(home, monkeypatch):
-    """A stale pid or port can be another program's by now."""
+@pytest.fixture
+def left(home):
+    """A profile's process object, and a stand-in for the Chrome a killed
+    server left on it: a real process with that command line."""
     proc = bc.TabsProcess(bc.store_dir(PID))
     os.makedirs(proc.cache_dir)
     os.makedirs(proc.profile)
-    open(proc.session_path, "w").write(json.dumps({"port": 5, "pid": 1}))
-    open(proc.profile + "/DevToolsActivePort", "w").write("5\n/devtools/browser/mine")
+    running = []
+
+    def run(profile=proc.profile, *more):
+        p = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)", f"--user-data-dir={profile}",
+                              "--headless=new", *more])
+        running.append(p)
+        threading.Thread(target=p.wait, daemon=True).start()  # reaped at once, as an orphan is
+        return p
+
+    yield proc, run
+    for p in running:
+        p.kill()
+
+
+def _write(path, text):
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(text)
+
+
+def test_a_session_file_that_names_somebody_elses_port_or_pid_stops_nobody(left, monkeypatch):
+    proc, run = left
+    other = run(proc.profile + "-other")
+    _write(proc.session_path, json.dumps({"port": 5, "pid": other.pid}))
+    _write(os.path.join(proc.profile, "DevToolsActivePort"), "5\n/devtools/browser/mine")
     monkeypatch.setattr(bc.bots_browser, "_http", lambda *_a: {"webSocketDebuggerUrl": "ws://127.0.0.1:5/devtools/browser/theirs"})
     monkeypatch.setattr(proc, "stop", lambda **_k: pytest.fail("stopped a stranger"))
-    assert proc.running() is False and proc.quit() is True and proc.session() is None
+    assert proc.quit() is True and proc.session() is None and other.poll() is None
+
+
+@pytest.mark.parametrize("frozen", [False, pytest.param(True, marks=pytest.mark.skipif(sys.platform == "win32", reason="no SIGSTOP"))])
+def test_a_chrome_that_does_not_answer_is_still_ended(left, frozen):
+    """N2: busy, or stopped; its helpers are not taken for it."""
+    proc, run = left
+    chrome, helper = run(), run(proc.profile, "--type=renderer")
+    _write(proc.session_path, json.dumps({"port": 1, "pid": chrome.pid}))
+    if frozen:
+        os.kill(chrome.pid, signal.SIGSTOP)
+    assert bc.holders(proc.profile) == [chrome.pid]
+    assert proc.quit() is True and bc.holders(proc.profile) == []
+    assert helper.poll() is None and proc.session() is None
+
+
+def test_a_chrome_no_file_names_is_found_when_it_must_be(left):
+    """N2: the server died between the launch and the session file."""
+    proc, run = left
+    run()
+    proc.launched(12345)
+    assert proc.quit() is True and bc.holders(proc.profile) == []
+    run()
+    assert proc.quit(sure=True) is True and bc.holders(proc.profile) == []
+
+
+def test_not_knowing_is_a_no_and_forgets_nothing(left, monkeypatch):
+    proc, _run = left
+    _write(proc.session_path, json.dumps({"port": 1, "pid": 1}))
+    monkeypatch.setattr(bc, "_command_lines", lambda: None)
+    assert proc.quit() is False and proc.session() is not None
+    host = bc.Host()
+    host._procs[PID] = proc
+    assert host.forget_profile(PID) is False and os.path.isdir(proc.profile)
+
+
+def test_a_profile_is_not_reported_deleted_while_its_browser_stays(home, monkeypatch):
+    browser_profiles.ensure_default()
+    row, _err = browser_profiles.create("Second")
+    monkeypatch.setattr(bc.HOST, "forget_profile", lambda _pid: False)
+    out, error, status = browser_profiles.delete(row["id"])
+    assert out is None and status == 500 and "not deleted" in error
+    assert os.path.isdir(row["path"]) and browser_profiles.get(row["id"]) is not None
+
+
+def test_the_sweep_leaves_a_profile_a_tab_opened_in_meanwhile(home):
+    """N4."""
+    root = home / "home" / "browser_chrome"
+    a, b = "bp_00000000000a", "bp_00000000000b"
+    for pid in (a, b):
+        (root / pid).mkdir(parents=True)
+    host = bc.Host()
+    procs = {pid: FakeProc() for pid in (a, b)}
+    host._procs.update(procs)
+    for pid, other in ((a, b), (b, a)):  # while the first of the two ends, a tab opens in the other
+        procs[pid].quit = lambda sure=False, end=procs[pid].quit, o=other: (host.chromes.update({o: "opened"}), end())[1]
+    host.startup()
+    assert sorted(p.quits for p in procs.values()) == [0, 1]
 
 
 def test_a_chrome_is_not_started_once_the_switch_went_off(home):
@@ -558,11 +648,11 @@ def test_a_chrome_is_not_started_once_the_switch_went_off(home):
     assert proc.started == 0
 
 
-def test_a_message_too_big_is_dropped_and_the_next_one_read(monkeypatch):
-    """L4."""
-    monkeypatch.setattr(bc, "MAX_CDP", 10)
+def _socket(*frames):
     ws = bc._Socket.__new__(bc._Socket)
-    data = bytearray(b"\x81\x0c" + b"x" * 12 + b"\x01\x06" + b"y" * 6 + b"\x80\x06" + b"y" * 6 + b"\x81\x02{}" + b"\x81\x03abc")
+    data = bytearray()
+    for fin, op, body in frames:
+        data += bytes([(0x80 if fin else 0) | op, 126]) + len(body).to_bytes(2, "big") + body
 
     def take(n):
         out = bytes(data[:n])
@@ -570,4 +660,250 @@ def test_a_message_too_big_is_dropped_and_the_next_one_read(monkeypatch):
         return out
 
     ws._recv_exact = take
-    assert [ws.recv() for _ in range(4)] == ["{}", "{}", "{}", "abc"]
+    return ws
+
+
+def test_a_message_too_big_leaves_its_name_and_the_next_is_read(monkeypatch):
+    """L4, N1: an answer becomes an error for its call; an event its name,
+    request and session, taken from Chrome's own words at the two ends."""
+    monkeypatch.setattr(bc, "MAX_CDP", 9000)
+    fill = b"x" * 9000 + b'"sessionId":"FAKE"}'
+    ws = _socket((1, 1, b'{"id":7,"result":{"v":"' + fill + b'"}}'),
+                 (0, 1, b'{"method":"Fetch.requestPaused","params":{"requestId":"r.1","u":"'), (0, 0, fill), (1, 0, b'"},"sessionId":"S1"}'),
+                 (1, 1, b'{"ok":1}'))
+    assert json.loads(ws.recv()) == {"id": 7, "error": {"message": "the answer is too big"}}
+    assert json.loads(ws.recv()) == {"dropped": "Fetch.requestPaused", "request": "r.1", "sessionId": "S1"}
+    assert ws.recv() == '{"ok":1}'
+
+
+def test_no_caller_and_no_request_is_left_waiting_for_a_dropped_message(monkeypatch):
+    """N1."""
+    said = [json.dumps({"id": 1, "error": {"message": "the answer is too big"}}),
+            json.dumps({"dropped": "Fetch.requestPaused", "request": "r.1", "sessionId": "S1"}),
+            json.dumps({"dropped": "Page.javascriptDialogOpening", "request": None, "sessionId": "S1"})]
+    sent, go = [], threading.Event()
+
+    class Ws:
+        class sock:
+            settimeout = setsockopt = shutdown = staticmethod(lambda *_a: None)
+
+        def __init__(self, *_a, **_k): ...
+
+        def recv(self):
+            go.wait(5)
+            if not said:
+                raise RuntimeError("closed")
+            return said.pop(0)
+
+        def send(self, text):
+            sent.append(json.loads(text))
+
+        def close(self): ...
+
+    monkeypatch.setattr(bc, "_Socket", Ws)
+    loop, answers, closed = StepLoop(), [], threading.Event()
+    cdp = bc.Cdp("ws://x", loop, None, None, closed.set)
+    cdp.call("Page.getNavigationHistory", None, "S1", lambda r, e: answers.append((r, e)))
+    go.set()
+    for _ in range(200):
+        loop.run()
+        if closed.is_set():
+            break
+        time.sleep(0.01)
+    assert answers == [(None, "the answer is too big")]
+    assert [(m["method"], m["sessionId"]) for m in sent[1:]] == [("Fetch.failRequest", "S1"), ("Page.handleJavaScriptDialog", "S1")]
+    assert sent[1]["params"]["requestId"] == "r.1"
+
+
+def test_a_refused_leave_puts_the_bar_back_with_no_help_from_chrome(rig):
+    """N1: the history's answer never comes."""
+    rig.sync("w1")
+    rig.came("T1")
+    rig.event("T1", "Page.frameNavigated", frame={"id": "T1", "url": WEB})
+    rig.event("T1", "Page.navigatedWithinDocument", frameId="T1", url=WEB + "deep")
+    rig.event("T1", "Page.frameStoppedLoading", frameId="T1")
+    rig.cdp.answers["Page.navigate"] = {"errorText": "net::ERR_ABORTED"}
+    real, before = rig.cdp.call, len(rig.events)
+
+    def deaf(method, params=None, session=None, done=None):
+        real(method, params, session, None if method == "Page.getNavigationHistory" else done)
+
+    rig.cdp.call = deaf
+    rig.send(op="nav", id="w1", do="load", url="https://bank.example/")
+    states = [e for e in rig.events[before:] if e["type"] == "state"]
+    assert (states[-1]["url"], states[-1]["loading"]) == (WEB + "deep", False)
+
+
+def test_titles_go_on_after_a_failed_answer(rig):
+    rig.sync("w1")
+    rig.came("T1")
+    real = rig.cdp.call
+    rig.cdp.call = lambda m, p=None, s=None, d=None: d(None, "the answer is too big") if m == "Target.getTargets" else real(m, p, s, d)
+    rig.host.loop.later.clear()
+    rig.chrome._titles()
+    assert rig.host.loop.later == [rig.chrome._titles]
+
+
+def test_a_large_selection_in_any_script_is_delivered(rig):
+    """N3: measured as it travels, not as six bytes a character."""
+    rig.sync("w1")
+    rig.came("T1")
+    viewer, got = rig.view("w1")
+    text = "漢" * 1_000_000
+    rig.cdp.answers["Runtime.evaluate"] = {"result": {"type": "object", "value": {"long": False, "t": text}}}
+    rig.tell("w1", viewer, t="eval", n=1, js="1")
+    assert got[-1]["r"]["value"]["t"] == text
+
+
+def test_the_blank_page_a_tab_starts_on_never_speaks_for_it(rig):
+    """The bar keeps the address asked for while it loads, and is only ever
+    put on it for good by a commit."""
+    rig.sync("w1")
+    rig.came("T1")
+    rig.event("T1", "Page.frameStoppedLoading", frameId="T1")
+    page = rig.host.page_of("w1")
+    assert page.loading and page.url == WEB and page.at == ""
+    rig.event("T1", "Page.frameStartedNavigating", frameId="T1", navigationType="differentDocument")
+    rig.event("T1", "Page.frameStoppedLoading", frameId="T1")  # stopped before it came: a blank tab
+    assert not page.loading and rig.events[-1]["url"] == "about:blank"
+
+
+def test_a_history_too_big_is_asked_once_and_moves_are_still_told(rig):
+    rig.sync("w1")
+    rig.came("T1")
+    rig.event("T1", "Page.frameNavigated", frame={"id": "T1", "url": WEB})
+    rig.event("T1", "Page.frameStoppedLoading", frameId="T1")
+    real = rig.cdp.call
+    asked = []
+
+    def big(m, p=None, s=None, d=None):
+        if m == "Page.getNavigationHistory":
+            asked.append(m)
+            d(None, bc.TOO_BIG)
+        else:
+            real(m, p, s, d)
+
+    rig.cdp.call = big
+    for n in range(5):
+        rig.event("T1", "Page.navigatedWithinDocument", frameId="T1", url=f"{WEB}{n}")
+    assert len(asked) == 1 and rig.events[-1]["url"] == WEB + "4" and rig.events[-1]["back"] is True
+    rig.event("T1", "Page.frameNavigated", frame={"id": "T1", "url": "https://other.example/"})
+    assert len(asked) == 2
+
+
+def test_a_refusal_is_never_kept_as_the_persons_own(rig):
+    cdp = FakeCdp()
+    rig.chrome.proc = SimpleNamespace(cache_dir="/no/such/folder")
+    rig.chrome._up(cdp)
+    asked = cdp.of("Browser.setPermission")
+    assert {p["permission"]["name"] for p in asked} >= {"camera", "microphone", "geolocation"}
+    assert all(p["setting"] == "prompt" and "origin" not in p for p in asked)
+
+
+def test_a_crash_on_the_way_keeps_the_address_for_the_reload(rig):
+    rig.sync("w1")
+    rig.came("T1")
+    rig.cdp.answers["Page.getNavigationHistory"] = {"currentIndex": 0, "entries": [{"id": 1, "url": "about:blank", "title": "about:blank"}]}
+    rig.event("T1", "Inspector.targetCrashed")
+    assert rig.cdp.of("Page.navigate") == [{"url": WEB}] * 2 and not any(e["type"] == "crash" for e in rig.events)
+    rig.event("T1", "Inspector.targetCrashed")  # and again: told
+    rig.event("T1", "Page.frameStoppedLoading", frameId="T1")
+    assert {"type": "crash", "id": "w1"} in rig.events and rig.events[-1]["url"] == WEB
+    rig.send(op="nav", id="w1", do="reload")
+    assert rig.cdp.of("Page.navigate") == [{"url": WEB}] * 3
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="no fork there")
+def test_chrome_is_spawned_never_forked_in_a_session_of_its_own(left, monkeypatch):
+    """R5-2: with libproj loaded a fork dies before it is Chrome."""
+    from test_git_posix_spawn import assert_posix_spawnable
+
+    proc, _run = left
+    real = subprocess.Popen
+    monkeypatch.setattr(subprocess, "Popen", lambda *_a, **_k: pytest.fail("a Popen may fork"))
+    child = proc.spawn([sys.executable, "-c", "import time; time.sleep(60)"])
+    try:
+        assert os.getsid(child.pid) == child.pid != os.getsid(0) and child.poll() is None
+        with pytest.raises(subprocess.TimeoutExpired):
+            child.wait(0.05)
+        os.killpg(child.pid, signal.SIGTERM)
+        assert child.wait(5) == -signal.SIGTERM == child.poll()
+    finally:
+        child.kill()
+    monkeypatch.setattr(subprocess, "Popen", real)
+    # The two other processes of this host, by the rule's own check.
+    ran = []
+
+    def run(argv, **kwargs):
+        ran.append(argv[0])
+        assert_posix_spawnable(argv, kwargs, "browser_chrome")
+        return SimpleNamespace(returncode=0, stdout="")
+
+    monkeypatch.setattr(bc.subprocess, "run", run)
+    bc.user_agent("/some/chrome")
+    monkeypatch.setattr(bc.sys, "platform", "darwin")
+    bc._command_lines()
+    assert ran == ["/some/chrome", "/bin/ps"]
+
+
+def test_a_reloaded_window_goes_on_with_its_pages(rig):
+    """R5-4: Back, the zoom and the page itself outlive the window's document."""
+    host, second = rig.host, "c" * 32
+    rig.sync("w1")
+    rig.came("T1")
+    rig.cdp.answers["Page.getNavigationHistory"] = {"currentIndex": 1, "entries": [{"id": 1, "url": "https://a.example/"}, {"id": 2, "url": WEB, "title": "E"}]}
+    rig.event("T1", "Page.frameNavigated", frame={"id": "T1", "url": WEB})
+    rig.event("T1", "Page.frameStoppedLoading", frameId="T1")
+    rig.send(op="nav", id="w1", do="zoom_in")
+    page = host.page_of("w1")
+    host.close_window(TOKEN)
+    host.loop.run()
+    assert not page.gone and not page.shown
+    events: list[dict] = []
+    host.open_window(second, 1777, events.append, lambda: None)
+
+    def say(body):
+        host.window_message(second, json.dumps(body, separators=(",", ":")))
+        host.loop.run()
+
+    say({"op": "adopt", "from": TOKEN})  # before the hello: nothing
+    assert TOKEN in host.parked
+    say({"op": "hello", "v": 1, "keys": []})
+    say({"op": "adopt", "from": "d" * 32})
+    assert TOKEN in host.parked  # only its own token
+    say({"op": "adopt", "from": TOKEN})
+    say({"op": "adopt", "views": {"n1": "w1", "n2": "nobody"}})
+    say({"op": "sync", "dpr": 1, "views": [{"id": "n1", "url": WEB, "rect": [0, 0, 500, 400]}]})
+    assert host.page_of("n1", second) is page and rig.cdp.made == 1 and page.zoom == 1.1 and page.shown
+    state = [e for e in events if e["type"] == "state"][-1]
+    assert (state["id"], state["url"], state["title"], state["back"], state["loading"]) == ("n1", WEB, "E", True, False)
+    rig.event("T1", "Page.navigatedWithinDocument", frameId="T1", url=WEB + "#x")
+    assert events[-1]["id"] == "n1"
+
+
+def test_pages_nobody_came_back_for_are_closed(rig):
+    rig.sync("w1", "w2")
+    rig.came("T1")
+    rig.came("T2")
+    rig.host.loop.later.clear()
+    rig.host.close_window(TOKEN)
+    rig.host.loop.run()
+    assert not rig.cdp.of("Target.closeTarget")
+    for fn in list(rig.host.loop.later):
+        fn()
+    assert {p["targetId"] for p in rig.cdp.of("Target.closeTarget")} == {"T1", "T2"} and not rig.host.parked
+
+
+def test_a_chrome_that_cannot_start_says_why(home, monkeypatch, rig):
+    """S2."""
+    rig.sync("w1")
+    rig.came("T1")
+    rig.chrome.cdp = None
+    rig.chrome.proc = FakeProc(up=False)
+    for setup, why in ((lambda: None, bc.NOT_STARTED),
+                       (lambda: setattr(rig.chrome.proc, "quit", lambda sure=False: False), bc.STILL_HELD),
+                       (lambda: monkeypatch.setattr(bc.bots_browser, "found_chrome", lambda: None), bc.NO_CHROME)):
+        setup()
+        rig.chrome._boot()
+        rig.host.loop.run()
+        assert {"type": "fail", "id": "w1", "url": WEB, "code": -2, "text": why} in rig.events

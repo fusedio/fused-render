@@ -112,29 +112,32 @@ class ShellMic:
 
 
 class WindowRef:
-    """The window a chat is bound to, by its shell document: still found when
-    its socket dropped and the same document came back."""
+    """The window that has view ``vid`` now, for a chat bound to it. View ids
+    are this host's own, never used twice: a window whose socket dropped and
+    came back with that view is still the chat's."""
 
-    #: How long a document has to come back before its tabs count as closed.
+    #: How long a view that went with its window (`window_gone`) may be made
+    #: again before it counts as closed.
     AWAY_S = 10.0
 
-    def __init__(self, tabs) -> None:
-        self._host, self._token, self._doc = tabs.host, tabs.token, tabs.doc
-
-    def _window(self):
-        return next((t for t in list(self._host.windows.values())
-                     if t.token == self._token or (self._doc and t.doc == self._doc)), None)
+    def __init__(self, host, vid: str) -> None:
+        self._host, self._vid = host, vid
 
     def __call__(self):
-        tabs = self._window()
-        return tabs if tabs is not None and tabs.synced else None
+        return next((t for t in list(self._host.windows.values()) if self._vid in t._views), None)
 
     def away(self) -> bool:
-        """Dropped a moment ago, or back but its tabs not said yet?"""
-        if self() is not None:
-            return False
-        left = self._host.left.get(self._doc) if self._doc else None
-        return left is not None and time.monotonic() - left < self.AWAY_S
+        """Not closed, only not drawn again yet: its window is reconnecting,
+        or its page was reloaded."""
+        tabs = self()
+        if tabs is not None:
+            entry = tabs._views.get(self._vid)
+            return entry is not None and entry.deadline is not None
+        if any(self._vid in t.left for t in list(self._host.windows.values())):
+            return True
+        if any(self._vid in t._views or self._vid in t.left for t in list(self._host.parked.values())):
+            return True
+        return time.monotonic() - self._host.dropped.get(self._vid, -1e9) < self.AWAY_S
 
 
 class ClaudeSide:
@@ -180,6 +183,33 @@ class ClaudeSide:
         if listen is not None and vid in self._views:
             listen.view_closed(self, vid)  # its switch goes off with it, for good
         super()._close(vid)
+
+    def window_gone(self) -> None:
+        """The window's socket ended. Its pages wait for a reload to draw them
+        again (`ChromeTabs.park`), but nothing hears or sees meanwhile: every
+        tab stops listening, and a page that was let to the camera or the
+        microphone is closed at once (made again on its address if the window
+        comes back)."""
+        listen = sys.modules.get("fused_render.browser_listen")
+        now = time.monotonic()
+        self.host.dropped = {v: t for v, t in self.host.dropped.items() if now - t < WindowRef.AWAY_S}
+        for vid, entry in list(self._views.items()):
+            if listen is not None and listen.session_of(self, vid) is not None:
+                listen.view_closed(self, vid)
+                entry.handle.call("Runtime.evaluate", {"expression": listen.STOP_JS})
+            if entry.handle.media_given:
+                self.host.dropped[vid] = now
+                self._close(vid)
+
+    def view_moved(self, was: str, vid: str) -> None:
+        """After a reload the page of view ``was`` is this window's ``vid``:
+        so are the chat bound to it and a call's notes still being written."""
+        drive = sys.modules.get("fused_render.browser_drive")
+        if drive is not None:
+            drive.view_moved(was, self, vid)
+        calls = sys.modules.get("fused_render.browser_call_chat")
+        if calls is not None:
+            calls.view_moved(was, self, vid)
 
     def mic_source(self, vid: str, feed, opened, lost) -> ShellMic:
         return ShellMic(self, vid, feed, opened, lost)

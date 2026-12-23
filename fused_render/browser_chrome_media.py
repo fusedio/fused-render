@@ -187,6 +187,7 @@ class MediaSide:
 
         def reply(ok: bool) -> None:
             page.media_asking.discard((session, ctx, n))
+            page.media_given = page.media_given or ok
             page.call("Runtime.evaluate", {"expression": "window[%s](%d, %s)" % (json.dumps(_ANSWER), n, json.dumps(ok)),
                                            "contextId": ctx}, session=session)
 

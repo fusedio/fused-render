@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { answersAsk, ASK_GUARD_MS, askTitle, boxInSlot, copiedOf, cursorOf, hitOf, isExternalLink, MAX_OPTIONS, navKey, pagePoint, pointedOf, readFrame } from "./chrome-stream-lib";
+import { answersAsk, ASK_GUARD_MS, askTitle, boxInSlot, copiedOf, cursorOf, hitOf, isExternalLink, MAX_OPTIONS, navKey, pagePoint, pointedOf, readFrame, MAX_COPY, selectionOf } from "./chrome-stream-lib";
 
 const frame = (head: string, body: number[]): ArrayBuffer => {
   const h = new TextEncoder().encode(head);
@@ -75,7 +75,7 @@ test("only a picker's own types are laid over the page, and a select is cut to s
 test("a link and a copy are taken only in the shape they should have", () => {
   expect(pointedOf({ href: "javascript:alert(1)", sel: 5, edit: "yes" })).toEqual({ href: null, sel: "", edit: false });
   expect(pointedOf({ href: "https://example.com/", sel: "a", edit: true })).toEqual({ href: "https://example.com/", sel: "a", edit: true });
-  expect(copiedOf({ n: 2, text: "hi" })).toEqual({ n: 2, text: "hi" });
+  expect(copiedOf({ n: 2, text: "hi" })).toEqual({ n: 2, text: "hi", long: false });
   expect(copiedOf({ n: "2", text: "hi" })).toBeNull();
 });
 
@@ -84,4 +84,11 @@ test("a press begun before a permission question has stood a while does not answ
   expect(answersAsk(1000, 990)).toBe(false); // already down when it came
   expect(answersAsk(1000, 1000 + ASK_GUARD_MS - 1)).toBe(false); // the second of a double click
   expect(answersAsk(1000, 1000 + ASK_GUARD_MS)).toBe(true);
+});
+
+test("a selection is known whole, too long, or not known", () => {
+  expect(selectionOf({ long: false, t: "漢字" })).toEqual({ long: false, t: "漢字" });
+  expect(selectionOf({ long: true, t: "" })?.long).toBe(true);
+  expect(selectionOf({ long: false, t: "x".repeat(MAX_COPY + 1) })?.long).toBe(true);
+  for (const lost of [null, undefined, "text", { long: false }]) expect(selectionOf(lost)).toBeNull();
 });

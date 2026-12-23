@@ -8,9 +8,13 @@
 // The one thing that is new is the picture: each tab's page opens a stream of
 // its own (`chromeStreamAt`, shell/workspace/browser/ChromeStream.tsx).
 //
-// THE SOCKET DROPS (the server restarted, the computer slept): the server ends
-// this window's tabs with it. It is opened again, and told the hello and the
-// last whole state anew, each tab on the address it was last on.
+// THE SOCKET DROPS (the computer slept, the server restarted), OR THIS PAGE IS
+// RELOADED (a person refreshes a plain browser often): the server keeps the
+// window's pages for a moment. The new connection names the old one's token
+// (from memory, or left in sessionStorage by the document before) and says
+// which page each tab was, as the tabs are drawn: they go on where they were,
+// their history, scroll and typing with them. A page that is gone all the same
+// is made again on the address it was last on.
 import { micFollow, micStop } from "./browser-chrome-mic";
 import { BROWSER_NATIVE_EVENT, setBrowserStandIn, type BrowserNativeEvent, type BrowserNativeMessage, type BrowserSyncView } from "./browser-native";
 
@@ -18,9 +22,6 @@ const RETRY_MS = [250, 500, 1000, 2000, 5000];
 
 let installed = false;
 let ws: WebSocket | null = null;
-/** This document, across its connections: a chat bound to one of its tabs
- *  finds the window again after the socket dropped (D1813). */
-const doc = newToken();
 /** This connection's window token: 128 bits only this document knows. */
 let token = "";
 let tries = 0;
@@ -29,6 +30,18 @@ let hello: string | null = null;
 let sync: Extract<BrowserNativeMessage, { op: "sync" }> | null = null;
 /** Where each view was last heard to be (or sent). */
 const at = new Map<string, string>();
+/** Each view the server has been told of on this connection, and its profile. */
+const told = new Map<string, string | null>();
+
+/** A page left by the connection (or the document) before this one. */
+export interface LeftPage {
+  id: string;
+  url: string | null;
+  profile: string | null;
+}
+let from = "";
+let left: LeftPage[] = [];
+const LEFT_KEY = "fused:browser-chrome-left";
 
 function newToken(): string {
   return Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
@@ -74,6 +87,43 @@ export function endedMarks(ids: readonly string[]): BrowserNativeEvent[] {
   ]);
 }
 
+/** Which left page each of `views` is: the same view, else one of the same
+ *  profile on the same address, each page once. */
+export function claimLeft(views: { id: string; url: string | null; profile?: string }[], pages: readonly LeftPage[]): { claims: Record<string, string>; rest: LeftPage[] } {
+  let rest = [...pages];
+  const claims: Record<string, string> = {};
+  for (const v of views) {
+    const hit = rest.find((p) => p.id === v.id) ?? (v.url ? rest.find((p) => p.url === v.url && (!p.profile || !v.profile || p.profile === v.profile)) : undefined);
+    if (!hit) continue;
+    claims[v.id] = hit.id;
+    rest = rest.filter((p) => p !== hit);
+  }
+  return { claims, rest };
+}
+
+/** This connection is over: its pages are left for the next. */
+function leave(): void {
+  if (!told.size) return;
+  from = token;
+  left = [...Array.from(told, ([id, profile]) => ({ id, url: at.get(id) ?? null, profile })), ...left];
+  told.clear();
+}
+
+/** The whole state, after what its new views are of the pages left. */
+function sendSync(socket: WebSocket, msg: Extract<BrowserNativeMessage, { op: "sync" }>): void {
+  const views = stateAgain(msg.views, at);
+  const fresh = views.filter((v) => !told.has(v.id));
+  if (fresh.length && left.length) {
+    const { claims, rest } = claimLeft(fresh, left);
+    left = rest;
+    if (Object.keys(claims).length) socket.send(JSON.stringify({ op: "adopt", views: claims }));
+  }
+  for (const v of views) told.set(v.id, v.profile ?? told.get(v.id) ?? null);
+  for (const id of Array.from(told.keys())) if (!views.some((v) => v.id === id)) told.delete(id);
+  for (const v of fresh) if (v.url && !at.has(v.id)) at.set(v.id, v.url);
+  socket.send(JSON.stringify({ ...msg, views }));
+}
+
 function dispatch(detail: unknown): void {
   window.dispatchEvent(new CustomEvent(BROWSER_NATIVE_EVENT, { detail }));
 }
@@ -82,7 +132,7 @@ function dispatch(detail: unknown): void {
  *  which tab is the one "on screen" (`_told_front`, browser_chrome.py). */
 function front(): string {
   const visible = document.visibilityState !== "hidden";
-  return JSON.stringify({ op: "front", on: visible && document.hasFocus(), visible, doc });
+  return JSON.stringify({ op: "front", on: visible && document.hasFocus(), visible });
 }
 
 function tellFront(): void {
@@ -100,7 +150,8 @@ function connect(): void {
     tries = 0;
     mine.send(front());
     if (hello) mine.send(hello);
-    if (sync) mine.send(JSON.stringify({ ...sync, views: stateAgain(sync.views, at) }));
+    if (from) mine.send(JSON.stringify({ op: "adopt", from }));
+    if (sync) sendSync(mine, sync);
   };
   mine.onmessage = (e) => {
     if (ws !== mine) return;
@@ -123,6 +174,7 @@ function connect(): void {
     ws = null;
     micStop();
     for (const detail of endedMarks(sync?.views.map((v) => v.id) ?? [])) dispatch(detail);
+    leave();
     if (hello) retry = window.setTimeout(connect, RETRY_MS[Math.min(tries++, RETRY_MS.length - 1)]);
   };
 }
@@ -132,6 +184,7 @@ function hangUp(): void {
   const was = ws;
   ws = null;
   micStop();
+  leave();
   was?.close();
 }
 
@@ -166,7 +219,9 @@ function post(json: string): void {
       return;
   }
   // Not connected: `onopen` sends the hello and the state as they stand then.
-  if (ws?.readyState === 1) ws.send(json);
+  if (ws?.readyState !== 1) return;
+  if (msg.op === "sync") sendSync(ws, msg);
+  else ws.send(json);
 }
 
 /** Put the stand-in in the handler's place (main.tsx, before the boot
@@ -175,8 +230,26 @@ export function installChromeTabs(): void {
   if (installed) return;
   installed = true;
   setBrowserStandIn({ postMessage: post });
-  // The document going: its tabs go now, not when the server notices.
-  window.addEventListener("pagehide", hangUp);
+  try {
+    const was = JSON.parse(sessionStorage.getItem(LEFT_KEY) ?? "null") as { from?: unknown; left?: unknown } | null;
+    sessionStorage.removeItem(LEFT_KEY);
+    if (typeof was?.from === "string" && Array.isArray(was.left)) {
+      from = was.from;
+      left = was.left as LeftPage[];
+    }
+  } catch {
+    /* no storage: the tabs are made again */
+  }
+  // The document going: hung up now, not when the server notices, and what it
+  // had said for the one that may come in its place.
+  window.addEventListener("pagehide", () => {
+    hangUp();
+    try {
+      if (from && left.length) sessionStorage.setItem(LEFT_KEY, JSON.stringify({ from, left }));
+    } catch {
+      /* the same */
+    }
+  });
   window.addEventListener("focus", tellFront);
   document.addEventListener("visibilitychange", tellFront);
   window.addEventListener("pageshow", (e) => {

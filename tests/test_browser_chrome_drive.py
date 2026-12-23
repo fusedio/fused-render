@@ -144,15 +144,14 @@ def test_only_the_persons_input_is_told_and_never_what_they_typed(tabs):
 
 
 def test_a_chat_keeps_its_tab_across_a_dropped_socket_and_loses_a_closed_one(tabs):
-    doc = "d" * 32
-    tabs.send(op="front", on=True, visible=True, doc=doc)
     drive._bind("c1", drive._Tab(tabs.owner, "w1", tabs.main))
     assert drive._bound_tab(tabs.main, "c1", "read").vid == "w1"
     tabs.host.close_window(TOKEN)
     with pytest.raises(drive.Refused, match="reconnecting"):   # not lost for a dropped socket
         drive._bound_tab(tabs.main, "c1", "read")
     tabs.host.open_window(OTHER, 1777, tabs.events.append, lambda: None)
-    for msg in ({"op": "front", "on": True, "visible": True, "doc": doc}, {"op": "hello", "v": 1, "keys": []},
+    for msg in ({"op": "front", "on": True, "visible": True}, {"op": "hello", "v": 1, "keys": []},
+                {"op": "adopt", "from": TOKEN}, {"op": "adopt", "views": {"w1": "w1"}},
                 {"op": "sync", "dpr": 1, "views": [{"id": "w1", "url": WEB, "rect": [0, 0, 9, 9]}]}):
         tabs.host.window_message(OTHER, json.dumps(msg, separators=(",", ":")))
     tabs.host.loop.run()
@@ -166,16 +165,49 @@ def test_a_chat_keeps_its_tab_across_a_dropped_socket_and_loses_a_closed_one(tab
     assert "c1" in drive._LOST
 
 
+def _reloaded(rig, views):  # noqa: F811
+    """The window's page reloaded: a new document, the old one's token, and
+    ``views`` {its view: the view that was}."""
+    rig.host.close_window(TOKEN)
+    rig.host.loop.run()
+    rig.host.open_window(OTHER, 1777, rig.events.append, lambda: None)
+    for msg in ({"op": "hello", "v": 1, "keys": []}, {"op": "adopt", "from": TOKEN}, *([{"op": "adopt", "views": views}] if views else []),
+                {"op": "sync", "dpr": 1, "views": [{"id": v, "url": WEB, "rect": [0, 0, 9, 9]} for v in views]}):
+        rig.host.window_message(OTHER, json.dumps(msg, separators=(",", ":")))
+    rig.host.loop.run()
+    return rig.host.windows[OTHER]
+
+
+def test_a_chat_and_a_calls_notes_follow_their_tab_over_a_reload(tabs):
+    from fused_render import browser_call_chat as cc
+
+    drive._bind("c1", drive._Tab(tabs.owner, "w1", tabs.main))
+    cc.remember_owner(tabs.owner, "w1", "c1")
+    now = _reloaded(tabs, {"n1": "w1"})
+    mine = drive._bound_tab(tabs.main, "c1", "read")
+    assert (mine.owner, mine.vid) == (now, "n1") and tabs.host.page_of("n1") is tabs.page
+    assert cc.owner_of("w1") is now and cc.owner_of("n1") is now and cc._CHATS["n1"] == "c1"
+
+
+def test_a_tab_not_drawn_again_yet_is_not_gone(tabs):
+    drive._bind("c1", drive._Tab(tabs.owner, "w1", tabs.main))
+    _reloaded(tabs, {})
+    with pytest.raises(drive.Refused, match="not drawn"):
+        drive._bound_tab(tabs.main, "c1", "read")
+    assert "c1" not in drive._LOST
+    assert drive._bound_tab(tabs.main, "c1", "open") is None and "c1" in drive._LOST   # it may have a new one
+
+
 def test_the_window_the_person_is_in_is_the_one_meant(tabs):
     tabs.host.open_window(OTHER, 1777, tabs.events.append, lambda: None)
     other = tabs.host.windows[OTHER]
     for msg in ('{"op":"hello","v":1,"keys":[]}', json.dumps({"op": "sync", "dpr": 1, "views": [
-            {"id": "w9", "url": WEB, "rect": [0, 0, 9, 9], "chat": "c9"}]}), '{"op":"front","on":true,"visible":true,"doc":""}'):
+            {"id": "w9", "url": WEB, "rect": [0, 0, 9, 9], "chat": "c9"}]}), '{"op":"front","on":true,"visible":true}'):
         tabs.host.window_message(OTHER, msg)
     tabs.host.loop.run()
     assert bc.on_screen_tab() == (other, "w9") and bc.front_window() is other
     assert bc.chat_tab("c9") == (other, "w9") and bc.chat_tab("nobody") is None
-    tabs.host.window_message(OTHER, '{"op":"front","on":false,"visible":false,"doc":""}')
+    tabs.host.window_message(OTHER, '{"op":"front","on":false,"visible":false}')
     tabs.host.loop.run()
     assert bc.on_screen_tab() == (tabs.owner, "w1") and bc.front_window() is tabs.owner
 
@@ -335,6 +367,8 @@ def test_a_closed_tab_and_a_dropped_window_stop_listening(hears):
     assert hears.until(lambda: hears.owner.mics)
     hears.host.close_window(TOKEN)
     assert hears.until(lambda: hears.bl.session_of(hears.owner, "w1") is None and not hears.owner.mics)
+    assert hears.owner._views                         # the page itself waits for a reload; the tap was told to stop
+    assert any(p["expression"] == hears.bl.STOP_JS for p in _sent(hears, "Runtime.evaluate"))
     assert all(r.closed for r in _Rec.made)
 
 
@@ -537,6 +571,23 @@ def test_a_question_dies_with_its_page(cams):
     cams.event("T1", "Page.frameNavigated", frame={"id": "T1", "url": "https://other.test/"})
     cams.tell("w1", cams.viewer, t="answer", key=key, ok=True)
     assert "granted" not in [s for _o, _k, s in cams.grants()] and cams.page.permission_asks == {}
+
+
+def test_a_page_let_to_the_camera_goes_with_its_window_not_ten_seconds_later(cams):
+    """A reload keeps the pages alive (BT-38), never a capture."""
+    def closed():
+        return [p["targetId"] for p in _sent(cams, "Target.closeTarget")]
+
+    cams.host.close_window(TOKEN)
+    cams.host.loop.run()
+    assert closed() == [] and TOKEN in cams.host.parked            # a page with no device waits
+    cams.host.parked.clear()
+    cams.host.windows[TOKEN] = cams.owner
+    cams.wants("camera")
+    cams.tell("w1", cams.viewer, t="answer", key=cams.asks()[-1]["key"], ok=True)
+    cams.host.close_window(TOKEN)
+    cams.host.loop.run()
+    assert closed() == ["T1"] and cams.owner._views == {}
 
 
 def test_the_marks_follow_what_the_page_holds(cams, monkeypatch):

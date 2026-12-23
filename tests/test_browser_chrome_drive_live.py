@@ -84,6 +84,8 @@ def window(server):
     print(server.tail())
 
 
+# A view id is never used twice, as the shell makes them: a chat is bound by it.
+
 def drive(server, op, chat="live", **args) -> dict:
     return server.request("POST", "/api/browser/drive", json={"op": op, "chat": chat, **args}).json()
 
@@ -118,10 +120,10 @@ def test_a_chat_opens_reads_clicks_types_and_looks(server, window, site):
 
 
 def test_both_sides_of_a_call_are_heard_until_stop(server, window, site):
-    window.show("w1", site + "/")
-    window.titled("w1", "Drive me")
+    window.show("w2", site + "/")
+    window.titled("w2", "Drive me")
     assert drive(server, "click", chat="ear", text="Play")["title"] == "playing"
-    window.send(op="listen", id="w1", on=True)
+    window.send(op="listen", id="w2", on=True)
     window.wait("the shell is asked for the microphone", lambda e: e["type"] == "mic" and e["on"])
     window.send(op="mic", on=True)
     loud = (b"\x00\x40" * 40 + b"\x00\xc0" * 40) * 20
@@ -132,17 +134,18 @@ def test_both_sides_of_a_call_are_heard_until_stop(server, window, site):
         return {row["who"] for row in said.get("lines", [])}
 
     live.until("both sides", lambda: lines() >= {"Others", "You"})
-    window.send(op="listen", id="w1", on=False)
+    window.send(op="listen", id="w2", on=False)
     window.wait("the microphone is let go", lambda e: e["type"] == "mic" and not e["on"])
     said = server.request("POST", "/api/browser/listen", json={"op": "transcript", "chat": "ear"}).json()
     assert "Listening is off" in said["error"]
 
 
 def test_a_page_has_the_camera_only_after_a_yes(server, window, site):
-    window.show("w1", site + "/next")
-    window.titled("w1", "Next page")
-    assert drive(server, "open", chat="cam", url=site + "/")["title"] == "Drive me"   # a second document
-    view = live.View(window, "w1")
+    window.show("w3", site + "/next")
+    window.titled("w3", "Next page")
+    second = drive(server, "open", chat="cam", url=site + "/")   # a second document
+    assert second.get("title") == "Drive me", second
+    view = live.View(window, "w3")
     drive(server, "click", chat="cam", text="Camera", accept=True)
 
     def ask(m) -> bool:
@@ -151,7 +154,8 @@ def test_a_page_has_the_camera_only_after_a_yes(server, window, site):
     question = view.wait("the question", ask)
     assert question["kind"] == "permission" and "camera and microphone" in question["title"]
     time.sleep(0.5)
-    assert drive(server, "read", chat="cam")["title"] == "Drive me"   # the page waits
+    waiting = drive(server, "read", chat="cam")   # the page waits
+    assert waiting.get("title") == "Drive me", waiting
     view.send(t="answer", key=question["key"], ok=True)
     seen: set = set()
 

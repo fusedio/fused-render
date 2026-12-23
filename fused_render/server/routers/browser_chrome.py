@@ -35,7 +35,7 @@ router = APIRouter()
 #: What a page may be behind by before frames are dropped for it: a viewer in
 #: a frozen tab never makes the server hold a stream.
 MAX_QUEUED = 256
-MAX_INPUT = 2 * 1024 * 1024
+MAX_INPUT = 8 * 1024 * 1024
 #: One piece of the person's microphone (16 kHz mono 16-bit): 2 s.
 MAX_PCM = 64000
 TOKEN_PROTOCOL = "fused."
@@ -62,7 +62,7 @@ async def _pump(ws: WebSocket, out: asyncio.Queue) -> None:
         if isinstance(msg, bytes):
             await ws.send_bytes(msg)
         else:
-            await ws.send_text(json.dumps(msg))
+            await ws.send_text(json.dumps(msg, ensure_ascii=False).encode("utf-8", "replace").decode())
 
 
 def _sender(out: asyncio.Queue):

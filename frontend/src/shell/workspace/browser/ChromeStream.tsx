@@ -23,6 +23,7 @@ import { forwardRef, useCallback, useEffect, useId, useImperativeHandle, useRef,
 import { BTN, CDP_MODS, heldButton, keyAction, nextDown, type KeyAction, type LastDown } from "@apps/bots/lib/live";
 import { CTX_PROBE, HIT_PROBE, SEL_TEXT_PROBE, SET_VALUE } from "@apps/bots/lib/live-probes";
 import { TOKEN_PROTOCOL, type ChromeStreamAt } from "@platform/lib/browser-chrome";
+import { displayName } from "@platform/lib/flavor";
 import { isMac } from "@platform/lib/platform";
 import { cn } from "@platform/lib/utils";
 import { Button } from "@platform/shadcn/ui/button";
@@ -32,7 +33,7 @@ import { Input } from "@platform/shadcn/ui/input";
 import { Label } from "@platform/shadcn/ui/label";
 import ContextMenu, { type MenuEntry } from "@platform/ui/ContextMenu";
 import { DIALOG_CLASS, FOOTER_CLASS, HEADER_CLASS, POPOVER_SIZE } from "@platform/ui/dialog-shell";
-import { answersAsk, askTitle, copiedOf, cursorOf, cutHit, cutPointed, hitOf, isExternalLink, MAX_COPY, navKey, pagePoint, pointedOf, readFrame, type FrameHead, type PageAsk } from "./chrome-stream-lib";
+import { answersAsk, askTitle, copiedOf, type Copied, cursorOf, cutHit, cutPointed, hitOf, isExternalLink, navKey, pagePoint, pointedOf, readFrame, selectionOf, selectionProbe, type FrameHead, type PageAsk } from "./chrome-stream-lib";
 
 /** How often the pointer's shape is asked of the page while it moves. */
 const CURSOR_MS = 80;
@@ -40,6 +41,9 @@ const CURSOR_MS = 80;
  *  Copy button may fetch first). */
 const COPY_LOOKS_MS = [120, 500, 1200];
 const SAVED_MS = 5000;
+/** How long the stream may be gone before the tab says so (a reconnect takes
+ *  less). */
+const AWAY_MS = 1500;
 const CURSOR_PROBE = (x: number, y: number) => `(() => { const el = document.elementFromPoint(${x}, ${y}); if (!el) return "default";
   const c = getComputedStyle(el).cursor; if (c !== "auto") return /^[a-z-]+$/.test(c) ? c : c.split(",").pop().trim();
   if (/^(INPUT|TEXTAREA)$/.test(el.tagName)) return "text";
@@ -48,7 +52,6 @@ const CURSOR_PROBE = (x: number, y: number) => `(() => { const el = document.ele
   r.selectNodeContents(n); return [...r.getClientRects()].some((b) => ${x} >= b.left && ${x} <= b.right && ${y} >= b.top && ${y} <= b.bottom) ? "text" : "default"; })()`;
 const COPIED_PROBE = `(() => { const f = window[Symbol.for("fused.copy")]; return f ? f() : null; })()`;
 
-type Copied = { n: number; text: string } | null;
 type Menu = { x: number; y: number; items: MenuEntry[]; keys: boolean };
 type Picker = { type: string; value: string; left: number; top: number; width: number; height: number };
 
@@ -156,20 +159,22 @@ class Link {
 /** Text to the person's clipboard. `later`: known only once the page
  *  answered — given as a promise, so a browser that ties the write to the key
  *  press itself (Safari) still takes it. */
-function toClipboard(later: Promise<string | null>): void {
+function toClipboard(later: Promise<string | null>): Promise<boolean> {
   const blob = later.then((t) => {
     if (!t) throw new Error("nothing copied");
     return new Blob([t], { type: "text/plain" });
   });
   blob.catch(() => {});
+  const plain = () => later.then((t) => (t && navigator.clipboard ? navigator.clipboard.writeText(t).then(() => true) : false)).catch(() => false);
   try {
-    void navigator.clipboard.write([new ClipboardItem({ "text/plain": blob })]).catch(() => {});
+    return navigator.clipboard.write([new ClipboardItem({ "text/plain": blob })]).then(() => true, () => false);
   } catch {
-    void later.then((t) => {
-      if (t) void navigator.clipboard?.writeText(t).catch(() => {});
-    });
+    return plain();
   }
 }
+
+const TOO_LONG = "That is too much text to copy at once";
+const NOT_COPIED = "Couldn't copy that";
 
 export const ChromeStream = forwardRef<ChromeStreamHandle, Props>(function ChromeStream({ stream, hidden, onNav, canBack, canForward }, ref) {
   const stageRef = useRef<HTMLDivElement>(null);
@@ -182,10 +187,26 @@ export const ChromeStream = forwardRef<ChromeStreamHandle, Props>(function Chrom
   const [picker, setPicker] = useState<Picker | null>(null);
   const [asks, setAsks] = useState<PageAsk[]>([]);
   const [saved, setSaved] = useState<string | null>(null);
+  // The stream ended and has not come back: the picture is an old one, and says so.
+  const [away, setAway] = useState(false);
+  const awayTimer = useRef(0);
   const live = useRef({ onNav, canBack, canForward });
   live.current = { onNav, canBack, canForward };
 
-  const focus = useCallback(() => keysRef.current?.focus({ preventScroll: true }), []);
+  // Taking the keyboard can make this window hear its own `focus`, whose
+  // answer is to hand the keyboard here again (BrowserPage `decide`), in the
+  // same call: once is enough.
+  const focusing = useRef(false);
+  const focus = useCallback(() => {
+    const keys = keysRef.current;
+    if (!keys || focusing.current || (document.activeElement === keys && document.hasFocus())) return;
+    focusing.current = true;
+    try {
+      keys.focus({ preventScroll: true });
+    } finally {
+      focusing.current = false;
+    }
+  }, []);
   useImperativeHandle(ref, () => ({ focus }), [focus]);
 
   // THE STREAM.
@@ -211,6 +232,8 @@ export const ChromeStream = forwardRef<ChromeStreamHandle, Props>(function Chrom
               canvas.style.height = `${f.head.h * f.head.z}px`;
               canvas.getContext("2d", { alpha: false })?.drawImage(pic, 0, 0);
               head.current = f.head;
+              window.clearTimeout(awayTimer.current);
+              setAway(false);
             }
             pic.close();
           } catch {
@@ -228,6 +251,8 @@ export const ChromeStream = forwardRef<ChromeStreamHandle, Props>(function Chrom
           setAsks([]);
           setMenu(null);
           setPicker(null);
+          window.clearTimeout(awayTimer.current);
+          awayTimer.current = window.setTimeout(() => setAway(true), AWAY_MS);
         } else if (m.t === "download") setSaved(m.ok ? `Saved ${String(m.name)} to Downloads` : `Couldn't download ${String(m.name)}`);
         else if (m.t === "event") onPageEvent.current(String(m.m), m.p as Record<string, unknown>);
       },
@@ -235,6 +260,7 @@ export const ChromeStream = forwardRef<ChromeStreamHandle, Props>(function Chrom
     link.current = l;
     return () => {
       link.current = null;
+      window.clearTimeout(awayTimer.current);
       l.close();
     };
   }, []);
@@ -303,10 +329,10 @@ export const ChromeStream = forwardRef<ChromeStreamHandle, Props>(function Chrom
       ];
       const href = info.href;
       if (href) {
-        items.push("separator", { label: "Open link in new tab", onClick: () => link.current?.send({ t: "open", url: href }) }, { label: "Copy link address", onClick: () => toClipboard(Promise.resolve(href)) });
+        items.push("separator", { label: "Open link in new tab", onClick: () => link.current?.send({ t: "open", url: href }) }, { label: "Copy link address", onClick: () => void toClipboard(Promise.resolve(href)) });
       }
       if (info.sel || info.edit) items.push("separator");
-      if (info.sel) items.push({ label: "Copy", onClick: () => toClipboard(Promise.resolve(info.sel)) });
+      if (info.sel) items.push({ label: "Copy", onClick: () => void toClipboard(Promise.resolve(info.sel)) });
       if (info.edit) {
         items.push({
           label: "Paste",
@@ -318,7 +344,7 @@ export const ChromeStream = forwardRef<ChromeStreamHandle, Props>(function Chrom
 
     // --- pointer
     let last: LastDown = { t: 0, x: 0, y: 0, n: 0 };
-    let press: { sent: boolean; button: string; n: number; copied: Promise<Copied> } | null = null;
+    let press: { sent: boolean; button: string; n: number; copied: Promise<Copied | null> } | null = null;
     let drag: { data: unknown; entered: boolean } | null = null;
     let at = { x: 0, y: 0 };
     let move: { p: { x: number; y: number }; e: MouseEvent } | null = null;
@@ -394,13 +420,13 @@ export const ChromeStream = forwardRef<ChromeStreamHandle, Props>(function Chrom
         if (rec.button === "left") void mirrorCopy(rec.copied);
       });
     };
-    const mirrorCopy = async (before: Promise<Copied>) => {
+    const mirrorCopy = async (before: Promise<Copied | null>) => {
       const was = await before;
       if (!was) return;
       for (const ms of COPY_LOOKS_MS) {
         await new Promise((r) => window.setTimeout(r, ms));
         const now = await copied();
-        if (now && now.n > was.n) return toClipboard(Promise.resolve(now.text));
+        if (now && now.n > was.n) return now.long ? setSaved(TOO_LONG) : void toClipboard(Promise.resolve(now.text));
       }
     };
     onPageEvent.current = (method, p) => {
@@ -453,16 +479,36 @@ export const ChromeStream = forwardRef<ChromeStreamHandle, Props>(function Chrom
         return;
       }
       if (down && mod && !e.altKey && (k === "c" || k === "x")) {
-        // Read before the key: a cut removes it. What the page's own copy
-        // handler put there instead wins.
+        // Read, and for a cut DELIVERED, before the key: a cut takes the text
+        // out of the page, so nothing is cut that did not reach the clipboard.
+        // An editor that keeps its own selection shows none to read: its own
+        // copy handler says what it put there, after the key.
+        const cut = k === "x";
+        const say = (line: string) => setSaved(cut ? `${line}, so nothing was cut` : line);
         let done: (t: string | null) => void = () => {};
-        toClipboard(new Promise<string | null>((r) => (done = r)));
+        const written = toClipboard(new Promise<string | null>((r) => (done = r)));
         inTurn(async () => {
           const was = await copied();
-          const sel = await ask(`document.activeElement?.type === "password" ? "" : (${SEL_TEXT_PROBE}).slice(0, ${MAX_COPY})`);
+          const sel = selectionOf(await ask(selectionProbe(SEL_TEXT_PROBE)));
+          if (!sel || sel.long) {
+            done(null);
+            return say(sel ? TOO_LONG : NOT_COPIED);
+          }
+          if (cut && sel.t) {
+            done(sel.t);
+            if (!(await written)) return say(NOT_COPIED);
+          }
           sendKey(keyAction(e));
           const now = await copied();
-          done(now && now.n > (was?.n ?? 0) ? now.text : typeof sel === "string" ? sel : null);
+          const own = now && now.n > (was?.n ?? 0) ? now : null;
+          if (cut && sel.t) {
+            if (own?.text && own.text !== sel.t) void toClipboard(Promise.resolve(own.text));
+            return;
+          }
+          const got = own?.text || sel.t;
+          done(got || null);
+          if (own?.long) setSaved(TOO_LONG);
+          else if (got && !(await written)) setSaved(NOT_COPIED);
         });
         return;
       }
@@ -614,6 +660,14 @@ export const ChromeStream = forwardRef<ChromeStreamHandle, Props>(function Chrom
       {saved && (
         <div className="browser-stream-saved" role="status">
           {saved}
+        </div>
+      )}
+      {away && (
+        <div className="browser-stream-away" role="status">
+          <div className="browser-note">
+            <div className="browser-note-title">Not connected to {displayName()}</div>
+            <div className="browser-note-line">This page comes back when it is running again.</div>
+          </div>
         </div>
       )}
       {ask && !(ask.kind === "files" && asked !== "dialog") && <AskDialog key={ask.key + (ask.text ?? "")} ask={ask} onAnswer={(more) => answer(ask, more)} onFiles={() => pickFiles(ask)} />}

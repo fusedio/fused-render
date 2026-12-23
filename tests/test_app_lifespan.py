@@ -156,6 +156,9 @@ EXPECTED_STARTUP = [
     # Event-loop lag gauge + pool/lane snapshots for the Monitor dashboard.
     "_startup_loop_lag",
     "_startup_resource_trail",
+    # Added 2026-12-23 (D1812): a killed server's browser-tab Chromes ended, on
+    # a daemon thread. Not in lean: there the first web tab does it.
+    "_startup_browser_chrome",
     "_startup_gc_project_venvs",
     # TEMPORARY upgrade shim (legacy_mounts_cleanup.py); a startup hook so lean
     # and bare create_app() never run it.
@@ -200,6 +203,9 @@ EXPECTED_SHUTDOWN = [
     "_shutdown_loop_lag",
     "_shutdown_resource_trail",
     "_shutdown_captures",
+    # Added 2026-12-23: the browser tabs' headless Chromes (D1812), which a
+    # window's socket starts in any app.
+    "_shutdown_browser_chrome",
     "_shutdown_ai_workers",
     # Every canvas sync manager stopped and its clone's writer lock released —
     # the rung the Mac quit runs itself (app.py `_stop_children`) and every
@@ -269,6 +275,9 @@ EXPECTED_SHUTDOWN_LEAN = [
     "_shutdown_udf_workers",
     "_shutdown_sql_engine",
     "_shutdown_captures",
+    # Added 2026-12-23: the browser tabs' headless Chromes (D1812), which a
+    # window's socket starts in any app.
+    "_shutdown_browser_chrome",
     "_shutdown_ai_workers",
     # Every canvas sync manager stopped and its clone's writer lock released —
     # the rung the Mac quit runs itself (app.py `_stop_children`) and every
