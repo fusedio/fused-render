@@ -234,6 +234,7 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
   const profiles = useBrowserProfiles();
   const profileRow = tab.on && !tab.gone ? profileById(tab.profile, profiles) : null;
   const [tabHome, setTabHome] = useState<string | null>(null);
+  const homeAsk = useRef(0);
 
   const slotRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -489,7 +490,10 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
     profile,
     chat: chatOf(location.href),
     done: (folder) => {
-      if (folder && siteHostOf(viewUrl.current) === siteHostOf(at)) setTabHome(folder);
+      if (!folder || siteHostOf(viewUrl.current) !== siteHostOf(at)) return;
+      // The visit may have made the folder: a lookup still out is older.
+      homeAsk.current += 1;
+      setTabHome(folder);
     },
   });
   const profileDir = profileRow?.path ?? null;
@@ -505,14 +509,14 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
       setTabHome(profileDir);
       return;
     }
-    let live = true;
-    void getBrowserSite(siteProfile, at).then(
-      (r) => live && setTabHome(r.home || profileDir),
-      // The page's next visit asks again.
-      () => live && setTabHome(profileDir),
-    );
+    const ask = ++homeAsk.current;
+    const say = (folder: string) => {
+      if (ask === homeAsk.current) setTabHome(folder);
+    };
+    // Failed: the profile's, until the page's next visit says.
+    void getBrowserSite(siteProfile, at).then((r) => say(r.home || profileDir), () => say(profileDir));
     return () => {
-      live = false;
+      homeAsk.current += 1;
     };
   }, [siteProfile, profileDir, urlHost]);
   useWorkspacePlace(

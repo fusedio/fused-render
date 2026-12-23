@@ -3236,8 +3236,9 @@ export default function WorkspaceHost({
     railRoot === noPlaceRoot && config.fused_dir ? placeRoot({ kind: "folder", dir: config.fused_dir }) : railRoot;
   // THE ACTIVE TAB AS A WEB TAB (D1742, BT-16; contract §5), read when a
   // panel chat's first message goes: its folder (the place its page
-  // published: its site's, or its profile's; D1816), the profile's name, the site — and the attach
-  // the start owes it: the server told, and the tab's address stamped with
+  // published: its site's, or its profile's; D1816), the profile's name, the
+  // site — and the attach the start owes it: the server told, and the tab's
+  // address stamped with
   // `chat=<session>` (the only tab state that is kept: reload, restore and
   // reopen-closed-tab bring it back attached).
   webTabRef.current = (): WebTabStart | null => {
