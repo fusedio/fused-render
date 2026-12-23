@@ -193,7 +193,20 @@ export const ChromeStream = forwardRef<ChromeStreamHandle, Props>(function Chrom
   const live = useRef({ onNav, canBack, canForward });
   live.current = { onNav, canBack, canForward };
 
-  const focus = useCallback(() => keysRef.current?.focus({ preventScroll: true }), []);
+  // Taking the keyboard can make this window hear its own `focus`, whose
+  // answer is to hand the keyboard here again (BrowserPage `decide`), in the
+  // same call: once is enough.
+  const focusing = useRef(false);
+  const focus = useCallback(() => {
+    const keys = keysRef.current;
+    if (!keys || focusing.current || (document.activeElement === keys && document.hasFocus())) return;
+    focusing.current = true;
+    try {
+      keys.focus({ preventScroll: true });
+    } finally {
+      focusing.current = false;
+    }
+  }, []);
   useImperativeHandle(ref, () => ({ focus }), [focus]);
 
   // THE STREAM.

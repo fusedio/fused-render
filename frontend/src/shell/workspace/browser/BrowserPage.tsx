@@ -309,10 +309,11 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
   // click that brought the keyboard back is a click from outside.
   const fieldFocus = useRef(false);
   const refocus = useRef(false);
-  // The field's text as it lost the keyboard: another one on the window's
-  // return is the page's new address, and is selected whole, so that typing
-  // replaces it (never joins its end).
+  // The field's text as it lost the keyboard. On the window's return the page
+  // may have a new address: that one takes its place and is selected whole, so
+  // that typing replaces it (never joins its end).
   const leftWith = useRef<string | null>(null);
+  const wholeIfAddress = useRef(false);
   // A press on the field under way, and whether its release selects it all.
   const fieldPress = useRef(false);
   const selectOnRelease = useRef(false);
@@ -975,6 +976,10 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
   // Esc's revert selects the page's address whole once React has written it.
   useLayoutEffect(() => {
     const input = inputRef.current;
+    if (wholeIfAddress.current && input) {
+      wholeIfAddress.current = false;
+      if (document.activeElement === input && input.value === atRestRef.current) input.select();
+    }
     if (!selectAllNext.current || !input) return;
     selectAllNext.current = false;
     if (document.activeElement === input) input.select();
@@ -1042,8 +1047,7 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
     if (api) omni.focus(atRest);
     else setDraft(atRest);
     if (refocus.current && !fieldPress.current) {
-      const now = e.currentTarget.value;
-      if (now === atRest && leftWith.current !== null && leftWith.current !== now) e.currentTarget.select();
+      wholeIfAddress.current = e.currentTarget.value !== atRest || (leftWith.current !== null && leftWith.current !== atRest);
       return;
     }
     fieldFocus.current = true;
