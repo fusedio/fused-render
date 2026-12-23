@@ -130,13 +130,16 @@ def parse_summary(raw) -> str | None:
     return summ or None
 
 
-def _ask(kind, cache, system, reply, parse, tool, tool_input, context, call, timeout):
+def _ask(kind, cache, system, reply, parse, tool, tool_input, context, call, timeout,
+         whole_only=False):
     if os.environ.get("FUSED_RENDER_PERMISSION_RISK") == "0":
         return None  # the off switch (and what the test suite sets)
     try:
         tool = str(tool)
         dumped = _dump(tool_input)
-        key = (tool, dumped)
+        if whole_only and len(dumped) > _INPUT_CAP:
+            return None  # a rating of a call it cannot read whole would be a guess
+        key = (tool, dumped, context or "")
         with _cache_lock:
             hit = cache.get(key)
             if hit is not None:
@@ -159,7 +162,7 @@ def _ask(kind, cache, system, reply, parse, tool, tool_input, context, call, tim
 
 def severity(tool: str, tool_input, *, context: str = "", call=None, timeout: float = 6.0) -> str | None:
     return _ask("severity", _sev_cache, SEVERITY_PROMPT, '{"severity": "low|medium|high"}',
-                parse_severity, tool, tool_input, context, call, timeout)
+                parse_severity, tool, tool_input, context, call, timeout, whole_only=True)
 
 
 def summary(tool: str, tool_input, *, context: str = "", call=None, timeout: float = 8.0) -> str | None:
