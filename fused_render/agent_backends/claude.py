@@ -17,7 +17,7 @@ MODELS = (
 )
 
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
-MODES = ("plan", "prompt", "acceptEdits", "auto")
+MODES = ("plan", "prompt", "risky", "riskyStrict", "acceptEdits", "auto")
 
 
 def _terminal_resume(cwd: str, session_id: str) -> str:

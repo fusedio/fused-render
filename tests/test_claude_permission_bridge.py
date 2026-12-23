@@ -3196,14 +3196,14 @@ def _risky_server(tmp_path, monkeypatch, threshold="medium", severity=None):
     return srv, perm_dir, str(cwd), calls
 
 
-def _approve(srv, tool, tool_input, tool_use_id="toolu_1"):
+def _risky_approve(srv, tool, tool_input, tool_use_id="toolu_1"):
     out = srv._handle_approve({"tool_name": tool, "input": tool_input, "tool_use_id": tool_use_id})
     return json.loads(out["content"][0]["text"])
 
 
 def test_risky_mode_lets_a_safe_command_through_with_a_note(tmp_path, monkeypatch):
     srv, perm_dir, cwd, calls = _risky_server(tmp_path, monkeypatch)
-    payload = _approve(srv, "Bash", {"command": "git status"})
+    payload = _risky_approve(srv, "Bash", {"command": "git status"})
     assert payload["behavior"] == "allow" and calls == []
     (req,) = [json.loads(p.read_text()) for p in perm_dir.glob("*.req.json")]
     assert req["auto"] == "Auto-approved · safe command" and req["tool_use_id"] == "toolu_1"
@@ -3213,13 +3213,13 @@ def test_risky_mode_lets_a_safe_command_through_with_a_note(tmp_path, monkeypatc
 
 def test_risky_mode_low_score_goes_through_and_high_parks_a_card_with_its_severity(tmp_path, monkeypatch):
     srv, perm_dir, cwd, calls = _risky_server(tmp_path, monkeypatch, severity="low")
-    assert _approve(srv, "Bash", {"command": "python run.py"})["behavior"] == "allow"
+    assert _risky_approve(srv, "Bash", {"command": "python run.py"})["behavior"] == "allow"
     (req,) = [json.loads(p.read_text()) for p in perm_dir.glob("*.req.json")]
     assert req["auto"] == "Auto-approved · low risk"
 
     srv, perm_dir, cwd, calls = _risky_server(tmp_path / "b", monkeypatch, severity="high") \
         if (tmp_path / "b").mkdir() is None else None
-    payload = _approve(srv, "Bash", {"command": "python wipe.py"})
+    payload = _risky_approve(srv, "Bash", {"command": "python wipe.py"})
     assert payload["behavior"] == "deny"        # nobody answered: the card parked and timed out
     (req,) = [json.loads(p.read_text()) for p in perm_dir.glob("*.req.json")]
     assert not req.get("auto")
@@ -3229,11 +3229,11 @@ def test_risky_mode_low_score_goes_through_and_high_parks_a_card_with_its_severi
 
 def test_risky_mode_hard_rule_beats_a_low_score_and_failure_asks(tmp_path, monkeypatch):
     srv, perm_dir, cwd, calls = _risky_server(tmp_path, monkeypatch, severity="low")
-    assert _approve(srv, "Bash", {"command": "rm -rf node_modules"})["behavior"] == "deny"
+    assert _risky_approve(srv, "Bash", {"command": "rm -rf node_modules"})["behavior"] == "deny"
     assert calls == []
     srv, perm_dir, cwd, calls = _risky_server(tmp_path / "c", monkeypatch, severity=None) \
         if (tmp_path / "c").mkdir() is None else None
-    assert _approve(srv, "WebFetch", {"url": "https://x"})["behavior"] == "deny"
+    assert _risky_approve(srv, "WebFetch", {"url": "https://x"})["behavior"] == "deny"
     assert not list(perm_dir.glob("*.res.json")) or "auto" not in json.loads(
         next(perm_dir.glob("*.res.json")).read_text())
 
@@ -3242,14 +3242,14 @@ def test_risky_mode_never_decides_questions_plans_or_secrets(tmp_path, monkeypat
     srv, perm_dir, cwd, calls = _risky_server(tmp_path, monkeypatch, severity="low")
     for tool in ("AskUserQuestion", "ExitPlanMode", "mcp__fused_render__request_secret",
                  "mcp__fused_render__expert_create"):
-        assert _approve(srv, tool, {})["behavior"] == "deny", tool
+        assert _risky_approve(srv, tool, {})["behavior"] == "deny", tool
     assert calls == []
 
 
 def test_without_the_gate_file_nothing_is_decided(tmp_path, monkeypatch):
     srv, perm_dir, cwd, calls = _risky_server(tmp_path, monkeypatch, severity="low")
     (tmp_path / "risky.json").unlink()
-    assert _approve(srv, "Bash", {"command": "git status"})["behavior"] == "deny"
+    assert _risky_approve(srv, "Bash", {"command": "git status"})["behavior"] == "deny"
     assert calls == []
 
 

@@ -237,7 +237,7 @@ import { CallQuestions } from "./ui/CallQuestionBlock";
 import { hasBrowserTools, pillTargetOf } from "./ui/pills-lib";
 import { PILL_RUN_EVENT, takePillFollowUp } from "@platform/lib/pill-run";
 import { taskInPane } from "./ui/list-rows";
-import { AgentPeekContext, AllowDeniedContext, TasksChip, TasksContext, tasksPanelScope, useTasksOpen } from "./ui";
+import { AgentPeekContext, AllowDeniedContext, AutoApprovedContext, TasksChip, TasksContext, tasksPanelScope, useTasksOpen } from "./ui";
 import { FilePreviewProvider } from "./ui/filePreview";
 import { QueuedStrip } from "./ui/QueuedStrip";
 import { TaskStuckBanner } from "./ui/TaskStuckBanner";
@@ -8402,6 +8402,7 @@ function ChatBody(props: ChatBodyProps) {
             <TasksContext.Provider value={tasksById}>
             <AgentPeekContext.Provider value={peekAgent}>
             <AllowDeniedContext.Provider value={allowDenied}>
+            <AutoApprovedContext.Provider value={state.autoApproved}>
             <CallHandoff.Provider value={props.breakout ? null : callHandoff}>
             <Transcript
               showLineStop={compact}
@@ -8494,6 +8495,7 @@ function ChatBody(props: ChatBodyProps) {
               }
             />
             </CallHandoff.Provider>
+            </AutoApprovedContext.Provider>
             </AllowDeniedContext.Provider>
             </AgentPeekContext.Provider>
             </TasksContext.Provider>

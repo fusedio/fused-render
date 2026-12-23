@@ -54,7 +54,7 @@ EFFORTS = ("low", "medium", "high", "xhigh", "max")
 #: offered map to (approvalPolicy, sandbox) pairs the host sends per turn —
 #: prompt = untrusted + read-only, acceptEdits = untrusted + workspace-write,
 #: auto = never + workspace-write (Codex's own `--full-auto`).
-MODES = ("prompt", "acceptEdits", "auto")
+MODES = ("prompt", "risky", "riskyStrict", "acceptEdits", "auto")
 
 
 def _terminal_resume(cwd: str, session_id: str) -> str:

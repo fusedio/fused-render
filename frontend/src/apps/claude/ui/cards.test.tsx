@@ -146,6 +146,7 @@ test("PermCard offers permChoices in order and sends the click's verdict", async
     "Approve",
     "Always approve",
     "Deny",
+    "Allow, and ask only when risky",
     "Allow, and let Claude decide from here",
   ]);
   expect(textOf(withClass(r, "gate-head")[0])).toBe("Claude wants to use Edit");
@@ -1291,4 +1292,12 @@ test("a one-question card: the composer's line is sent as its typed answer, a bl
   });
   const q = oneQ.questions[0].question;
   expect(sent).toEqual([["req-1", { [q]: ["mine"] }, { [q]: "mine" }]]);
+});
+
+test("a card offers Ask when risky only from Ask every time", () => {
+  const live = (mode: "prompt" | "risky" | "auto") =>
+    labels(mount(<PermCard row={row()} liveMode={mode} onDecide={noop} />)).includes("Allow, and ask only when risky");
+  expect(live("prompt")).toBe(true);
+  expect(live("risky")).toBe(false);
+  expect(live("auto")).toBe(false);
 });

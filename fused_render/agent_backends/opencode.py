@@ -44,7 +44,7 @@ EFFORTS: tuple[str, ...] = ()
 #: the injected config (`opencode_config.PERMISSIONS`): prompt = every edit
 #: and shell command asks, acceptEdits = edits run and shell asks, auto =
 #: nothing asks.
-MODES = ("prompt", "acceptEdits", "auto")
+MODES = ("prompt", "risky", "riskyStrict", "acceptEdits", "auto")
 
 
 def _terminal_resume(cwd: str, session_id: str) -> str:

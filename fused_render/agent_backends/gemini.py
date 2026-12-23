@@ -49,7 +49,7 @@ EFFORTS: tuple[str, ...] = ()
 #: there is no plan card to approve. The three offered map onto Gemini's
 #: approval modes the host sends with `session/set_mode` — prompt = `default`,
 #: acceptEdits = `autoEdit`, auto = `yolo`.
-MODES = ("prompt", "acceptEdits", "auto")
+MODES = ("prompt", "risky", "riskyStrict", "acceptEdits", "auto")
 
 
 def _terminal_resume(cwd: str, session_id: str) -> str:

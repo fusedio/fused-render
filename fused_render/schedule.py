@@ -199,9 +199,9 @@ _SCHEDULED_PERMISSION_MODE = "auto"
 # scheduled turn MORE auto-approval than the template offers — but it can do the
 # opposite, and did. A composer sitting on `acceptEdits` had its schedule refused
 # with "expected one of (...)", naming a mode the user had never chosen.
-PERMISSION_MODES = ("prompt", "auto", "acceptEdits", "plan")
+PERMISSION_MODES = ("prompt", "auto", "acceptEdits", "plan", "risky", "riskyStrict")
 # Least permissive first: what an unattended retry may never rise above (D1717).
-_MODE_RANK = ("plan", "prompt", "acceptEdits", "auto")
+_MODE_RANK = ("plan", "prompt", "riskyStrict", "risky", "acceptEdits", "auto")
 
 
 def least_permissive(*modes: str) -> str:

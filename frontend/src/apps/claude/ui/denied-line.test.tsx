@@ -6,6 +6,7 @@ import { act, create, type ReactTestRendererJSON } from "react-test-renderer";
 import { PERMISSION_HINTS } from "@platform/lib/permission-modes";
 
 import { AllowDeniedContext, type AllowDenied } from "./allowDeniedContext";
+import { AutoApprovedContext } from "./autoApprovedContext";
 import { createCardPolicy, CardPolicyProvider } from "./cardPolicy";
 import { ToolChip } from "./ToolChip";
 import type { ToolSegment } from "../protocol/types";
@@ -130,4 +131,26 @@ test("the Auto hint says risky actions are refused and can be allowed from the c
   expect(PERMISSION_HINTS.auto).toContain("refuses risky ones");
   expect(PERMISSION_HINTS.auto).toContain("allow a refused action from the chat");
   expect(PERMISSION_HINTS.auto).not.toContain("holds the rest");
+});
+
+test("a chip whose call Ask when risky ran without a card carries the note", () => {
+  let r!: ReturnType<typeof create>;
+  act(() => {
+    r = create(
+      <CardPolicyProvider value={createCardPolicy()}>
+        <AutoApprovedContext.Provider value={{ t1: "Auto-approved · low risk" }}>
+          <ToolChip
+            seg={
+              { kind: "tool", id: "t1", name: "Bash", status: "ok", input: { command: "ls" }, output: "a", images: [] } as ToolSegment
+            }
+            cardKey="k"
+          />
+        </AutoApprovedContext.Provider>
+      </CardPolicyProvider>,
+    );
+  });
+  mounted.push(r);
+  const note = find(r.toJSON() as Json, cls("chip-auto"));
+  expect(note.length).toBe(1);
+  expect(JSON.stringify(note[0].children)).toContain("Auto-approved · low risk");
 });

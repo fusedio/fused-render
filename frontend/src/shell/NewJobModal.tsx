@@ -1320,7 +1320,7 @@ const LEGACY_RECUR_UNITS: readonly RecurrenceRule["freq"][] = [...RECUR_UNITS, "
 // contract and stay exactly as they are on the wire; only the reading changes.
 
 /** Claude Code's own picker order: ask → accept edits → plan → auto. */
-const PERMISSION_ORDER = ["prompt", "acceptEdits", "plan", "auto"];
+const PERMISSION_ORDER = ["prompt", "risky", "riskyStrict", "acceptEdits", "plan", "auto"];
 const permissionRank = (m: string) => {
   const i = PERMISSION_ORDER.indexOf(m);
   return i < 0 ? PERMISSION_ORDER.length : i;

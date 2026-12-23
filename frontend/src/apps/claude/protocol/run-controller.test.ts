@@ -3292,6 +3292,25 @@ describe("permission cards: pinned open, parked once answered (T:14665-14775)", 
     expect(row.liveMode).toBe("prompt");
   });
 
+  test("a call Ask when risky ran on its own is a note for its chip, never a card", async () => {
+    const auto = permRow({
+      id: "auto-1",
+      tool: "Bash",
+      tool_use_id: "toolu_a",
+      decision: "allow",
+      scope: "once",
+      auto: "Auto-approved \u00b7 safe command",
+    });
+    const { controller } = makeController({
+      start: () => ({ run_id: "r1" }),
+      poll: (_f, n) => (n === 0 ? poll({ permissions: [auto] }) : poll({ done: true, permissions: [auto] })),
+    });
+    await controller.sendMessage("go");
+    const state = controller.getState();
+    expect(state.permissions).toEqual([]);
+    expect(state.autoApproved).toEqual({ toolu_a: "Auto-approved \u00b7 safe command" });
+  });
+
   test("a late risk assessment republishes the open card", async () => {
     const { controller } = makeController({
       start: () => ({ run_id: "r1" }),

@@ -218,3 +218,4 @@ export { TasksChip, TasksPanel, tasksPanelScope, useTasksOpen } from "./TasksPan
 export type { TasksPanelProps, FetchTaskOutput } from "./TasksPanel";
 export { AgentPeekContext, TasksContext, useAgentPeek, useTaskIndex } from "./tasksContext";
 export { AllowDeniedContext, useAllowDenied } from "./allowDeniedContext";
+export { AutoApprovedContext, useAutoApproved } from "./autoApprovedContext";

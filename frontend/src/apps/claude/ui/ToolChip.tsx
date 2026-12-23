@@ -48,6 +48,7 @@ import { activateOnKey } from "./planAffordance";
 import { PlanModal } from "./PlanModal";
 import { useFilePreview } from "./filePreview";
 import { DeniedLine } from "./DeniedLine";
+import { useAutoApproved } from "./autoApprovedContext";
 
 import "../styles/tasks.css";
 
@@ -534,6 +535,7 @@ function ChipHeader({
  *  and a chip's body is the most expensive thing in a long turn. */
 export const ToolChip = memo(function ToolChip({ seg, cardKey, cwd, nested, stamp }: ToolChipProps) {
   const [open, toggle] = useCardOpen(cardKey);
+  const autoNote = useAutoApproved()[seg.id] || "";
   const raw = String(seg.name || "tool");
   // A secret ask's output names the file holding the value: its row is the
   // receipt and opens onto nothing.
@@ -554,6 +556,7 @@ export const ToolChip = memo(function ToolChip({ seg, cardKey, cwd, nested, stam
     >
       <ChipHeader seg={seg} cwd={cwd} {...(stamp ? { stamp } : {})} />
       {seg.denied ? <DeniedLine seg={seg} /> : null}
+      {autoNote ? <div className="chip-auto">{autoNote}</div> : null}
       <CollapsibleContent className="chip-body">{body}</CollapsibleContent>
     </Collapsible>
   );

@@ -2016,6 +2016,12 @@
   color: var(--c-dim);
   font-size: calc(12px * var(--c-zoom, 1));
 }
+/* The note on a call Ask when risky ran without asking. */
+.chat-root .toolchip .chip-auto {
+  margin: 2px 0 2px var(--c-chip-gutter);
+  color: var(--c-dim);
+  font-size: calc(12px * var(--c-zoom, 1));
+}
 .chat-root .toolchip .chip-denied-why {
   min-width: 0;
   overflow-wrap: anywhere;

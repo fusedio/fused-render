@@ -46,8 +46,8 @@ let settledOnce = false;
 let recapTitles = true;
 const recapListeners = new Set<(v: boolean) => void>();
 
-/** The four Approvals modes, for narrowing a value off the wire or a URL. */
-const PERMISSION_VALUES: readonly PermissionMode[] = ["plan", "prompt", "acceptEdits", "auto"];
+/** The Approvals modes, for narrowing a value off the wire or a URL. */
+const PERMISSION_VALUES: readonly PermissionMode[] = ["plan", "prompt", "risky", "riskyStrict", "acceptEdits", "auto"];
 
 /** `v` when it is one of the four modes, else "". The ONE narrowing the chat
  *  uses wherever an Approvals value arrives as text (a param, a record, a pref). */

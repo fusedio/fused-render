@@ -43,9 +43,9 @@ export type Action =
   | "cards";
 
 /** A permission mode as the CLI spells it (PERMISSION_MODES, agent.py). */
-export type PermissionMode = "plan" | "prompt" | "acceptEdits" | "auto";
-/** The two modes a card may switch INTO (SWITCHABLE_MODES, T:13756). */
-export type SwitchableMode = "acceptEdits" | "auto";
+export type PermissionMode = "plan" | "prompt" | "risky" | "riskyStrict" | "acceptEdits" | "auto";
+/** The modes a card may switch INTO (SWITCHABLE_MODES, T:13756). */
+export type SwitchableMode = "acceptEdits" | "auto" | "risky";
 export type Decision = "allow" | "deny";
 /** "session": every call of this tool for the rest of the chat (file tools only).
  *  "exact": this exact call (Bash: the command string) for the rest of the chat. */
@@ -452,6 +452,9 @@ export interface PermissionRow {
   decision: LandedDecision;
   scope: "" | DecisionScope;
   mode: "" | SwitchableMode;
+  /** Set on a call the Ask-when-risky policy let through without a card: the
+   *  note its chip shows ("Auto-approved · low risk"). Such a row is never a card. */
+  auto?: string;
   /** The model's severity for this call, "" until `risk_state` is "severity" or "ready". Optional: an older server sends none. */
   severity?: "" | RiskSeverity;
   /** One plain-English sentence on what the call does; "" until ready. */

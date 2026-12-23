@@ -9016,7 +9016,7 @@ _VALID_EFFORTS = ("", "low", "medium", "high", "xhigh", "max")
 _MODEL_SHAPE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 
 
-_VALID_PERMISSIONS = ("plan", "prompt", "acceptEdits", "auto")
+_VALID_PERMISSIONS = ("plan", "prompt", "risky", "riskyStrict", "acceptEdits", "auto")
 
 
 class SettingsPatch(BaseModel):

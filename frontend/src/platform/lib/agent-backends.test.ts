@@ -30,7 +30,7 @@ test("a Codex chat answers with Codex's row before the catalog lands (docs/CODEX
   expect(agentLabel("codex")).toBe("Codex");
   expect(defaultModelOf("codex")).toBe("gpt-6-luna");
   // No plan mode; both live switches on — model and mode are per turn.
-  expect(modesOf("codex")).toEqual(["prompt", "acceptEdits", "auto"]);
+  expect(modesOf("codex")).toEqual(["prompt", "risky", "riskyStrict", "acceptEdits", "auto"]);
   const caps = capsOf("codex");
   expect(caps.plan_mode).toBe(false);
   expect(caps.live_model_switch).toBe(true);
@@ -62,7 +62,7 @@ test("a Gemini chat answers with Gemini's row before the catalog lands (docs/GEM
   expect(backendOf("gemini")).toBe(GEMINI_FALLBACK);
   expect(agentLabel("gemini")).toBe("Gemini");
   expect(defaultModelOf("gemini")).toBe("auto");
-  expect(modesOf("gemini")).toEqual(["prompt", "acceptEdits", "auto"]);
+  expect(modesOf("gemini")).toEqual(["prompt", "risky", "riskyStrict", "acceptEdits", "auto"]);
   const caps = capsOf("gemini");
   expect(caps.plan_mode).toBe(false);
   expect(caps.live_model_switch).toBe(true);
@@ -92,7 +92,7 @@ test("an OpenCode chat answers with OpenCode's row before the catalog lands (doc
   expect(backendOf("opencode")).toBe(OPENCODE_FALLBACK);
   expect(agentLabel("opencode")).toBe("OpenCode");
   expect(defaultModelOf("opencode")).toBe("anthropic/claude-sonnet-5-5");
-  expect(modesOf("opencode")).toEqual(["prompt", "acceptEdits", "auto"]);
+  expect(modesOf("opencode")).toEqual(["prompt", "risky", "riskyStrict", "acceptEdits", "auto"]);
   const caps = capsOf("opencode");
   expect(caps.plan_mode).toBe(false);
   // Model is a live ACP request (D7); a mode change is a respawn (D5).

@@ -373,6 +373,7 @@ function emptyState(file: string | null): ChatState {
     fork: null,
     forkClamped: false,
     permissions: [],
+    autoApproved: {},
     appState: [],
     skills: [],
     working: null,
@@ -623,6 +624,8 @@ export function createChatController(deps: ControllerDeps): ChatController {
    *  and re-emits the whole list on each change, so an uncapped map is a list
    *  that grows for the life of the session. */
   const permCards = new Map<string, PermissionRow>();
+  /** tool_use_id -> chip note of a call the Ask-when-risky policy let through. */
+  const autoNotes = new Map<string, string>();
   /** The live turn's key, or null between turns — T:15852 activeSegBody. The one
    *  thing outside the loop that has to put something INTO the streaming turn. */
   let activeTurnKey: string | null = null;
@@ -1739,8 +1742,17 @@ export function createChatController(deps: ControllerDeps): ChatController {
     // the run is in, so it outranks whatever the start seeded (T:16325).
     setPermissionMode(liveMode);
     let changed = false;
+    let notesChanged = false;
     for (const p of list || []) {
       if (!p || !p.id) continue;
+      // A call Ask when risky ran on its own is a note on its chip, never a card.
+      if (p.auto) {
+        if (p.tool_use_id && autoNotes.get(p.tool_use_id) !== p.auto) {
+          autoNotes.set(p.tool_use_id, p.auto);
+          notesChanged = true;
+        }
+        continue;
+      }
       const prev = permCards.get(p.id);
       // A CARD IS NEVER UN-RESOLVED. `resolveLocally` writes the verdict the
       // decide POST came back with, and the poll that started before it landed
@@ -1782,6 +1794,7 @@ export function createChatController(deps: ControllerDeps): ChatController {
       // else: KEEP `prev`. Nothing the card draws has moved, and replacing the
       // row would re-emit the whole list for a replay of the same request.
     }
+    if (notesChanged) emit({ autoApproved: Object.fromEntries(autoNotes) });
     if (changed && publish) publishPermissions();
     return changed;
   };
@@ -4399,6 +4412,7 @@ export function createChatController(deps: ControllerDeps): ChatController {
       // not show the last chat's fill under an empty log.
       context: null,
       permissions: [],
+      autoApproved: {},
       appState: [],
       skills: [],
       trouble: null,

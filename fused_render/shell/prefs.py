@@ -806,7 +806,7 @@ def claude_strict_mcp_enabled() -> bool:
     return read_prefs().get("claude_strict_mcp_enabled") is True
 
 
-VALID_CLAUDE_PERMISSIONS = ("plan", "prompt", "acceptEdits", "auto")
+VALID_CLAUDE_PERMISSIONS = ("plan", "prompt", "risky", "riskyStrict", "acceptEdits", "auto")
 
 
 def claude_default_permission() -> str:

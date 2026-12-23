@@ -588,8 +588,8 @@ def _exact_rule_content(tool_name: str, tool_input: dict):
 #               will not let through. The CLI-wire mode is `default`, so a
 #               switch between `prompt` and `risky` sends no control request.
 PERMISSION_MODES = {"plan": "plan", "prompt": "default",
-                    "acceptEdits": "acceptEdits", "auto": "auto",
-                    "risky": "default", "riskyStrict": "default"}
+                    "risky": "default", "riskyStrict": "default",
+                    "acceptEdits": "acceptEdits", "auto": "auto"}
 #: The Ask-when-risky modes and the highest severity each lets through unasked.
 RISKY_THRESHOLDS = {"risky": "medium", "riskyStrict": "low"}
 DEFAULT_PERMISSION_MODE = "prompt"

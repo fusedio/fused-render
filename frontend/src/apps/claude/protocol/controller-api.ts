@@ -306,6 +306,8 @@ export interface ChatState {
   turns: Turn[];
   /** Open + parked permission/question/plan cards, in arrival order (T:14659-14781). */
   permissions: PermissionRow[];
+  /** tool_use_id -> the chip note for a call Ask when risky ran without a card. */
+  autoApproved: Record<string, string>;
   /** Unanswered app-state requests the pane must answer (T:15758-15869). */
   appState: AppStateRow[];
   skills: SkillRow[];
