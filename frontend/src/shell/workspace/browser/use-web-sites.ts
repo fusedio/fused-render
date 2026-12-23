@@ -16,20 +16,30 @@ export function useWebSites(urls: readonly string[]): ReadonlyMap<string, string
   const [sites, setSites] = useState<ReadonlyMap<string, string>>(() => new Map());
   const asked = useRef(new Set<string>());
   const key = JSON.stringify(urls);
+  // A profile renamed, deleted or made the default names other files: every
+  // answer so far goes, one still on its way included (it holds the old set).
+  const profiles = JSON.stringify([store?.data?.default, store?.data?.profiles.map((p) => [p.id, p.path, p.missing])]);
+  const askedFor = useRef(profiles);
   useEffect(() => {
+    if (askedFor.current !== profiles) {
+      askedFor.current = profiles;
+      asked.current = new Set();
+      setSites(new Map());
+    }
     if (!on) return;
+    const mine = asked.current;
     for (const url of JSON.parse(key) as string[]) {
       const web = webUrlOf(url);
-      if (!web || blankLike(url) || asked.current.has(url)) continue;
-      asked.current.add(url);
+      if (!web || blankLike(url) || mine.has(url)) continue;
+      mine.add(url);
       getBrowserSite(profileOf(url), web).then(
         ({ path }) => {
-          if (path) setSites((m) => new Map(m).set(url, path));
+          if (path && mine === asked.current) setSites((m) => new Map(m).set(url, path));
         },
         // Asked again the next time the tabs change.
-        () => void asked.current.delete(url),
+        () => void mine.delete(url),
       );
     }
-  }, [on, key]);
+  }, [on, key, profiles]);
   return sites;
 }

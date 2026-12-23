@@ -2957,9 +2957,22 @@ export default function WorkspaceHost({
       .map((id) => st.tabs.get(id)?.url ?? "")
       .filter(isBrowserUrl),
   );
-  const seatPlaceJson = JSON.stringify(
-    webTabPlace(activeUrl, (activePub?.place as RailPlace | undefined) ?? urlPlace, activePub ? null : webSites.get(activeUrl)) ?? NO_PLACE,
-  );
+  // While its page waits for the server to name a new site, a tab keeps the
+  // last one it had, so the rail never empties in between.
+  const lastSite = useRef(new Map<string, string>());
+  const seatPlaceOf = (id: string): RailPlace | null => {
+    const t = st.tabs.get(id);
+    const said = liveInfo(R.places.get(id), frames.get(id))?.place as RailPlace | undefined;
+    const at = said ?? t?.place ?? placeOfUrl(t?.url ?? "");
+    if (!t || !isBrowserUrl(t.url)) return at;
+    const named = said ? (said.kind === "folder" ? said.file : null) : webSites.get(t.url);
+    const kept = at?.kind === "folder" ? (at.file ?? lastSite.current.get(id)) : null;
+    const dir = at?.kind === "folder" ? at.dir : null;
+    const out = webTabPlace(t.url, at, named ?? (kept && kept.slice(0, kept.lastIndexOf("/")) === dir ? kept : null));
+    if (out?.kind === "folder" && out.file) lastSite.current.set(id, out.file);
+    return out;
+  };
+  const seatPlaceJson = JSON.stringify(seatPlaceOf(st.active) ?? NO_PLACE);
   const seatPlace = useMemo(() => JSON.parse(seatPlaceJson) as RailPlace, [seatPlaceJson]);
   // EVERY OTHER TAB'S PLACE (WS-27), in strip order: what its page published,
   // else what its URL names (a tab not loaded since a reload has published
@@ -2968,13 +2981,8 @@ export default function WorkspaceHost({
   const othersJson = JSON.stringify(
     st.order
       .filter((id) => id !== st.active)
-      .map((id) => {
-        const info = liveInfo(R.places.get(id), frames.get(id));
-        const t = st.tabs.get(id);
-        if (info) return webTabPlace(t?.url ?? "", info.place as RailPlace);
-        // Not loaded: the place its page last said, else its URL's best guess.
-        return t ? webTabPlace(t.url, t.place ?? placeOfUrl(t.url), webSites.get(t.url)) : null;
-      }),
+      // Not loaded: the place its page last said, else its URL's best guess.
+      .map(seatPlaceOf),
   );
   const railRoot = placeRoot(railPlace);
   // THE BOTS TABS (rail-inbox `botsTabsOf`; D1673, D1719): every tab's URL,

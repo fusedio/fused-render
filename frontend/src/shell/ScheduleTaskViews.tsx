@@ -174,6 +174,7 @@ import {
   projectMatches,
   projectName,
   projectFilterOptions,
+  heldProjects,
   projectOptions,
   relativeWhen,
   shortTaskId,
@@ -239,7 +240,7 @@ import {
   usePeekedKey,
 } from "./task-peek-store";
 
-export { EMPTY_FILTERS, filterTasks, filtersForView, projectFilterOptions, projectOptions, tildePath, basename };
+export { EMPTY_FILTERS, filterTasks, filtersForView, heldProjects, projectFilterOptions, projectOptions, tildePath, basename };
 export type { TaskFilters };
 
 /**
@@ -3603,7 +3604,7 @@ export function TaskList({
         onReload={reloadRows}
         onQueued={queued}
         onPickProject={pickProject}
-        pinned={pinnedProjects.includes(task.project)}
+        pinned={heldProjects(task.project, pinnedProjects).length > 0}
         onPickDraft={pickDraft}
         draftOn={draftOn}
         read={read}

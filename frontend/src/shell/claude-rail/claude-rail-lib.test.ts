@@ -45,7 +45,6 @@ import {
   placeLabel,
   placeProject,
   railRows,
-  railTabKey,
   sectionProjects,
   railScope,
   readMark,
@@ -1468,22 +1467,42 @@ describe("a browser tab's site is its own folder on the rail (D1816)", () => {
     railRows(rows, new Map(), { ...place, sessionless: true }, Date.now(), others).map((s) => [s.pulse.key, !!s.off]);
 
   it("lists its site's chats alone, the same host in another profile apart", () => {
-    expect(drawn(tab("reddit.com"))).toEqual([["reddit", false]]);
+    expect(drawn(tab("reddit.com")).sort()).toEqual([["folder", false], ["reddit", false]]);
     expect(drawn(tab("reddit.com", null, "/ws/browser/Work"))).toEqual([["work", false]]);
   });
 
   it("the attached chat stays, whichever site it started on", () => {
-    expect(drawn(tab("reddit.com", "s-github")).map(([k]) => k).sort()).toEqual(["github", "reddit"]);
+    expect(drawn(tab("reddit.com", "s-github")).map(([k]) => k).sort()).toEqual(["folder", "github", "reddit"]);
     expect(onRail(chat("github", "github.com", profile, { status: "archived" }), tab("reddit.com", "s-github"))).toBe(false);
   });
 
-  it("a blank tab lists none", () => {
-    expect(drawn(tab(null))).toEqual([]);
+  it("a blank tab lists no site's chats", () => {
+    expect(drawn(tab(null))).toEqual([["folder", false]]);
+  });
+
+  it("the tab on screen keeps what was made on it: drafts, waiting tasks and chats on the profile folder itself", () => {
+    const draft = task({ key: "draft:1", kind: "draft", status: "upcoming", session_id: "", project: profile, target: profile } as Partial<Task> & { key: string });
+    const queued = pulse(task({ key: "pending:1", status: "queued", session_id: "", project: profile, target: `${profile}/` }));
+    const elsewhere = pulse(task({ key: "pending:2", status: "queued", session_id: "", project: "/me/code", target: "/me/code" }));
+    const keys = (place: RailPlace, others: RailPlace[] = []) =>
+      railRows([...rows, queued, elsewhere], new Map([["draft:1", draft]]), { ...place, sessionless: true }, Date.now(), others.map((o) => ({ ...o, sessionless: true })))
+        .map((s) => s.pulse.key)
+        .sort();
+    expect(keys(tab("reddit.com"))).toEqual(["draft:1", "folder", "pending:1", "reddit"]);
+    // Not an inactive tab's, and not another profile's.
+    expect(keys({ kind: "folder", dir: "/elsewhere" }, [tab("reddit.com")])).toEqual(["reddit"]);
+    expect(keys(tab("reddit.com", null, "/ws/browser/Work"))).toEqual(["work"]);
+  });
+
+  it("a web chat whose site file is gone stays off a site's rail", () => {
+    const gone = chat("gone", null, profile, { web: { profile: "bp_1", site: "x.com" } as unknown as Task["web"] });
+    expect(railRows([gone], new Map(), tab("reddit.com"))).toEqual([]);
   });
 
   it("an inactive browser tab adds its own site's chats, faded, and none twice", () => {
     expect(drawn(tab("reddit.com"), [tab("github.com"), tab("reddit.com", "s-search")])).toEqual([
       ["reddit", false],
+      ["folder", false],
       ["github", true],
       ["search", true],
     ]);
@@ -1499,12 +1518,9 @@ describe("a browser tab's site is its own folder on the rail (D1816)", () => {
     expect(drawn({ kind: "folder", dir: profile }).map(([k]) => k).sort()).toEqual(["folder", "github", "reddit", "search"]);
   });
 
-  it("two tabs are one place on one site; other places keep their root", () => {
-    expect(railTabKey(tab("reddit.com"))).toBe(railTabKey(tab("reddit.com")));
-    expect(railTabKey(tab("reddit.com"))).not.toBe(railTabKey(tab("github.com")));
-    expect(railTabKey(tab("reddit.com"))).not.toBe(railTabKey({ kind: "folder", dir: profile }));
-    for (const p of [PLACE, { kind: "folder", dir: profile, file: file("x.com") }, { kind: "file", file: "/a/b.py", dir: "/a" }] as RailPlace[]) {
-      expect(railTabKey(p)).toBe(placeRoot(p));
-    }
+  it("two tabs on one site draw one group", () => {
+    const one = drawn(tab("reddit.com"));
+    expect(drawn(tab("reddit.com"), [tab("reddit.com")])).toEqual(one);
+    expect(drawn({ kind: "folder", dir: "/elsewhere" }, [tab("github.com"), tab("github.com")])).toEqual([["github", true]]);
   });
 });

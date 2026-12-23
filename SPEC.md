@@ -15974,13 +15974,15 @@ nothing of this section is drawn.
   rail (WS-27) is its site, not its profile's folder: the chats whose origin
   site file (BT-16) is the tab's, plus the chat attached to the tab,
   whichever site that one started on. A blank tab and a start page have no
-  site. Two tabs on one site are one place; the same host in two profiles is
-  two. An inactive browser tab adds only its own site's chats, faded; the
-  count item and its list follow. A tab not loaded since a restart asks the
-  server for its site (`GET /api/browser/site`). Nothing moves on disk: the
+  site. The tab on screen also lists what sits on the profile folder itself
+  with no web record: a draft, a scheduled or queued task, a chat the New
+  task form started. Two tabs on one site are one place; the same host in
+  two profiles is two. An inactive browser tab adds only its own site's
+  chats, faded; the count item and its list follow. A tab keeps its last site
+  until the server names the next one, and a tab not loaded since a restart
+  asks for its site (`GET /api/browser/site`). Nothing moves on disk: the
   profile folder's own page still lists every chat of the profile, and the
-  running, blocked and unread chats still show from anywhere. THE TASKS PAGE
-  TOO: its Project filter lists, right after a profile, each
-  of its sites that has a chat ("Personal / reddit.com"; the profile's own
-  entry keeps all its chats).
-  (D1816).
+  running, blocked and unread chats still show from anywhere. The Tasks page's
+  Project filter lists, right after a profile, each of its sites that has a
+  chat ("Personal / reddit.com"; the profile's own entry keeps all its chats),
+  and a row's profile pill is lit while one of its sites is chosen (D1816).

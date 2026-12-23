@@ -3751,6 +3751,13 @@ export function projectFilterOptions(tasks: Task[]): string[] {
   ]);
 }
 
+/** The chosen entries a row's folder pill stands for: its folder's own, and a
+ *  browser profile's sites (D1816). Any: the pill is lit, and its press lets
+ *  them go. */
+export function heldProjects(project: string, chosen: readonly string[]): string[] {
+  return chosen.filter((p) => p === project || (siteOfPath(p) !== null && p.slice(0, p.lastIndexOf("/")) === project));
+}
+
 /**
  * DOES THIS FOLDER ANSWER WHAT WAS TYPED — the project filter's own search, and
  * a search box narrowing a list this page already holds.

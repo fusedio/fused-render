@@ -98,8 +98,9 @@ export type RailPlace =
       /** A BROWSER TAB (D1816, SPEC BT-42): `dir` is its profile, `file` its
        *  site's file (null: a blank tab or a start page) and `chat` the
        *  session its address is attached to. The rail lists that site's
-       *  chats and that one, never the whole profile (`onWebTab`). */
-      web?: { chat: string | null };
+       *  chats and that one, never the whole profile (`onWebTab`). `active`:
+       *  the tab on screen (`railRows`). */
+      web?: { chat: string | null; active?: boolean };
       sessionless?: boolean;
     }
   | {
@@ -142,16 +143,25 @@ function inFolder(t: Pick<TaskPulseTask, "target" | "project">, dir: string): bo
 export function onRail(t: TaskPulseTask, place: RailPlace): boolean {
   if (!t.session_id && !place.sessionless) return false;
   if (taskColumn(t) === "archived") return false;
-  if (place.kind === "folder" && place.web) return onWebTab(t, place.file ?? null, place.web.chat);
+  if (place.kind === "folder" && place.web) return onWebTab(t, place.dir, place.file ?? null, place.web);
   return inScope(t, place);
 }
 
 /** A SITE IS ITS OWN FOLDER ON THE RAIL (D1816): a browser tab's chats are
  *  the ones whose origin is its site (a web chat's `target` is its origin's
  *  site file, so the profile is in the path), plus the chat attached to the
- *  tab, whichever site that one started on. */
-function onWebTab(t: Pick<TaskPulseTask, "target" | "session_id">, site: string | null, chat: string | null): boolean {
-  return (!!site && t.target === site) || (!!chat && t.session_id === chat);
+ *  tab, whichever site that one started on. The tab ON SCREEN also lists the
+ *  profile's rows no site claims — a draft, a scheduled or queued task, a chat
+ *  from the New task form, all on the profile folder itself with no web
+ *  record — so nothing made on a web tab leaves its rail. */
+function onWebTab(
+  t: Pick<TaskPulseTask, "target" | "session_id" | "web">,
+  dir: string,
+  site: string | null,
+  web: { chat: string | null; active?: boolean },
+): boolean {
+  if ((!!site && t.target === site) || (!!web.chat && t.session_id === web.chat)) return true;
+  return !!web.active && !t.web && trimSlash(t.target || "") === trimSlash(dir);
 }
 
 /** Is the row in this place AS NARROWED: in it (`inPlace`) and, on a canvas
@@ -779,7 +789,8 @@ export function railRows(
   // "let's do the same with file explorer, when we open a file"): the seats
   // are the folder's (the folder page's own rail), the file's first, the
   // rest marked `off`.
-  const { seats, narrow } = placeSeats(rows, listing, place, now);
+  const own: RailPlace = place.kind === "folder" && place.web ? { ...place, web: { ...place.web, active: true } } : place;
+  const { seats, narrow } = placeSeats(rows, listing, own, now);
   let out = seats;
   if (narrow) {
     const ours: RailRow[] = [];

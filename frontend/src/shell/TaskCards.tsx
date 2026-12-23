@@ -95,6 +95,7 @@ import {
   hasDraft,
   opensElsewhere,
   peekOpenable,
+  heldProjects,
   spansProjects,
   ringFailed,
   taskColumn,
@@ -473,7 +474,7 @@ export function TaskCards({
           onReload={onReload}
           project={
             showProject
-              ? { pinned: pinnedProjects.includes(task.project), onPick: onPickProject }
+              ? { pinned: heldProjects(task.project, pinnedProjects).length > 0, onPick: onPickProject }
               : null
           }
           onPickDraft={onPickDraft}

@@ -146,6 +146,7 @@ import {
   parseLaneChoices,
   parseListMemory,
   projectMatches,
+  heldProjects,
   projectFilterOptions,
   projectName,
   projectOptions,
@@ -7868,5 +7869,12 @@ describe("a web chat's site in the Project filter (D1816)", () => {
     expect(kept([dir])).toEqual(["g", "gone", "r1", "r2"]);
     expect(kept([site("reddit.com")])).toEqual(["r1", "r2"]);
     expect(kept([site("github.com"), "/me/code"])).toEqual(["code", "g"]);
+  });
+
+  it("a row's folder pill stands for its folder and its profile's chosen sites", () => {
+    expect(heldProjects(dir, [site("reddit.com"), "/me/code"])).toEqual([site("reddit.com")]);
+    expect(heldProjects(dir, [dir, site("github.com")])).toEqual([dir, site("github.com")]);
+    expect(heldProjects(dir, [site("reddit.com", "/ws/browser/Work")])).toEqual([]);
+    expect(heldProjects("/me/code", ["/me/code/a", "/me/code"])).toEqual(["/me/code"]);
   });
 });
