@@ -1009,7 +1009,7 @@ def _resolve(command: str, cwd: str) -> tuple:
     try:
         _command(seen, command, 0)
     except _Rule as exc:
-        return "", str(exc), exc.rule
+        return "\n\n".join(seen.blocks), str(exc), exc.rule
     except _Unseen as exc:
         return "", str(exc), ""
     except Exception:  # noqa: BLE001 — never fail open
@@ -1019,8 +1019,9 @@ def _resolve(command: str, cwd: str) -> tuple:
 
 def code_the_command_runs(command: str, cwd: str) -> tuple:
     """`(code, "")` for a shell command: the text of the script, package script,
-    make recipe or test setup it starts ("" when it starts none). `("", reason)`
-    when it starts code that cannot be shown whole, which the caller treats as an ask."""
+    make recipe or test setup it starts ("" when it starts none). `(code, reason)`
+    when the code shown trips a hard rule (`reason` says which); `("", reason)`
+    when it starts code that cannot be shown whole. Either reason is an ask."""
     code, reason, _ = _resolve(command, cwd)
     return code, reason
 

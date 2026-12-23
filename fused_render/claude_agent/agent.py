@@ -3913,7 +3913,8 @@ def _risk_kwargs(run_dir: str, tool: str, tool_input: dict) -> dict:
     """The `context` and `code` `permission_policy.decide` hands the severity
     read, so a card's badge and summary and a blocked line describe the same
     thing the policy rated (D1808). `code` is left out when the command runs
-    none or it cannot be shown whole."""
+    none or it cannot be shown whole; code that tripped a hard rule is kept,
+    with the rule's reason added to the context."""
     cwd = _run_cwd(run_dir) if run_dir else ""
     kwargs = {"context": "working directory: %s" % cwd} if cwd else {}
     if tool == "Bash" and cwd and isinstance(tool_input, dict):
@@ -3922,8 +3923,10 @@ def _risk_kwargs(run_dir: str, tool: str, tool_input: dict) -> dict:
                 str(tool_input.get("command") or ""), cwd)
         except Exception:  # noqa: BLE001 — no code is the documented fallback
             return kwargs
-        if code and not unseen:
+        if code:
             kwargs["code"] = code
+            if unseen:
+                kwargs["context"] = "%s\nthe policy asks because: %s" % (kwargs.get("context", ""), unseen)
     return kwargs
 
 
