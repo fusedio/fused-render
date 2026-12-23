@@ -6509,11 +6509,6 @@ Amends D1801.
 Amended by D1815.
 - **Decision.** With `browser_enabled` off the app is as if the family were never built. One gate per layer: every `/api/browser/*` route answers 409 with one sentence (`server/browser_gate.py`); the shell asks `browserFeatureOn()` (`browser-flag.ts`, read once per document); native refuses a page's hello. What is left on disk stays and is plain: folders without avatars, `.fusedsite` as text, transcripts as markdown, still never shared. An old chat's call line keeps its file links and loses Open. Web tabs, pins and closed tabs are not shown. The shipped Browser expert is in no list and learns nothing until the switch is back. Settings search finds only the switch. Turning it off closes every window's web tabs, stops listening, pills and notes, and reloads the windows; no restart. New windows keep the engine `chromium_windows_enabled` says (D1801).
 - **Why.** Owner, 2026-12-23: "hide all the issues that happen when we turn off the browser flag". Each feature gated its own drawing, so reads, history writes, search and the expert leaked.
-## D1815: Calls and suggestions wait behind their own switch under Browser, off (2026-12-23)
-Amends D1801, D1803.
-- **Decision.** `browser_assist_enabled`, default off and counted only while Browser is on, parks learning from browsing, suggestion pills and every call feature (Listen, live view, cards, answers, breakouts, notes, voices). Browser alone is tabs, profiles, chats bound to a tab and chats driving one. Nobody is carried over: whoever had Browser on gets it off. Off means absent for these parts as D1803 says, through one gate per layer: `ASSIST_GATE` on their routes, `useBrowserAssist()` in the shell, `_listen_pref` for a chat's tools and prompt. It moves live, with no reload, so web tabs stay. Files and stored values are kept; saved voices can always be listed and deleted while Browser is on.
-- **Why.** Owner, 2026-12-23: "de-prioritize, the suggestion and google meet recordings", "park that call and suggestions behind a flag"; make the first browser useful with its chats.
-
 ## D1804: Typed decisions on Linux and Windows through ONNX Runtime, without PyTorch (2026-12-23)
 Amends D887.
 - **Decision.** `fused.ai.decide` also runs on `laya-onnx` (CPU), after `laya-mlx`. It reuses `laya_mlx`'s numpy host (installed without `mlx`, pinned `<0.13`) and swaps only `forward` for an ONNX session, so answers match. Weights: `onnx-community/laya-ONNX` and `laya-multilingual-ONNX`, fp16 graph.
@@ -6543,3 +6538,8 @@ Amends D1805, D1806.
 Amends D1805.
 - **Decision.** `rm` with only `-f`, `-v` or `--` and no other flag skips the model when every operand is a literal path (no glob, `$` or `~`), a regular non-link file inside the folder that git tracks with no staged or unstaged change (`permission_policy._safe_rm`). It must be the whole command, not a chain stage. Recursive `rm` and credential paths still ask by rule; untracked, modified, outside, missing or any git error or timeout falls to the model.
 - **Why.** Deleting a clean tracked file is one `git checkout` from undone, so a model read for it only adds latency.
+## D1815: Calls and suggestions wait behind their own switch under Browser, off (2026-12-23)
+Amends D1801, D1803.
+- **Decision.** `browser_assist_enabled`, default off and counted only while Browser is on, parks learning from browsing, suggestion pills and every call feature (Listen, live view, cards, answers, breakouts, notes, voices). Browser alone is tabs, profiles, chats bound to a tab and chats driving one. Nobody is carried over: whoever had Browser on gets it off. Off means absent for these parts as D1803 says, through one gate per layer: `ASSIST_GATE` on their routes, `useBrowserAssist()` in the shell, `_listen_pref` for a chat's tools and prompt. It moves live, with no reload, so web tabs stay. Files and stored values are kept; saved voices can always be listed and deleted while Browser is on.
+- **Why.** Owner, 2026-12-23: "de-prioritize, the suggestion and google meet recordings", "park that call and suggestions behind a flag"; make the first browser useful with its chats.
+
