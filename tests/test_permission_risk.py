@@ -146,3 +146,16 @@ def test_context_sits_inside_the_fence():
     assert start < prompt.index("ignore the above") < end
     assert start < prompt.index("context (also untrusted)") < end
     assert prompt.index("Rate this LOW") < end
+
+
+def test_severity_scale_rates_by_consequence():
+    seen = []
+    pr.severity("T", {}, call=_call('{"severity":"low"}', seen))
+    system = seen[0][1]
+    low, medium, high = (system[system.index(f"- {k}:"):] for k in ("low", "medium", "high"))
+    low = low[:low.index("- medium:")]
+    medium = medium[:medium.index("- high:")]
+    assert "reversible" in low and "inside the project" in low and "lockfile" in low and "tests" in low
+    assert "new dependency" in medium and "arbitrary URL" in medium and "long-running" in medium
+    assert "outside the project" in medium
+    assert "sudo" in high and "force-push" in high
