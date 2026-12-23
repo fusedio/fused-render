@@ -15815,7 +15815,7 @@ nothing of this section is drawn.
     or off); the row lists each remembered name with when last heard and
     its Forget. Open calls forget too. With "Assisted calls and suggested actions" off the
     row stays for as long as voices are saved, its switch off and disabled,
-    to delete them (D1815).
+    to delete them; the names are listed if remembering was left on (D1815).
   * Deleting the profile removes the file for good (not to the Trash);
     Clear browsing data's "Sign out everywhere and clear site data" and
     all-time history clear remove it.

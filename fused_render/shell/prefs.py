@@ -2370,11 +2370,21 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
                     mod.stop_if_disabled()
                 except Exception:  # noqa: BLE001
                     pass
+        try:
+            from fused_render import browser_call_answers
+
+            browser_call_answers.stop_breakout_chats()
+        except Exception:  # noqa: BLE001 — the preference is written all the same
+            logger.debug("call breakouts not stopped", exc_info=True)
         mod = sys.modules.get("fused_render.browser_listen")
         if mod is not None:
             try:
-                mod.stop_if_disabled()
+                # Not `stop_if_disabled`: another window may have put the switch
+                # back on already, and listening never outlives an off (D1815).
+                mod.stop_all("preference off", hard=True)
                 mod.unprime_all()
+                if browser_assist_enabled():   # …whose tabs keep the call registry
+                    mod.prime_all()
             except Exception:  # noqa: BLE001
                 pass
     if body.get(BROWSER_KEY) is True or body.get(BROWSER_ASSIST_KEY) is True:

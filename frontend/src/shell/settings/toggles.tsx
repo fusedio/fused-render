@@ -15,6 +15,7 @@ import {
   fetchListenVoices,
   forgetListenVoices,
   getPrefs,
+  prefsSuperseded,
   type ListenVoice,
   putBrowserCallLookupModel,
   putGitAutoSyncEnabled,
@@ -390,7 +391,10 @@ export function BrowserAssistControl({ prefs, onChange }: PrefControlProps) {
       id="browser-assist"
       checked={prefs.browser_assist?.enabled === true}
       put={putBrowserAssistEnabled}
-      after={(next) => publishBrowserAssist(next.browser?.enabled === true && next.browser_assist?.enabled === true)}
+      after={(next) => {
+        // A slow answer another window's newer write has overtaken says nothing.
+        if (!prefsSuperseded(next)) publishBrowserAssist(next.browser?.enabled === true && next.browser_assist?.enabled === true);
+      }}
       onChange={onChange}
     />
   );

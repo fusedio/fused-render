@@ -294,3 +294,38 @@ def test_switched_off_alone_a_listening_tab_stops_and_pills_ask_no_more(parked, 
         browser_pills.wait_idle()
         assert asked == []
         assert client.get("/api/browser/history").status_code == 200    # the tabs are untouched
+
+
+def test_an_off_overtaken_by_another_windows_on_still_ends_the_listening_there_was(parked, monkeypatch):
+    prefs.write_pref(prefs.BROWSER_ASSIST_KEY, True)
+    order, closed = [], []
+    monkeypatch.setattr(browser_listen, "unprime_all", lambda: order.append("unprime"))
+    monkeypatch.setattr(browser_listen, "prime_all", lambda: order.append("prime"))
+    monkeypatch.setitem(browser_listen._SESSIONS, (1, "w1"), type("S", (), {
+        "close": lambda self, why, hard=False: closed.append((why, hard))})())
+    # The other window's "on" lands between this write and its clean-up.
+    monkeypatch.setattr(browser_voices, "opted_out", lambda: prefs.write_pref(prefs.BROWSER_ASSIST_KEY, True))
+    with TestClient(create_app(start_dir=str(parked))) as client:
+        assert client.put("/api/prefs", json={prefs.BROWSER_ASSIST_KEY: False}, headers=H).status_code == 200
+    assert closed == [("preference off", True)] and not browser_listen._SESSIONS
+    assert order == ["unprime", "prime"]          # the tabs of the newer "on" keep the registry
+
+
+def test_a_breakout_follow_up_still_running_is_stopped_with_the_switch(parked, monkeypatch):
+    from fused_render import browser_call_answers, project_queue
+
+    prefs.write_pref(prefs.BROWSER_ASSIST_KEY, True)
+    folder = browser_call_answers.breakout_cwd("w1")
+    stopped = []
+    agent = type("A", (), {
+        "_live_runs_in": staticmethod(lambda f: iter([{"run_id": "r1"}] if f == folder else [])),
+        "_cancel": staticmethod(lambda run: stopped.append(run))})
+    monkeypatch.setattr(project_queue, "agent_module", lambda: agent)
+    with TestClient(create_app(start_dir=str(parked))) as client:
+        put = lambda on: client.put("/api/prefs", json={prefs.BROWSER_ASSIST_KEY: on}, headers=H)  # noqa: E731
+        assert put(True).status_code == 200 and stopped == []
+        assert put(False).status_code == 200
+        end = time.time() + 5
+        while not stopped and time.time() < end:
+            time.sleep(0.02)
+    assert stopped == ["r1"]
