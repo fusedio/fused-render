@@ -6,7 +6,7 @@ import type { Task } from "@platform/lib/api";
 import type { ProfilesState } from "@platform/lib/browser-profiles";
 import { maybeProfileDir, profileFace } from "@platform/lib/web-chat";
 import { splitHome, type HomeSplit } from "@shell/claude-rail/claude-rail-lib";
-import { basename, boardLane, groupRows, inFlight, sortForList, taskColumn } from "@shell/tasks-lib";
+import { activityAt, basename, boardLane, groupRows, inFlight, sortForList, taskColumn } from "@shell/tasks-lib";
 import { paneSlashes, taskBelowPane, taskInPane, trimSlash } from "./list-rows";
 
 /** The rows a section shows before its "See more" (Akshil, 2026-12-14: "we
@@ -36,7 +36,8 @@ export interface RecentSection {
   /** In the order given (the List's). */
   rows: Task[];
   /** Open until the reader folds it: every section but a project with nothing
-   *  running, nothing waiting on the reader and no activity in the last week. */
+   *  running, nothing waiting on the reader and no activity in the last week,
+   *  its archived chats aside. */
   startsOpen: boolean;
 }
 
@@ -65,9 +66,8 @@ function profileAt(dir: string, task: Task | undefined, s: ProfilesState): { dir
  * (`sortForList`) and stay in it inside each section, so a section reads
  * status first, then newest; the projects are ordered by their top rows under
  * that same sort, ties by name. A row's project is `task.project`, a web chat's
- * its site's folder (D1816); each row is in one section. Archived rows are left
- * out, but for the file's or node's own section, which is D1682's as it was.
- * Empty sections are not returned.
+ * its site's folder (D1816); each row is in one section, the archived ones last
+ * as the List has them. Empty sections are not returned.
  */
 export function recentSections(
   rows: readonly Task[],
@@ -76,7 +76,9 @@ export function recentSections(
   now: number = Date.now(),
   profiles: ProfilesState = NO_PROFILES,
 ): RecentSection[] | null {
-  const cut = split ? splitHome(rows, split) : { ours: [], rest: [...rows] };
+  // On the search site's own tab too, a chat still on that page is the profile's.
+  const ours = split ? splitHome(rows, split).ours : [];
+  const inOurs = new Set(ours);
   const at = trimSlash(split?.wide ?? pane ?? "");
   if (!at) return null;
   // A FOLDER, BY ITS ROWS: only a folder is a task's project or has one below
@@ -85,16 +87,16 @@ export function recentSections(
 
   const own: Task[] = [];
   const below: Task[] = [];
-  for (const t of cut.rest) {
-    if (taskColumn(t) === "archived") continue;
+  for (const t of rows) {
+    if (inOurs.has(t)) continue;
     if (taskBelowPane(t, at) && !taskInPane(t, at)) below.push(t);
     // A row of neither this folder nor one below it (a sibling that only shares the prefix) is in no section.
     else if (taskInPane(t, at)) own.push(t);
   }
   const out: RecentSection[] = [];
   const plain = { path: "", folder: "", place: null, startsOpen: true };
-  if (split && cut.ours.length) {
-    out.push({ ...plain, key: "ours", kind: "ours", label: split.ours, rows: cut.ours });
+  if (split && ours.length) {
+    out.push({ ...plain, key: "ours", kind: "ours", label: split.ours, rows: ours });
   }
   if (own.length) {
     const profile = profileAt(at, own[0], profiles);
@@ -118,13 +120,15 @@ export function recentSections(
       key: `project:${folder}`,
       kind: "project",
       label: profile && !rest ? profile.name : g.label,
-      path: profile ? (rest && !(at + "/").startsWith(profile.dir + "/") ? profile.name : "") : folder.slice(at.length, folder.lastIndexOf("/")),
+      path: profile ? (rest && !(at + "/").startsWith(profile.dir + "/") ? profile.name : "") : folder.slice(at === "/" ? 0 : at.length, folder.lastIndexOf("/")),
       folder: paneSlashes(g.folder ?? g.key),
       place: profile ? profile.name + rest.split("/").join(" / ") : null,
       rows: g.rows,
-      startsOpen:
-        g.recentAt >= now / 1000 - OPEN_WINDOW_SEC ||
-        g.rows.some((t) => inFlight(taskColumn(t)) || boardLane(t) === "in_progress"),
+      startsOpen: g.rows.some(
+        (t) =>
+          taskColumn(t) !== "archived" &&
+          (activityAt(t, now) >= now / 1000 - OPEN_WINDOW_SEC || inFlight(taskColumn(t)) || boardLane(t) === "in_progress"),
+      ),
     });
   }
   return out;

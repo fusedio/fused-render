@@ -980,6 +980,10 @@ test("THE PANE'S OWN FILTER: folder panes match by project, file panes by target
   const folder = chat("s2", { target: "/repo" });
   expect(taskInPane(folder, "/repo")).toBe(true);
   expect(taskInPane(folder, "/repo/x.py")).toBe(false);
+  // A project below the folder is listed there but is not its own: what keeps
+  // such a draft off the folder's composer (ClaudeChat `onFillDraft`).
+  const nested = chat("s3", { project: "/repo/app", target: "/repo/app" });
+  expect(taskInPane(nested, "/repo")).toBe(false);
   // `taskPane` is "" for this pane's own chat and for a folder-scoped task,
   // which is what makes the press an in-place open rather than a hop.
   expect(taskPane(here, "/repo/x.py")).toBe("");
@@ -1117,12 +1121,12 @@ test("PROJECT VIEW (D1819): a folder's own chats, then its projects as the Tasks
   expect(all(json(), "tasks-group-more")).toEqual([]);
 });
 
-test("PROJECT VIEW: a folder whose chats are all archived draws no Recent list", () => {
+test("PROJECT VIEW: a folder whose chats are all archived lists them", () => {
   const r = mount(
     <Lists file="/repo" recent={[chat("z", { target: "/repo", status: "archived" })]} artifacts={[]} onOpen={() => {}} />,
   );
-  expect(all(r.toJSON() as unknown as Json, "c-head")).toEqual([]);
-  expect(rowsOf(r)).toEqual([]);
+  expect(all(r.toJSON() as unknown as Json, "c-head").map((n) => text(n))).toEqual(["Recent chats · repo"]);
+  expect(rowsOf(r).map((x) => x.key)).toEqual(["z"]);
 });
 
 test("only starred rows on the pane: Recent lists them, no Favourites heading", () => {

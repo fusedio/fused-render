@@ -24,7 +24,7 @@
 //
 // `protocol/history.ts`'s copy already had all three right and was imported by
 // nothing but its own test, while the live rows rendered this one.
-import { canonFsPath } from "@platform/lib/path-url";
+import { canonFsPath, isBelowPath, trimFsPath } from "@platform/lib/path-url";
 import type { Task } from "@platform/lib/api";
 import { urlForFsPath } from "@platform/lib/router";
 import { schedulerUrl } from "../sched/scheduled";
@@ -42,7 +42,7 @@ export function paneSlashes(path: string): string {
 /** Trailing slashes off, so a folder that arrives spelled either way compares
  *  equal to itself (tasks-lib.taskFile asks the same of the same two fields). */
 export function trimSlash(path: string): string {
-  return paneSlashes(path || "").replace(/\/+$/, "");
+  return trimFsPath(path || "");
 }
 
 /**
@@ -91,8 +91,7 @@ export function taskInPane(
 /** Is this task's project a folder BELOW the pane, at any depth — a chat of
  *  one of the project sections under a folder's own (D1819)? */
 export function taskBelowPane(task: { project?: string }, pane: string | null): boolean {
-  const here = trimSlash(pane || "");
-  return !!here && trimSlash(task.project || "").startsWith(here + "/");
+  return isBelowPath(task.project || "", pane || "");
 }
 
 /** One file in the host's left pane with one session in the Claude side — the

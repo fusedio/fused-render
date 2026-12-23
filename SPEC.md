@@ -13814,13 +13814,12 @@ off side.
   its profile's name beside it from outside the profile); one that lives in
   the profile's folder is the profile's own (BT-16). A project
   starts folded when it has had no activity for seven days and has nothing
-  running or waiting on the reader; a fold made by hand holds while the place
+  running or waiting on the reader, archived chats aside; a fold made by hand holds while the place
   is on screen. An open section shows five chats, then "See more", which
   shows the rest in place; the place's own section, alone on the list, shows
   all. Up and down walk the headings and the rows. Rows are in the Tasks
   page's order, the projects in the order of their top rows; archived chats
-  are left out of all but the file's or node's section, and an empty section
-  is not drawn.
+  come last and are counted, and an empty section is not drawn.
 - **WS-19 The other view.** Mode: the file drawn in that mode, its head the
   hide and a title at the task head's height. (Bots was one until it became
   a tab, WS-50.)
