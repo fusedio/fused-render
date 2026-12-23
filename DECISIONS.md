@@ -6475,6 +6475,7 @@ Amends D1792.
 - **Why.** Owner, 2026-12-23: "give the whole transcript … clickable from chat … summarize and show it"; after a real call, "the chat still does not recognize where the transcript is stored".
 ## D1795: A finished chat lets go of its browser tab (2026-12-22)
 Amends D1745.
+Amended by D1818.
 - **Decision.** Another chat drives a tab only while its turn runs or waits on a card, by the task list (`_chat_busy`); a chat the list does not have keeps the tab for 120 s after its last call, as before. So `browser_use_tab` may move a chat, on the person's word, to a tab a finished chat was started on or used; that chat is told on its next call and opens its own. The drive mark always comes off, also when the window did not answer the call that put it on.
 - **Why.** Owner, 2026-12-22: the browser stayed locked after the chat was done, with the highlight stuck. A tab that carried a chat in its address counted as driven for good.
 
@@ -6558,3 +6559,7 @@ Amends D1801, D1803.
 Amends D1742, D1797.
 - **Decision.** `<Profile>/<site>/` holds the site's record in `.fused/site.json`. A chat's home is fixed when it starts: the site's folder, or the profile's on a start, search or sign-in page or before the site's first visit is recorded; no chat moves later. A browser tab's place is that folder, so the rail, Recent chats, tags, Tasks filter, ← and Archive follow the plain folder rules; a tab also lists its attached chat. A site's row opens the site, "Open folder" its files. Old `.fusedsite` files become folders by themselves, and their chats' transcripts follow once not running (`browser_sites.migrate_folder`, `move_chats`). A person's own folder is never taken.
 - **Why.** Owner, 2026-12-23: "make the .fusedsite rather a folder than a file, so we can make it consistent"; "the domain would be folder". One tab listed every site's chats.
+## D1818: The turn's end frees a chat's browser tab at once; closing a tab in use asks; Browser on opens a tab (2026-12-23)
+Amends D1795.
+- **Decision.** When a chat's turn ends, however it ends (done, stopped, failed, a limit), `tasks_watch.mark_turn_ended` calls `browser_drive.turn_over`: the drive mark comes off at once and another chat may take the tab. A chat waiting on a card is still mid-turn and keeps both. The binding stays as memory only, so the next turn finds its tab. Closing a tab that wears the mark asks first ("Claude is working in this tab"), a pinned one after its second press. A call made after the turn ended (a background agent) marks and holds the tab while it works. Switching Browser on adds one web tab to that window's address, unless it has or pins one.
+- **Why.** Owner, 2026-12-23: "release the tab when not needed, no unnecessary hold", "show that warning to user". Dropping the binding would send a chat's next turn to whatever tab is on screen.

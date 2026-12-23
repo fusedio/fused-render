@@ -638,7 +638,7 @@ export function driveShown(mark: DriveMark | undefined, running: ReadonlySet<str
 }
 
 /** The chats in their turn now, from the tasks pulse rows (a chat's task key
- *  is its session id). */
+ *  is its session id): running, or waiting on the person's answer to a card. */
 export function runningChats(rows: readonly { key: string; status: string }[]): Set<string> {
-  return new Set(rows.filter((r) => r.status === "in_progress").map((r) => r.key));
+  return new Set(rows.filter((r) => r.status === "in_progress" || r.status === "needs_attention").map((r) => r.key));
 }

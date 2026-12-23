@@ -4,6 +4,7 @@ import { expect, test } from "bun:test";
 import type { BrowserProfile } from "@platform/lib/api";
 import {
   asksListing,
+  siteDeleteAsk,
   browserDirOf,
   inProfileFolder,
   isBrowserDir,
@@ -68,6 +69,22 @@ test("a site folder's files are asked for by its listing's address", () => {
   expect(asksListing(SITE_FOLDER_SEARCH)).toBe(true);
   expect(asksListing("")).toBe(false);
   expect(asksListing("?_mode=claude")).toBe(false);
+});
+
+test("deleting a site asks, saying what goes; anything else is not asked", () => {
+  const row = (path: string, isDir = false) => ({ path, name: path.slice(path.lastIndexOf("/") + 1), isDir });
+  const site = row("/ws/browser/Personal/reddit.com.fusedsite");
+  expect(siteDeleteAsk([site])).toEqual({
+    title: "Delete reddit.com?",
+    message: "Its history in Personal and its links to chats go to the Trash.",
+  });
+  expect(siteDeleteAsk([row("/ws/reddit.com.fusedsite")])?.message).toBe("Its history and its links to chats go to the Trash.");
+  expect(siteDeleteAsk([site, row("/ws/browser/Personal/a.txt")])?.title).toBe("Delete 2 items?");
+  expect(siteDeleteAsk([site, row("/ws/browser/Personal/a.com.fusedsite"), row("/ws/browser/Work/b.com.fusedsite")])).toEqual({
+    title: "Delete 3 sites?",
+    message: "The history and the links to chats of 3 sites go to the Trash.",
+  });
+  expect(siteDeleteAsk([row("/ws/a.txt"), row("/ws/browser", true)])).toBeNull();
 });
 
 test("opening a site goes to its last page, else its front page, else nowhere", () => {

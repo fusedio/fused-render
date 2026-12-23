@@ -148,7 +148,12 @@ export function PlaceTags({ scope, at, pageRoot, onSelectNode, sessionId, onNavi
   const here = at.kind === "canvas" && !!onSelectNode && pageRoot === placeRoot(at);
   const face = useProfileFace(at.kind === "folder" ? at.dir : null, web);
   const webHref = web ? webChatHref({ web, session_id: sessionId ?? null }) : null;
-  const all = placeTags(scope, at, { pageRoot, here, sessionId: sessionId ?? null, webHref });
+  // A web place's hints say the profile and the site, never their paths.
+  const all = placeTags(scope, at, { pageRoot, here, sessionId: sessionId ?? null, webHref }).map((t) => {
+    if (!face) return t;
+    const words = t.kind === "place" ? face.name : `${face.name} / ${t.label}`;
+    return { ...t, path: words, door: t.door && !t.door.web ? { ...t.door, title: `Open ${words}` } : t.door };
+  });
   const dot = face ? <ProfileDot face={face} /> : null;
   const tags = part && part !== "joined"
     ? all.filter((t) => (t.kind === "place") === (part === "place"))
