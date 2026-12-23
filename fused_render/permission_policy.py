@@ -473,7 +473,7 @@ class _Seen:
         self.size = 0
         self.files: set = set()
         self._git = None            # (repo toplevel, {real path: state}) once asked
-        self.moved = ""             # why relative paths no longer mean the folder, once a `cd` ran
+        self.moved = ""             # why relative paths stop meaning the folder (set by a `cd`)
 
     def add(self, label: str, body: str) -> None:
         self.size += len(label) + len(body)
@@ -912,7 +912,7 @@ def _load_env(words: list) -> None:
 
 def _cd(seen: _Seen, args: list) -> None:
     """A `cd`/`pushd` to somewhere other than the working folder: from here on a
-    relative path no longer means the working folder, so no code is resolved."""
+    relative path does not mean the working folder, so no code is resolved."""
     words = [a for a in args if not a.startswith("-") or a == "-"]
     if len(words) == 1 and _is_cwd(seen, words[0]):
         return
