@@ -2993,8 +2993,19 @@ def test_ensure_duties_waiter_retries_with_backoff_after_a_failure(
     monkeypatch.setattr(schedule, "start", lambda: None)
     monkeypatch.setattr(project_queue, "enabled", lambda: False)
 
+    # `qm.time` IS the time module, so this stand-in is every thread's sleep:
+    # only the waiter's own sleeps are counted, and a poller another test left
+    # running on this worker (0.25 s loops) sleeps for real, as it would.
     slept = []
-    monkeypatch.setattr(qm.time, "sleep", lambda s: slept.append(s))
+    real_sleep = qm.time.sleep
+
+    def sleep(s):
+        if threading.current_thread().name == "fused-queue-duties-waiter":
+            slept.append(s)
+        else:
+            real_sleep(s)
+
+    monkeypatch.setattr(qm.time, "sleep", sleep)
 
     qm.reset_for_tests(None)
     thread = _REAL_ENSURE_DUTIES_WAITER()

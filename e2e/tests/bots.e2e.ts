@@ -25,7 +25,11 @@ describe('Bots page', () => {
     const name = 'Price Watcher';
     await app.open('/bots');
     await browser.waitForURL(BOT_URL);
-    await page.getByRole('combobox', 'Message Super Bot').waitFor();
+    // Super Bot greets you on a fresh server, and when that greeting gets as
+    // far as its Google sign-in it hands you its browser: the box then reads
+    // "Message Super Bot… (sent when you hand back)". Either wording means the
+    // chat is up.
+    await page.getByRole('combobox', /^Message Super Bot/).waitFor();
 
     // The goal stops on the filled form, Create is a plain click: right after
     // Create the bot greets you and counts the call ("1 call today", "1
