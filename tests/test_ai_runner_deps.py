@@ -1,8 +1,8 @@
 """What a runner DECLARES has to be enough to build a venv that imports.
 
-`uv sync` from a runner's `pyproject.toml` is the only thing between a fresh
-install and a working engine, and it is not covered by anything else here: the
-lockfiles are gitignored, the venvs are built on the user's machine, and every
+`uv sync` from a runner's `pyproject.toml` and the `uv.lock` beside it (D1821) is
+the only thing between a fresh install and a working engine, and it is not covered
+by anything else here: the venvs are built on the user's machine, and every
 other AI test stubs the libraries out. So a package that resolves, downloads and
 installs perfectly while being unimportable passes the entire suite — which is
 exactly what shipped.
@@ -41,6 +41,7 @@ records both what it verified and that it is manual.
 """
 import ast
 import os
+import re
 import sys
 
 import pytest
@@ -928,3 +929,81 @@ def test_mlx_whisper_keeps_torch_out_of_its_venv():
                      else [node.module or ""] if isinstance(node, ast.ImportFrom) else [])
             assert not any(n.split(".")[0] == "torch" for n in names), \
                 f"{body} imports torch, which the mlx_whisper venv no longer installs"
+
+
+# --- the shipped locks (D1821) ----------------------------------------------
+#
+# To move a runner's versions on purpose, in that runner's folder:
+#     uv lock --python 3.12 --upgrade-package '<name><=<version>'
+# then install from the lock, run the engine once, and commit it. Leave
+# `pyproject.toml` alone unless its range must change: its bytes key the venv, so
+# any edit, a comment included, rebuilds that engine on every user's machine.
+
+#: The oldest macOS the Apple Silicon engines are installed on.
+_OLDEST_MACOS = 14
+
+
+def _lock(folder):
+    with open(os.path.join(folder, "uv.lock"), "rb") as handle:
+        return tomllib.load(handle)
+
+
+def _packages_without_an_old_macos_wheel(lock):
+    """`name==version` of each locked package the runners' Python 3.12 can install
+    from a wheel on some Apple Silicon Mac, but not on macOS `_OLDEST_MACOS`."""
+    stranded = []
+    for package in lock.get("package", []):
+        newest_needed = []
+        for wheel in package.get("wheels", []):
+            name = wheel.get("url", wheel.get("filename", "")).rsplit("/", 1)[-1]
+            python, abi, platforms = name.removesuffix(".whl").split("-")[-3:]
+            if platforms == "any":
+                newest_needed.append(0)
+                continue
+            if not ("cp312" in python or "abi3" in abi or "py3" in python):
+                continue
+            newest_needed += [int(major) for major in re.findall(
+                r"macosx_(\d+)_\d+_(?:arm64|universal2)", platforms)]
+        if newest_needed and min(newest_needed) > _OLDEST_MACOS:
+            stranded.append(f"{package['name']}=={package['version']}")
+    return stranded
+
+
+@pytest.mark.parametrize("folder", _runner_folders(), ids=os.path.basename)
+def test_a_runner_ships_a_lock_that_matches_its_manifest(folder):
+    """No lock, or one behind its manifest, and uv picks versions from PyPI on the
+    user's machine on the day they first use the engine."""
+    from packaging.requirements import Requirement
+    from packaging.specifiers import SpecifierSet
+
+    name = os.path.basename(folder)
+    assert os.path.isfile(os.path.join(folder, "uv.lock")), (
+        f"{name} ships no uv.lock; run `uv lock --python 3.12` in its folder")
+    with open(os.path.join(folder, "pyproject.toml"), "rb") as handle:
+        manifest = tomllib.load(handle)
+    declared = {(r.name.replace("_", "-").lower(), r.specifier)
+                for r in map(Requirement, manifest["project"]["dependencies"])}
+    roots = [p for p in _lock(folder)["package"] if p.get("source", {}).get("virtual") == "."]
+    assert len(roots) == 1
+    locked = {(d["name"], SpecifierSet(d.get("specifier", "")))
+              for d in roots[0]["metadata"]["requires-dist"]}
+    assert locked == declared, f"{name}/uv.lock is behind its pyproject.toml; re-run `uv lock`"
+
+
+@pytest.mark.parametrize("folder", _runner_folders(), ids=os.path.basename)
+def test_a_lock_installs_on_the_oldest_macos(folder):
+    """mlx 0.33.0 published wheels for macOS 15 and later only, and every fresh
+    install of an MLX engine on macOS 14 failed until the versions were locked."""
+    assert not _packages_without_an_old_macos_wheel(_lock(folder))
+
+
+def test_the_macos_check_catches_the_release_that_broke_it():
+    def wheels(*tags):
+        return [{"url": f"https://x/mlx-1-cp312-cp312-macosx_{t}_arm64.whl"} for t in tags]
+    linux = [{"url": "https://x/gpu-1-cp312-cp312-manylinux_2_28_x86_64.whl"}]
+    lock = {"package": [
+        {"name": "mlx", "version": "0.33.0", "wheels": wheels("15_0", "26_0")},
+        {"name": "mlx", "version": "0.32.5", "wheels": wheels("14_0", "15_0")},
+        {"name": "onnxruntime-gpu", "version": "1", "wheels": linux},
+    ]}
+    assert _packages_without_an_old_macos_wheel(lock) == ["mlx==0.33.0"]
