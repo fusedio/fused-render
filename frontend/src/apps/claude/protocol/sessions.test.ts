@@ -70,6 +70,10 @@ describe("changeIsHere (T:18384)", () => {
     // "/pro" is not a parent of "/proj/app.py" — the separator matters.
     expect(changeIsHere("/pro", "/proj/app.py")).toBe(false);
     expect(changeIsHere(null, "/proj/app.py")).toBe(false);
+    // Either spelling of the same folder, and the root over everything.
+    expect(changeIsHere("C:\\proj\\", "C:/proj/apps/pin")).toBe(true);
+    expect(changeIsHere("/", "/proj/app.py")).toBe(true);
+    expect(changeIsHere("", "/proj/app.py")).toBe(false);
   });
 });
 

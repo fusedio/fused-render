@@ -60,14 +60,20 @@ function profileAt(dir: string, task: Task | undefined, s: ProfilesState): { dir
   return null;
 }
 
+/** A web chat still on the search page it began on: no site's yet, so its
+ *  profile's own (`web.provisional`; google.com on a row without those facts). */
+function onSearchPage(t: Task): boolean {
+  const site = siteOfPath(t.target);
+  return site !== null && (t.web ? t.web.provisional : site === "google.com");
+}
+
 /** THE SITE A WEB CHAT IS FILED UNDER: its origin site file, directly inside
  *  its profile folder, read as that chat's project. Null, so the profile's own:
- *  a chat with no site, or one still on the search page it began on
- *  (`web.provisional`; google.com on a row without those facts). */
+ *  a chat with no site, or one still on its search page. */
 function siteProject(t: Task): string | null {
   const target = trimSlash(t.target || "");
   if (!isSiteFile(target) || target.slice(0, target.lastIndexOf("/")) !== trimSlash(t.project || "")) return null;
-  return (t.web ? t.web.provisional : siteOfPath(target) === "google.com") ? null : target;
+  return onSearchPage(t) ? null : target;
 }
 
 /**
@@ -86,7 +92,9 @@ export function recentSections(
   now: number = Date.now(),
   profiles: ProfilesState = NO_PROFILES,
 ): RecentSection[] | null {
-  const cut = split ? splitHome(rows, split) : { ours: [], rest: [...rows] };
+  // On the search site's own tab too, a chat still on that page is the profile's.
+  const ours = split ? splitHome(rows, split).ours.filter((t) => !onSearchPage(t)) : [];
+  const inOurs = new Set(ours);
   const at = trimSlash(split?.wide ?? pane ?? "");
   if (!at) return null;
   // A FOLDER, BY ITS ROWS: only a folder is a task's project or has one below
@@ -98,7 +106,8 @@ export function recentSections(
   // a project, and `real` gives its own row back.
   const below: Task[] = [];
   const real = new Map<Task, Task>();
-  for (const t of cut.rest) {
+  for (const t of rows) {
+    if (inOurs.has(t)) continue;
     const site = siteProject(t);
     const filed = site ? { ...t, project: site } : t;
     if (site) real.set(filed, t);
@@ -108,8 +117,8 @@ export function recentSections(
   }
   const out: RecentSection[] = [];
   const plain = { path: "", folder: "", place: null, startsOpen: true };
-  if (split && cut.ours.length) {
-    out.push({ ...plain, key: "ours", kind: "ours", label: split.ours, rows: cut.ours });
+  if (split && ours.length) {
+    out.push({ ...plain, key: "ours", kind: "ours", label: split.ours, rows: ours });
   }
   if (own.length) {
     const profile = profileAt(at, own[0], profiles);
@@ -133,7 +142,7 @@ export function recentSections(
       key: `project:${folder}`,
       kind: "project",
       label: profile && !rest ? profile.name : g.label,
-      path: profile ? (isSiteFile(folder) && profile.dir !== at ? profile.name : "") : folder.slice(at.length, folder.lastIndexOf("/")),
+      path: profile ? (isSiteFile(folder) && profile.dir !== at ? profile.name : "") : folder.slice(at === "/" ? 0 : at.length, folder.lastIndexOf("/")),
       folder: paneSlashes(g.folder ?? g.key),
       place: profile ? profile.name + rest.split("/").map(siteLabel).join("/") : null,
       rows: g.rows.map((t) => real.get(t) ?? t),

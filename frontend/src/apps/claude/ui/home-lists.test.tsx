@@ -980,6 +980,10 @@ test("THE PANE'S OWN FILTER: folder panes match by project, file panes by target
   const folder = chat("s2", { target: "/repo" });
   expect(taskInPane(folder, "/repo")).toBe(true);
   expect(taskInPane(folder, "/repo/x.py")).toBe(false);
+  // A project below the folder is listed there but is not its own: what keeps
+  // such a draft off the folder's composer (ClaudeChat `onFillDraft`).
+  const nested = chat("s3", { project: "/repo/app", target: "/repo/app" });
+  expect(taskInPane(nested, "/repo")).toBe(false);
   // `taskPane` is "" for this pane's own chat and for a folder-scoped task,
   // which is what makes the press an in-place open rather than a hop.
   expect(taskPane(here, "/repo/x.py")).toBe("");

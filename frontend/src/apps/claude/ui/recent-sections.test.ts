@@ -60,6 +60,13 @@ describe("recentSections", () => {
     expect(heads(rows, FUSED)).toEqual(["notes"]);
   });
 
+  it("the filesystem root is a folder like any other; no folder at all lists nothing", () => {
+    const rows = [chat("top", "/", 1), chat("a", "/srv", 2), chat("b", "/srv/app", 3)];
+    expect(heads(rows, "/")).toEqual(["/", "srv", "app /srv"]);
+    expect(recentSections(rows, "", null, NOW)).toBeNull();
+    expect(recentSections(rows, null, null, NOW)).toBeNull();
+  });
+
   it("status first, then newest, inside a section", () => {
     const rows = [
       chat("old", FUSED, 90),
@@ -168,6 +175,15 @@ describe("recentSections: a web site is its chats' project", () => {
       expect(shape(cut(rows, profile, split))).toEqual([
         ["reddit.com", "", ["r1"]],
         ["Personal", "", ["g", "old", "p"]],
+        ["github.com", "", ["h"]],
+      ]);
+      // On google's tab only a chat that settled there is the site's; one
+      // still on the search page stays the profile's.
+      const google = homeSplit({ kind: "folder", dir: profile, file: `${profile}/google.com.fusedsite` });
+      expect(shape(cut([...rows, on("g2", "google.com", 6)], profile, google))).toEqual([
+        ["google.com", "", ["g2"]],
+        ["Personal", "", ["g", "old", "p"]],
+        ["reddit.com", "", ["r1"]],
         ["github.com", "", ["h"]],
       ]);
     } finally {
