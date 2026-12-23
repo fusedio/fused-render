@@ -7915,11 +7915,20 @@ def _popen_host(backend: str, argv: list, agent_path: str, **kwargs) -> tuple:
 
 
 def _permission_server_path() -> str:
-    """The MCP permission server / breakout hook script, as a `_stable_script`
-    copy (it is stdlib-only); the packaged file itself when no copy can be
-    made."""
+    """The MCP permission server / breakout hook script, inside the content-hashed
+    host code copy (`_stable_host_code`); the packaged file itself when no copy
+    can be made.
+
+    The server loads `permission_policy.py`, which loads `permission_risk.py`,
+    which loads `templates/shared/fused_ai.py` (and its sibling), each by a path
+    relative to its own file. Only the copy that keeps the package layout lets
+    all of them resolve once the packaged files are gone (an AppImage's
+    `/tmp/.mount_*`), so the server runs from there and not from a lone
+    `_stable_script` copy. (D1804)"""
     packaged = os.path.join(HERE, "permission_server.py")
-    return _stable_script(packaged) or packaged
+    root = _stable_host_code()
+    copy = os.path.join(root, "claude_agent", "permission_server.py") if root else ""
+    return copy if copy and os.path.isfile(copy) else packaged
 
 
 def _canvas_hook_path() -> str:

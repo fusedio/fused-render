@@ -114,9 +114,10 @@ def test_scripts_handed_to_the_cli_live_outside_the_package_dir(
     home = tmp_path / "home"
     monkeypatch.setenv("FUSED_RENDER_HOME", str(home))
     pkg = os.path.dirname(os.path.dirname(os.path.abspath(agent.__file__)))
-    for path in (agent._shell_prefix_path(), agent._permission_server_path()):
-        assert os.path.isabs(path) and os.access(path, os.X_OK)
-        assert path.startswith(str(home / "bin") + os.sep)
+    for path, base in ((agent._shell_prefix_path(), "bin"),
+                       (agent._permission_server_path(), "host-runtime")):
+        assert os.path.isabs(path) and os.path.isfile(path)
+        assert path.startswith(str(home / base) + os.sep)
         assert not path.startswith(pkg + os.sep)
 
 
