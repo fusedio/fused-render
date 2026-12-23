@@ -1697,7 +1697,7 @@ class WindowManager:
             # A Close Tab on Home alone (WS-6): the window's own Close. Not a
             # window whose page has not arrived yet, asked for a strip of tabs
             # (the script read the blank document's address).
-            if window_policy.lists_tabs(self._host_url(win)):
+            if window_policy.lists_tabs(self._host_url(win) or win.current_url()):
                 return
             from PyObjCTools import AppHelper
 
@@ -1716,7 +1716,9 @@ class WindowManager:
         if win is None:
             NSApp.sendAction_to_from_(b"performClose:", None, sender)
             return
-        if self._host_url(win) is None or win.webview is None:
+        # A window that said it is a host is asked even when its address reads
+        # as nothing (its page crashed): its tabs are not ours to close.
+        if win.webview is None or not (win.workspace_host or self._host_url(win)):
             self._perform_close(win)
             return
         try:
