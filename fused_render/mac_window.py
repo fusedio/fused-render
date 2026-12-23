@@ -1716,7 +1716,9 @@ class WindowManager:
         if win is None:
             NSApp.sendAction_to_from_(b"performClose:", None, sender)
             return
-        if self._host_url(win) is None or win.webview is None:
+        # A window that said it is a host is asked even when its address reads
+        # as nothing (its page crashed): its tabs are not ours to close.
+        if win.webview is None or not (win.workspace_host or self._host_url(win)):
             self._perform_close(win)
             return
         try:
