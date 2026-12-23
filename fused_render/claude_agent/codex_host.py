@@ -576,6 +576,8 @@ def _map_item(item: dict, cwd: str = "") -> tuple:
                    if isinstance(a, dict) and a.get("command")]
         name, inp = "Bash", {"command": command,
                              "description": "; ".join(actions) or command}
+        if isinstance(item.get("cwd"), str) and item["cwd"]:
+            inp["_cwd"] = item["cwd"]
     elif kind == "fileChange":
         changes = [c for c in item.get("changes") or [] if isinstance(c, dict)]
         paths = [str(c.get("path") or "") for c in changes]
@@ -1647,7 +1649,8 @@ class _Host:
         elif kind == "command":
             name, inp = _map_item({"type": "commandExecution", "id": item_id,
                                    "command": params.get("command"),
-                                   "commandActions": params.get("commandActions")},
+                                   "commandActions": params.get("commandActions"),
+                                   "cwd": params.get("cwd")},
                                   self.cwd)
         else:
             name, inp = _map_item({"type": "fileChange", "id": item_id,
