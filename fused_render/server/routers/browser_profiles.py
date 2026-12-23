@@ -213,7 +213,8 @@ def api_browser_site(profile: str = "", url: str = ""):
 
 @router.get("/api/browser/site-file")
 def api_browser_site_file(path: str = ""):
-    """The record of a site folder, or of an old site file (D1816)."""
+    """The record of a site folder, or of an old site file (D1816). A folder's
+    also says what goes with it: `chat_count`, `files`."""
     if not path or not os.path.isabs(path) or not (
             profiles.is_site_folder(path)
             or (path.lower().endswith(sites.EXT) and os.path.isfile(path))):
@@ -225,7 +226,9 @@ def api_browser_site_file(path: str = ""):
         folder, marker = at
         owner = {"id": marker["id"], "name": os.path.basename(folder),
                  "colour": marker["colour"]}
-    return {**data, "profile": owner}
+    held = ({} if path.endswith(sites.EXT)
+            else {"chat_count": sites.chat_count(path), "files": sites.has_files(path)})
+    return {**data, "profile": owner, **held}
 
 
 @router.post("/api/browser/visit")

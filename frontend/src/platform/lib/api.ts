@@ -8009,6 +8009,10 @@ export interface BrowserSiteFile {
   chats: Record<string, BrowserSiteChat>;
   /** The profile whose folder holds the site; null for a file elsewhere. */
   profile: { id: string; name: string; colour: string } | null;
+  /** A site's folder: the chats that work in it, and whether it holds files
+   *  besides the app's record. */
+  chat_count?: number;
+  files?: boolean;
 }
 
 /** The record of the site folder (or old site file) at `path`, read and

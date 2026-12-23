@@ -3,7 +3,7 @@
 //   2. else                      -> fallback metadata card
 // No file-type checks live in the shell — html arrives through stat.templates
 // like everything else, via the "_render" sentinel (SPEC PT-12).
-import { webPlaceWords } from "@platform/lib/web-chat";
+import { useWebPlaceWords } from "@platform/lib/web-chat";
 import { canonFsPath } from "@platform/lib/path-url";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -102,7 +102,7 @@ import ContextMenu, { type MenuEntry } from "@platform/ui/ContextMenu";
 import { MenuIcons } from "@platform/ui/MenuIcons";
 import { SiteCard } from "@apps/explorer/SiteCard";
 import { asksListing, isSiteName, siteLabel } from "@apps/explorer/lib/browser-entries";
-import { openSiteInTab, siteMenuRows } from "@apps/explorer/lib/browser-rows";
+import { askSiteDelete, openSiteInTab, siteMenuRows } from "@apps/explorer/lib/browser-rows";
 import { ErrorBanner } from "@platform/ui/ErrorBanner";
 import { Button } from "@platform/shadcn/ui/button";
 import { PromptDialog, ConfirmDialog, nameError } from "@apps/explorer/FsDialogs";
@@ -136,10 +136,11 @@ interface HeaderProps {
 }
 
 function Header({ fsPath, stat, children, afterName, onContextMenu }: HeaderProps) {
+  const webWords = useWebPlaceWords(fsPath);
   return (
     <div className="preview-header" onContextMenu={onContextMenu}>
       <div className="preview-title">
-        <h1 title={webPlaceWords(fsPath) ?? fsPath}>{siteLabel(stat.name)}</h1>
+        <h1 title={webWords ?? fsPath}>{siteLabel(stat.name)}</h1>
         {afterName}
       </div>
       <div className="preview-actions">{children}</div>
@@ -353,11 +354,14 @@ function usePreviewFileMenu(
       },
     });
 
-  // `asked`: a site file's own question was answered yes (as in the listing).
+  // `asked`: a site's own question was answered yes (as in the listing).
   const doTrash = (asked = false) => {
-    const ask = asked ? null : siteDeleteAsk([{ path: fsPath, name: stat.name, isDir: stat.is_dir }]);
-    if (ask) {
-      setDialog({ kind: "confirm", ...ask, confirmLabel: "Delete", danger: true, onConfirm: () => doTrash(true) });
+    const asking = asked ? null : askSiteDelete([{ path: fsPath, name: stat.name, isDir: stat.is_dir }]);
+    if (asking) {
+      void asking.then((ask) => {
+        if (ask) setDialog({ kind: "confirm", ...ask, confirmLabel: "Delete", danger: true, onConfirm: () => doTrash(true) });
+        else doTrash(true);
+      });
       return;
     }
     trashEntry(fsPath, stat.is_dir).then((r) => {

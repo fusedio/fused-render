@@ -257,6 +257,16 @@ def test_a_chat_in_a_site_folder_without_a_web_record_is_a_web_chat(client, env,
     assert rows["sess-h"]["web"] is None
 
 
+def test_a_chat_in_the_profile_folder_without_a_record_is_the_profiles(client, env):
+    prefs.write_pref("browser_enabled", True)
+    profile = bp.ensure_default()
+    _transcript(env, "sess-n", profile["path"])
+    row = _rows(client)["sess-n"]
+    assert row["project"] == row["target"] == profile["path"]
+    assert row["web"] == {"profile": profile["id"], "profile_name": "Personal", "profile_colour": "blue",
+                          "site": None, "last_url": "", "sites": []}
+
+
 def test_a_web_chat_resumes_where_its_transcript_is(env, tmp_path, monkeypatch):
     """A page that opened the chat before it was moved (or after) still names
     the other folder: `--resume` runs where the transcript is filed."""
@@ -287,9 +297,16 @@ def test_a_site_folder_says_so_to_the_explorer(client, env):
         return {e["name"]: e.get("site") for e in rows if not e["name"].startswith(".")}
     assert flags() == {"google.com": True, "notes.org": None}
     assert client.get("/api/fs/stat", params={"path": site}).json()["site"] is True
+
+    def names(path):
+        return [e["name"] for e in client.get("/api/fs/list", params={"path": path}).json()["entries"]]
+    os.mkdir(os.path.join(own, ".fused"))
+    assert ".fused" not in names(profile["path"]) and names(site) == [], "the app's own record is no row"
+    assert names(own) == [".fused"], "nowhere else"
     assert "site" not in client.get("/api/fs/stat", params={"path": own}).json()
     from fused_render.shell import recents
     assert recents._local_exists(site) and not recents._local_exists(own)
     prefs.write_pref("browser_enabled", False)
     assert flags() == {"google.com": None, "notes.org": None}
+    assert ".fused" in names(profile["path"]) and names(site) == [".fused"], "off: plain folders"
     assert "site" not in client.get("/api/fs/stat", params={"path": site}).json()

@@ -13810,9 +13810,9 @@ off side.
   folds it: its name, its parent's path from here ("app2 /Fused/apps"; the
   name alone for a direct child and inside a browser profile) and its count,
   a door to the folder beside it while the pointer is on the section. A web
-  chat's project is its site (`reddit.com`, its door the site's tab; its
-  profile's name beside it from outside the profile); one with no site, or
-  still on the search page it began on, is the profile's own. A project
+  chat's project is its site's folder (`reddit.com`, its door the site's tab;
+  its profile's name beside it from outside the profile); one that lives in
+  the profile's folder is the profile's own (BT-16). A project
   starts folded when it has had no activity for seven days and has nothing
   running or waiting on the reader; a fold made by hand holds while the place
   is on screen. An open section shows five chats, then "See more", which
@@ -15367,9 +15367,9 @@ nothing of this section is drawn.
   rail, also show its tab: the tab carrying it, else a new tab on its last
   page in its profile, never another tab taken over. A web chat stands on any
   browser tab of its profile; elsewhere the place-switch row names the
-  profile. A chat in a site's folder with no record of a tab (started from
-  "New task here" on the site, or the task form) is a web chat too: its last
-  page is the site's. A web link pressed in the right panel's chat opens in
+  profile. A chat in a site's or the profile's folder with no record of a tab
+  (started from "New task here", or the task form) is that profile's web chat
+  too: its last page is the site's, if any. A web link pressed in the right panel's chat opens in
   that chat's profile, elsewhere in the last used. Starting a chat on a site
   and opening a chat for its site put the site in Recents (the site as title,
   the profile as folder); a plain page visit never does. A chat's first note
@@ -15377,7 +15377,7 @@ nothing of this section is drawn.
   In the explorer a site's folder is a row with the site's letter tile;
   pressing it, or any link to the folder, opens the site: a browser tab on its
   last page where tabs are live, its card elsewhere. "Open folder" in its menu
-  lists its files (`?_mode=_listing`). Its menus have no Rename and no
+  lists its files (`?_mode=_listing`), never `.fused`. Its menus have no Rename and no
   Duplicate; Delete sends the folder to the Trash.
   Before D1816 a site was one `<site>.fusedsite` file and every web chat
   worked in the profile folder. While the Browser is on, each profile pass
@@ -16023,22 +16023,6 @@ nothing of this section is drawn.
   the file. A failed turn stays pending (Summarise now). Shorter calls get
   "Too short to summarise". Every chat's prompt names the calls folders; the
   read-only `calls_list` tool lists them (D1792, D1794).
-
-- **BT-44 Holding, closing and the first tab** (D1818). The drive mark is the
-  tab's top edge in the accent. It stays while the chat is in its turn,
-  waiting on an approval card included, and goes the moment the turn ends
-  (done, stopped, failed, a limit); the tab is then free for another chat's
-  `browser_use_tab`, and the chat's next turn still finds it. Closing a
-  marked tab (×, ⌘W, Delete, the menu's Close) asks "Claude is working in
-  this tab": Close tab / Keep; a pinned one after its second press. The question
-  goes by itself when the mark does.
-  Switching Browser on in the app leaves one web tab, shown, on the start page
-  of the default profile after the reload or restart, unless the window has
-  or pins one. A profile's History page stands on its profile: the panel
-  shows the profile's name, and a chat started there is an ordinary one in it. An empty chat on a web tab says "Ask Claude about this page…".
-  Deleting a site file asks first and says what goes. Hints, ⌘K (section
-  "Sites") and file lists name a site "Personal / reddit.com", never by its
-  path or `.fusedsite`.
 - **BT-41 Assisted calls and suggested actions.** Settings › Experimental flags, under
   Browser and drawn only while it is on; off by default, also for whoever had
   Browser on before (`browser_assist_enabled`). It carries BT-20 learning,
@@ -16066,3 +16050,19 @@ nothing of this section is drawn.
   Tasks page's Project filter a site is a project like any other, named with
   its profile. A web chat wears one place tag, "Personal / reddit.com", on every Tasks view and in every
   chat head; the profile's own chat says "Personal" (D1816).
+- **BT-44 Holding, closing and the first tab** (D1818). The drive mark is the
+  tab's top edge in the accent. It stays while the chat is in its turn,
+  waiting on an approval card included, and goes the moment the turn ends
+  (done, stopped, failed, a limit); the tab is then free for another chat's
+  `browser_use_tab`, and the chat's next turn still finds it. Closing a
+  marked tab (×, ⌘W, Delete, the menu's Close) asks "Claude is working in
+  this tab": Close tab / Keep; a pinned one after its second press. The question
+  goes by itself when the mark does.
+  Switching Browser on in the app leaves one web tab, shown, on the start page
+  of the default profile after the reload or restart, unless the window has
+  or pins one. A profile's History page stands on its profile: the panel
+  shows the profile's name, and a chat started there is an ordinary one in it. An empty chat on a web tab says "Ask Claude about this page…".
+  Deleting a site asks first and says what goes: its history, its links to
+  chats, any files saved in its folder, and how many chats are archived. Hints, ⌘K (section
+  "Sites") and file lists name a site "Personal / reddit.com", never by its
+  path or `.fusedsite`.

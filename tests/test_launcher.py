@@ -1198,3 +1198,4 @@ def test_address_view_never_lists_a_site_file(home, tmp_path, monkeypatch):
     monkeypatch.setattr(browser_profiles, "is_site_folder", lambda p: p == str(tmp_path / "github.com"))
     rows = [launcher._file_row(str(tmp_path / n), True) for n in ("github.com", "github")]  # noqa: SLF001
     assert routes._no_site_files(rows) == rows[1:]  # noqa: SLF001
+    assert rows[0]["site"] is True and rows[0]["name"] == "github.com" and "site" not in rows[1]

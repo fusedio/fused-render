@@ -78,24 +78,41 @@ export function inProfileFolder(
   return profileOfFolder(parentOf(path), fusedDir, profiles) !== null;
 }
 
-/** THE QUESTION BEFORE SITE FILES GO TO THE TRASH: what goes with them. Null
- *  when none of `rows` is a site (a plain delete, unasked). */
+/** What goes with a site besides its history: the chats that work in its
+ *  folder, and whether anything was saved there. */
+export interface SiteHeld {
+  chats: number;
+  files: boolean;
+}
+
+/** THE QUESTION BEFORE SITES GO TO THE TRASH: what goes with them. `held`: the
+ *  sites among `rows`, by path. Null when none is one (a plain delete,
+ *  unasked). */
 export function siteDeleteAsk(
-  rows: readonly { path: string; name: string; isDir: boolean }[],
+  rows: readonly { path: string; name: string }[],
+  held: ReadonlyMap<string, SiteHeld>,
   profiles?: ProfilesState,
 ): { title: string; message: string } | null {
-  const sites = rows.filter((r) => !r.isDir && isSiteName(r.name));
+  const sites = rows.filter((r) => held.has(r.path));
   if (!sites.length) return null;
   const dir = parentOf(sites[0].path);
   // Named only when it is the one profile they are all in.
   const profile = sites.every((r) => parentOf(r.path) === dir) && maybeProfileDir(dir) ? (profileOfDir(dir, profiles)?.name ?? dir.slice(dir.lastIndexOf("/") + 1)) : "";
   const where = profile ? ` in ${profile}` : "";
+  const chats = sites.reduce((n, r) => n + held.get(r.path)!.chats, 0);
+  const saved = sites.some((r) => held.get(r.path)!.files);
+  // The chats themselves are no files of the folder: they leave with it, to
+  // the archive, as a deleted folder's do.
+  const archived = (whose: string) => (chats ? ` ${whose} ${chats === 1 ? "chat is" : `${chats} chats are`} archived.` : "");
   if (rows.length === 1) {
-    return { title: `Delete ${siteLabel(sites[0].name)}?`, message: `Its history${where} and its links to chats go to the Trash.` };
+    const goes = saved ? `Its history${where}, its links to chats and the files saved there` : `Its history${where} and its links to chats`;
+    return { title: `Delete ${siteLabel(sites[0].name)}?`, message: `${goes} go to the Trash.${archived("Its")}` };
   }
+  const of = sites.length === 1 ? siteLabel(sites[0].name) : `${sites.length} sites`;
+  const goes = saved ? `The history${where}, the links to chats and the saved files of ${of}` : `The history${where} and the links to chats of ${of}`;
   return {
     title: `Delete ${rows.length} ${sites.length === rows.length ? "sites" : "items"}?`,
-    message: `The history${where} and the links to chats of ${sites.length === 1 ? siteLabel(sites[0].name) : `${sites.length} sites`} go to the Trash.`,
+    message: `${goes} go to the Trash.${archived(sites.length === 1 ? "Its" : "Their")}`,
   };
 }
 

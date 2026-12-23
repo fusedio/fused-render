@@ -879,7 +879,15 @@ def _file_row(path: str, is_dir: bool) -> dict:
         "recent": False,
         "running": False,
         "icon": None,
+        **({"site": True} if is_dir and _is_site(path) else {}),
     }
+
+
+def _is_site(path: str) -> bool:
+    """A browser profile's site folder (D1816; off, a plain folder)."""
+    from fused_render.shell import browser_profiles
+
+    return browser_profiles.is_site_folder(path)
 
 
 _DRIVE_RE = re.compile(r"^[A-Za-z]:[\\/]")

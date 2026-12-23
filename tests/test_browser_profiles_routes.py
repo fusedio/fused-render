@@ -155,7 +155,7 @@ def test_site_lookup(client, tmp_path):
     assert client.get("/api/browser/site", params={"profile": "../x", "url": "x"}).status_code == 400
 
 
-def test_visit_and_site_file(client, tmp_path):
+def test_visit_and_site_file(client, tmp_path, monkeypatch):
     _on()
     pid = client.get("/api/browser/profiles").json()["default"]
     r = client.post("/api/browser/visit", headers=H, json={
@@ -170,6 +170,11 @@ def test_visit_and_site_file(client, tmp_path):
     assert body["site"] == "en.wikipedia.org" and body["title"] == "en.wikipedia.org"
     assert body["visits"][0]["title"] == "Cat"
     assert body["profile"] == {"id": pid, "name": "Personal", "colour": "blue"}
+    assert (body["chat_count"], body["files"]) == (0, False)
+    open(os.path.join(path, "notes.md"), "w").close()
+    monkeypatch.setattr(sites, "chat_count", lambda p: 2)
+    body = client.get("/api/browser/site-file", params={"path": path}).json()
+    assert (body["chat_count"], body["files"]) == (2, True)
     assert client.post("/api/browser/visit", headers=H,
                        json={"profile": pid, "url": "about:blank"}).json() == {"site": None}
     assert client.post("/api/browser/visit", headers=H, json={"profile": pid}).status_code == 400

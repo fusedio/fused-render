@@ -38,7 +38,7 @@ import { IS_EMBED, confirmLeave, navigateUrl, registerDraftHold, registerLeaveGu
 import { canonFsPath } from "@platform/lib/path-url";
 import { currentPageUrl, openInNewTab, takeNewTabClick, topWorkspaceHost } from "@platform/lib/workspace-bridge";
 import { focusIsElsewhere, registerChatComposer, writeBoxText, type NewTaskHere } from "@platform/lib/chat-focus";
-import { webStartFor, type WebTabStart } from "@platform/lib/web-chat";
+import { useWebPlace, webStartFor, type WebTabStart } from "@platform/lib/web-chat";
 import { useBrowserAssist } from "@platform/lib/browser-flag";
 import { profilesOn, useBrowserProfilesWhile } from "@platform/lib/browser-profiles";
 import { CHAT_ACTIVITY_KEY } from "@platform/lib/tasksChanged";
@@ -5903,8 +5903,9 @@ function ChatBody(props: ChatBodyProps) {
   // The web tab a new chat here would start on (D1742): the home names its
   // site, not the profile folder's path.
   const homeWeb = !inChat && file ? webStartFor(props.newTaskHere, file) : null;
-  // …and on a profile's History page: the profile's name alone.
-  const homeHistory = !inChat && !homeWeb && !!file && !!props.newTaskHere?.history && props.newTaskHere.target === file;
+  // …and any home in a profile, tab or none (D1816): the profile's by its name
+  // alone, a site's with its profile under it, neither with a path.
+  const homeWebPlace = useWebPlace(!inChat ? file : null);
   // SUGGESTION PILLS (D1780; the web tab's quick actions of D1748 are this
   // row): in the panel's chat whose agent has the browser tools
   // (`hasBrowserTools`, D1765), with
@@ -8654,10 +8655,9 @@ function ChatBody(props: ChatBodyProps) {
             snapInvalidation={snapNonce}
             {...card}
             name={name}
-            // ON A WEB TAB (D1742): the site under the profile's name, not
-            // its folder's path, and "about this page".
-            {...(homeWeb ? (homeWeb.site ? { path: homeWeb.site } : {}) : file && !homeHistory ? { path: file } : {})}
-            placeholder={homePlaceholderFor(homeWeb ? "page" : homeHistory ? "" : pane.noun, agentLabel(chatBackend))}
+            // ON A WEB TAB (D1742): "about this page".
+            {...(homeWebPlace ? (homeWebPlace.site ? { path: homeWebPlace.profile } : {}) : homeWeb ? (homeWeb.site ? { path: homeWeb.name } : {}) : file ? { path: file } : {})}
+            placeholder={homePlaceholderFor(homeWeb ? "page" : homeWebPlace ? "" : pane.noun, agentLabel(chatBackend))}
             recent={recent}
             listed={recentWide}
             split={homeCut}

@@ -4056,13 +4056,13 @@ def _web_of(task: dict) -> dict | None:
     """The row's `web` field (contract §5, D1742): `{profile, profile_name,
     profile_colour, site, last_url, sites}`, `site` the chat's home site (None:
     the profile's own chat, D1816), for a session `web.json` knows or a task
-    in a site's folder — None for every other row and while the Browser is
+    in a profile's or a site's folder — None for every other row and while the Browser is
     off."""
     if not browser_profiles.enabled():
         return None
     rec = browser_sites.web_record(task.get("session_id"))
     if rec is None:
-        return _site_folder_web(str(task.get("project") or ""))
+        return _web_of_folder(str(task.get("project") or ""))
     profile = browser_profiles.get(rec.get("profile"))
     return {"profile": rec.get("profile"),
             # A deleted profile's chat names it by its last known name.
@@ -4105,25 +4105,28 @@ def _site_front_page(site: str) -> str:
     return f"http://{host}:{port}/" if port else f"https://{host}/"
 
 
-def _site_folder_web(folder: str) -> dict | None:
-    """A chat with NO `web.json` record that works in a site's folder (started
-    from the explorer's "New task here" on the site, or the task form) is a
-    web chat all the same (D1742): its `web` derived — the profile from the
-    folder's marker, the site and its last page from the record, else the
-    site's front page."""
-    if not browser_profiles.is_under_browser(folder, resolve=False) or not browser_profiles.is_site_folder(folder):
+def _web_of_folder(folder: str) -> dict | None:
+    """A chat with NO `web.json` record that works in a profile's folder or a
+    site's (started from the explorer's "New task here", or the task form) is
+    that profile's web chat all the same (D1742, D1816): its `web` derived —
+    the profile from the folder's marker, the site and its last page from the
+    record, else the site's front page; in the profile's own folder, neither."""
+    if not browser_profiles.is_under_browser(folder, resolve=False):
+        return None
+    at_site = browser_profiles.is_site_folder(folder)
+    if not at_site and not browser_profiles.is_profile_folder(folder):
         return None
     at, marker = browser_profiles.profile_at(folder)
-    data = browser_sites.read_file(folder)
-    site = data["site"]
-    last = data["last_url"] or _site_front_page(site)
+    data = browser_sites.read_file(folder) if at_site else None
+    site = data["site"] if data else None
+    last = (data["last_url"] or _site_front_page(site)) if data else ""
     profile = browser_profiles.get(marker["id"])
     return {"profile": marker["id"],
             "profile_name": profile["name"] if profile else os.path.basename(at),
             "profile_colour": profile["colour"] if profile else marker["colour"],
             "site": site,
             "last_url": last,
-            "sites": [site]}
+            "sites": [site] if site else []}
 
 
 def _in_browser_profiles(task_or_row: dict) -> bool:

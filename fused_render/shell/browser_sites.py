@@ -488,18 +488,26 @@ def write_file(path: str, data: dict) -> bool:
         return False
 
 
-def _has_chats(path: str) -> bool:
-    """Does any chat work in this folder (a transcript in its bucket)?"""
+def chat_count(path: str) -> int:
+    """How many chats work in this folder (the transcripts in its bucket)."""
     from fused_render import claude_session_move as move
     from fused_render.agent_backends import roots
 
+    found = 0
     for _b, root in roots.projects_roots(move.PROJECTS_DIR):
         try:
-            if any(n.endswith(".jsonl") for n in os.listdir(os.path.join(root, move.munge(path)))):
-                return True
+            found += sum(n.endswith(".jsonl") for n in os.listdir(os.path.join(root, move.munge(path))))
         except OSError:
             continue
-    return False
+    return found
+
+
+def has_files(path: str) -> bool:
+    """Is there anything in a site's folder besides the app's own record?"""
+    try:
+        return bool(set(os.listdir(path)) - {".fused", ".DS_Store"})
+    except OSError:
+        return False
 
 
 def _is_home(path: str) -> bool:
@@ -515,7 +523,7 @@ def remove_file(path: str) -> bool:
     try:
         own = os.path.join(path, ".fused")
         if (os.listdir(path) != [".fused"] or os.listdir(own) != ["site.json"]
-                or _has_chats(path) or _is_home(path)):
+                or chat_count(path) or _is_home(path)):
             return False
         # Piece by piece: a folder something was put in meanwhile stays.
         os.unlink(record_path(path))

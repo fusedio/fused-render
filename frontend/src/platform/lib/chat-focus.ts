@@ -114,7 +114,4 @@ export interface NewTaskHere {
    *  (the first message names the profile, the tab is attached). Null on any
    *  other tab, or while profiles are off. */
   webTab?: () => WebTabStart | null;
-  /** The active tab is a browser profile's History page: a new chat on
-   *  `target` is an ordinary chat in the profile, and its home shows no path. */
-  history?: boolean;
 }

@@ -72,19 +72,28 @@ test("a site folder's files are asked for by its listing's address", () => {
 });
 
 test("deleting a site asks, saying what goes; anything else is not asked", () => {
-  const row = (path: string, isDir = false) => ({ path, name: path.slice(path.lastIndexOf("/") + 1), isDir });
-  const site = row("/ws/browser/Personal/reddit.com.fusedsite");
-  expect(siteDeleteAsk([site])).toEqual({
+  const row = (path: string) => ({ path, name: path.slice(path.lastIndexOf("/") + 1) });
+  const ask = (rows: { path: string; name: string }[], held: Record<string, [number, boolean]>) =>
+    siteDeleteAsk(rows, new Map(Object.entries(held).map(([k, [chats, files]]) => [k, { chats, files }])));
+  const site = row("/ws/browser/Personal/reddit.com");
+  expect(ask([site], { [site.path]: [0, false] })).toEqual({
     title: "Delete reddit.com?",
     message: "Its history in Personal and its links to chats go to the Trash.",
   });
-  expect(siteDeleteAsk([row("/ws/reddit.com.fusedsite")])?.message).toBe("Its history and its links to chats go to the Trash.");
-  expect(siteDeleteAsk([site, row("/ws/browser/Personal/a.txt")])?.title).toBe("Delete 2 items?");
-  expect(siteDeleteAsk([site, row("/ws/browser/Personal/a.com.fusedsite"), row("/ws/browser/Work/b.com.fusedsite")])).toEqual({
-    title: "Delete 3 sites?",
-    message: "The history and the links to chats of 3 sites go to the Trash.",
+  expect(ask([site], { [site.path]: [3, true] })?.message).toBe(
+    "Its history in Personal, its links to chats and the files saved there go to the Trash. Its 3 chats are archived.",
+  );
+  expect(ask([site], { [site.path]: [1, false] })?.message).toBe("Its history in Personal and its links to chats go to the Trash. Its chat is archived.");
+  // An old site file outside any profile.
+  const loose = row("/ws/x.com.fusedsite");
+  expect(ask([loose], { [loose.path]: [0, false] })).toEqual({ title: "Delete x.com?", message: "Its history and its links to chats go to the Trash." });
+  // A batch: the counts are the sites' together.
+  const two = [site, row("/ws/browser/Work/a.com"), row("/ws/browser/Work/notes.md")];
+  expect(ask(two, { [two[0]!.path]: [1, false], [two[1]!.path]: [1, true] })).toEqual({
+    title: "Delete 3 items?",
+    message: "The history, the links to chats and the saved files of 2 sites go to the Trash. Their 2 chats are archived.",
   });
-  expect(siteDeleteAsk([row("/ws/a.txt"), row("/ws/browser", true)])).toBeNull();
+  expect(ask([row("/ws/a.txt"), row("/ws/browser/Personal/mine")], {})).toBeNull();
 });
 
 test("opening a site goes to its last page, else its front page, else nowhere", () => {

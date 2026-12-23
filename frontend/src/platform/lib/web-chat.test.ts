@@ -57,6 +57,11 @@ describe("profile folders", () => {
     expect(webPlaceWords(WORK + "/reddit.com.fusedsite")).toBe("Work / reddit.com");
     expect(webPlaceWords("/ws/projects/Work")).toBeNull();
     expect(webPlaceWords("/ws/reddit.com.fusedsite")).toBeNull();
+    // A site's folder, and anything in it (D1816).
+    expect(webPlaceWords(WORK + "/")).toBe("Work");
+    expect(webPlaceWords(WORK + "/reddit.com")).toBe("Work / reddit.com");
+    expect(webPlaceWords(WORK + "/reddit.com/.fused/site.json")).toBe("Work / reddit.com");
+    expect(webPlaceWords(WORK + "shop/reddit.com")).toBeNull();
   });
 
   test("a folder directly in a profile's is a site's place there (D1816)", () => {

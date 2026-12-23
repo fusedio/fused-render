@@ -37,7 +37,7 @@ import { CanvasIcon, nodeTypeIcon } from "@platform/ui/NodeTypeIcons";
 import { gitDoorTitle, gitPullCount, gitPushCount } from "@shell/git-dock-lib";
 import type { RailGitRepo, TaskWeb } from "@platform/lib/api";
 import { profileHue } from "@shell/workspace/browser/ProfileAvatar";
-import { useProfileFace, type ProfileFace } from "@platform/lib/web-chat";
+import { useProfileFace, webPlaceWords, type ProfileFace } from "@platform/lib/web-chat";
 import { placeRoot, placeTags, webChatHref, type PlaceTag, type RailPlace, type RailScope } from "./claude-rail-lib";
 import { midSplit, SITE_CUT_FROM } from "@platform/lib/mid-split";
 
@@ -151,7 +151,9 @@ export function PlaceTags({ scope, at, pageRoot, onSelectNode, sessionId, onNavi
   // A web place's hints say the profile and the site, never their paths.
   const all = placeTags(scope, at, { pageRoot, here, sessionId: sessionId ?? null, webHref }).map((t) => {
     if (!face) return t;
-    const words = t.kind === "place" ? face.name : `${face.name} / ${t.label}`;
+    // (A file's tag stands after its folder: a site's, or the profile's.)
+    const at_ = at.kind === "folder" && scope.kind !== "site" ? (webPlaceWords(at.dir) ?? face.name) : face.name;
+    const words = t.kind === "place" ? at_ : `${at_} / ${t.label}`;
     return { ...t, path: words, door: t.door && !t.door.web ? { ...t.door, title: `Open ${words}` } : t.door };
   });
   const dot = face ? <ProfileDot face={face} /> : null;

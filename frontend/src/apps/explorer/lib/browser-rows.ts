@@ -9,6 +9,7 @@
 import { getBrowserSiteFile, type BrowserProfile } from "@platform/lib/api";
 import { browserProfileUi, defaultProfileId, noteProfileUsed, profilesChanged } from "@platform/lib/browser-profiles";
 import { copyToClipboard } from "@platform/lib/clipboard";
+import { maybeSiteDir } from "@platform/lib/web-chat";
 import { basename } from "@platform/lib/format";
 import { notify } from "@platform/lib/notifications";
 import { chatUrl } from "@platform/lib/queue";
@@ -17,7 +18,7 @@ import { openInNewTab, topWorkspaceHost, workspaceHost, type WorkspaceHostApi } 
 import type { MenuEntry } from "@platform/ui/ContextMenu";
 import { MenuIcons } from "@platform/ui/MenuIcons";
 import { recordRecentOpen } from "@apps/explorer/lib/recents";
-import { isSiteName, SITE_FOLDER_SEARCH, siteLabel, siteOpenUrl } from "@apps/explorer/lib/browser-entries";
+import { isSiteName, SITE_FOLDER_SEARCH, siteDeleteAsk, siteLabel, siteOpenUrl, type SiteHeld } from "@apps/explorer/lib/browser-entries";
 
 /** The window's host: this document's, else the top's. */
 function host(): WorkspaceHostApi | null {
@@ -60,6 +61,31 @@ export async function siteFileUrl(path: string): Promise<string | null> {
   } catch {
     return siteOpenUrl(null, siteLabel(basename(path)));
   }
+}
+
+/** The question before `rows` go to the Trash (`siteDeleteAsk`), once the
+ *  server has said which folders are sites and what is in them; null at once
+ *  when no row can be one. A site that cannot be read is asked about all the
+ *  same. */
+export function askSiteDelete(
+  rows: readonly { path: string; name: string; isDir: boolean }[],
+): Promise<{ title: string; message: string } | null> | null {
+  const may = rows.filter((r) => (r.isDir ? maybeSiteDir(r.path) : isSiteName(r.name)));
+  if (!may.length) return null;
+  const held = new Map<string, SiteHeld>();
+  return Promise.all(
+    may.map(async (r) => {
+      const none = { chats: 0, files: false };
+      if (!r.isDir) return void held.set(r.path, none);
+      try {
+        const site = await getBrowserSiteFile(r.path);
+        held.set(r.path, { chats: site.chat_count ?? 0, files: !!site.files });
+      } catch (err) {
+        // 404: a folder of the person's own.
+        if (!(err instanceof Error && (err as { status?: number }).status === 404)) held.set(r.path, none);
+      }
+    }),
+  ).then(() => siteDeleteAsk(rows, held));
 }
 
 /** A site enters Recents when it is opened, or a chat is started or opened

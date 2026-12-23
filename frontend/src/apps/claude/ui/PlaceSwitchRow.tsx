@@ -17,7 +17,7 @@ import { ArrowUpRight, MessageCircle, SquarePen } from "lucide-react";
 
 import ContextMenu, { type MenuEntry } from "@platform/ui/ContextMenu";
 import { MidName } from "@shell/claude-rail/PlaceTags";
-import { siteLabel, useProfileFace, webPlaceWords } from "@platform/lib/web-chat";
+import { siteLabel, useWebPlaceWords } from "@platform/lib/web-chat";
 
 export type PlaceSwitchVariant = "always" | "composer" | "panel" | "quiet";
 
@@ -131,8 +131,7 @@ export function PlaceSwitchRow({ tone, switchBack, placePath, here, hereIsFallba
   // 2026-12-15): on the row itself.
   const chatName = placeName(placePath);
   // …the whole place: a path, or a web place's profile and site.
-  useProfileFace(placePath);
-  const whole = webPlaceWords(placePath) ?? placePath;
+  const whole = useWebPlaceWords(placePath) ?? placePath;
   // The same place, another part of it, says so as gently.
   const plain =
     tone === "where"

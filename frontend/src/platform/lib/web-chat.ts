@@ -100,13 +100,25 @@ export function profileFace(dir: string | null | undefined, web?: TaskWeb | null
   return p ? { name: p.name, colour: p.colour } : null;
 }
 
-/** A web place's path in words: "Personal", or "Personal / reddit.com" for a
- *  site file in a profile. Null: no web place. */
-export function webPlaceWords(path: string, s?: ProfilesState): string | null {
-  const site = siteOfPath(path);
-  const dir = site ? path.slice(0, path.lastIndexOf("/")) : path;
-  const name = profileOfDir(dir, s)?.name ?? (site && maybeProfileDir(dir) ? lastSegment(dir) : null);
-  return site && name ? `${name} / ${site}` : name;
+/** THE WEB PLACE A PATH IS IN: the profile, and the site when it is a site's
+ *  folder, anything inside one, or an old site file (D1816). Null: no web
+ *  place, or the profiles are not read yet (`useWebPlace` asks for them). */
+export function webPlaceOf(path: string | null | undefined, s: ProfilesState = profilesState()): { profile: string; site: string | null } | null {
+  if (!path) return null;
+  const at = trimSlash(path);
+  for (const p of profileList(s)) {
+    const dir = trimSlash(p.path);
+    if (at === dir) return { profile: p.name, site: null };
+    if (at.startsWith(dir + "/")) return { profile: p.name, site: siteLabel(at.slice(dir.length + 1).split("/")[0]!) };
+  }
+  const dir = parentDir(at);
+  return isSiteFile(at) && maybeProfileDir(dir) ? { profile: lastSegment(dir), site: siteLabel(lastSegment(at)) } : null;
+}
+
+/** …in words: "Personal", or "Personal / reddit.com". Never a path. */
+export function webPlaceWords(path: string | null | undefined, s?: ProfilesState): string | null {
+  const at = webPlaceOf(path, s);
+  return at && (at.site ? `${at.profile} / ${at.site}` : at.profile);
 }
 
 const NO_SUB = () => () => {};
@@ -118,6 +130,20 @@ export function useProfileFace(dir: string | null | undefined, web?: TaskWeb | n
   const asks = !(web && web.profile) && (maybeProfileDir(dir) || maybeSiteDir(dir));
   const s = useSyncExternalStore(asks ? subscribeProfiles : NO_SUB, asks ? profilesState : NONE, asks ? profilesState : NONE);
   return profileFace(dir, web, s ?? undefined);
+}
+
+/** React: `webPlaceOf` kept current. Reads the profiles only for a path that
+ *  can be in one. */
+export function useWebPlace(path: string | null | undefined): ReturnType<typeof webPlaceOf> {
+  const asks = browserFeatureOn() && !!path && /\/browser\/[^/]/.test(path);
+  const s = useSyncExternalStore(asks ? subscribeProfiles : NO_SUB, asks ? profilesState : NONE, asks ? profilesState : NONE);
+  return s ? webPlaceOf(path, s) : null;
+}
+
+/** …and `webPlaceWords`. */
+export function useWebPlaceWords(path: string | null | undefined): string | null {
+  const at = useWebPlace(path);
+  return at && (at.site ? `${at.profile} / ${at.site}` : at.profile);
 }
 
 /** What the panel chat is told about the web tab it starts on (contract §5;
