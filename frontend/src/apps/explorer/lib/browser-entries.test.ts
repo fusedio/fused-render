@@ -1,15 +1,17 @@
-// Profile folders and site files in the explorer (lib/browser-entries, D1742).
+// Profile folders and their sites in the explorer (lib/browser-entries, D1742, D1816).
 import { expect, test } from "bun:test";
 
 import type { BrowserProfile } from "@platform/lib/api";
 import {
+  asksListing,
   browserDirOf,
+  inProfileFolder,
   isBrowserDir,
   isSiteName,
   isUnderBrowserDir,
   profileOfFolder,
-  profileOfSiteFile,
   recentPages,
+  SITE_FOLDER_SEARCH,
   siteChats,
   siteLabel,
   siteOpenUrl,
@@ -55,9 +57,17 @@ test("a profile is a listed, present, direct child of the browser folder", () =>
   expect(profileOfFolder(`${FUSED}/browser/Gone`, FUSED, list)).toBeNull();
   expect(profileOfFolder(`${FUSED}/browser/Work/sub`, FUSED, [row("sub", { path: `${FUSED}/browser/Work/sub` })])).toBeNull();
   expect(profileOfFolder(`${FUSED}/browser/Work`, undefined, list)).toBeNull();
-  expect(profileOfSiteFile(`${FUSED}/browser/Work/x.com.fusedsite`, FUSED, list)?.name).toBe("Work");
-  expect(profileOfSiteFile(`${FUSED}/notes/x.com.fusedsite`, FUSED, list)).toBeNull();
-  expect(profileOfSiteFile(`${FUSED}/browser/Work/x.md`, FUSED, list)).toBeNull();
+  // One level down: a site's folder, or one of the person's own.
+  expect(inProfileFolder(`${FUSED}/browser/Work/x.com`, FUSED, list)).toBe(true);
+  expect(inProfileFolder(`${FUSED}/browser/Work`, FUSED, list)).toBe(false);
+  expect(inProfileFolder(`${FUSED}/browser/Work/x.com/sub`, FUSED, list)).toBe(false);
+  expect(inProfileFolder(`${FUSED}/notes/x.com`, FUSED, list)).toBe(false);
+});
+
+test("a site folder's files are asked for by its listing's address", () => {
+  expect(asksListing(SITE_FOLDER_SEARCH)).toBe(true);
+  expect(asksListing("")).toBe(false);
+  expect(asksListing("?_mode=claude")).toBe(false);
 });
 
 test("opening a site goes to its last page, else its front page, else nowhere", () => {

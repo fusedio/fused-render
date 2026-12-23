@@ -56,10 +56,10 @@ function isWebTabUrl(url: string): boolean {
   }
 }
 
-/** A browser profile's site file (`*.fusedsite`, D1742): never an
+/** A browser profile's old site file (`*.fusedsite`, D1742): never an
  *  address-field row (D1743) — a site is its own profile's history rows, and
- *  another profile's file would leak across profiles. The server leaves them
- *  out too (`launcher.py` view=address). */
+ *  another profile's file would leak across profiles. The server leaves these
+ *  and site folders out (`launcher.py` view=address). */
 export function isSiteFileRow(r: { kind?: string | null; path?: string | null }): boolean {
   return r.kind === "file" && !!r.path && r.path.toLowerCase().endsWith(".fusedsite");
 }

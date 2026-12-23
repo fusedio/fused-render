@@ -90,7 +90,7 @@ import { openPlaceAndChat } from "./claude-rail/place-tab";
 import { MESSAGE_ANCHOR_PARAM, taskHref, type SearchField } from "./tasks-lib";
 import { announceDraftsGone, dropListingKeys, restoreListingRows } from "./tasksPulse";
 import type { LimitRetryResult, Task, TaskMessage, TaskWeb } from "@platform/lib/api";
-import { profileFace, siteLabel } from "@platform/lib/web-chat";
+import { profileFace } from "@platform/lib/web-chat";
 import { MidName, ProfileDot, SITE_CUT_FROM } from "./claude-rail/PlaceTags";
 import { navigateUrl } from "@platform/lib/router";
 import { useMarginWheel } from "./useMarginWheel";
@@ -172,11 +172,6 @@ import {
   liveJobRow,
   attentionCaption,
   projectMatches,
-  projectName,
-  projectFilterOptions,
-  chipEntry,
-  chipSite,
-  heldProjects,
   projectOptions,
   relativeWhen,
   shortTaskId,
@@ -242,7 +237,7 @@ import {
   usePeekedKey,
 } from "./task-peek-store";
 
-export { EMPTY_FILTERS, filterTasks, filtersForView, heldProjects, projectFilterOptions, projectOptions, tildePath, basename };
+export { EMPTY_FILTERS, filterTasks, filtersForView, projectOptions, tildePath, basename };
 export type { TaskFilters };
 
 /**
@@ -937,8 +932,7 @@ export function IdentityChip({ name: folderName, title, onPick, active = false, 
    *  profile "Work" read apart. The press is the folder's as ever (the
    *  profile IS its folder: the Project filter). */
   web?: TaskWeb | null;
-  /** …and its site: ONE pill, "Personal / reddit.com", for the site as a
-   *  folder (D1816). It is named, never by its file's path. */
+  /** …and its site: ONE pill, "Personal / reddit.com" (D1816). */
   site?: string | null;
   /** Is the page filtered to this folder right now? Only meaningful with
    * `onPick` — it is the pressed state of a control, not a fact about a label.
@@ -1021,7 +1015,7 @@ export function IdentityChip({ name: folderName, title, onPick, active = false, 
         // from the chip it captioned. Having one OF ITS OWN is also what stops
         // the walk up to the row's, which is what put the task's name here.
         data-hint={active ? `Showing only ${title || name} — press to clear` : `Show only ${title || name}`}
-        aria-label={active ? `${name} — showing only this ${joined ? "site" : "folder"}, press to clear` : `Show only ${name}`}
+        aria-label={active ? `${name} — showing only this folder, press to clear` : `Show only ${name}`}
         aria-pressed={active}
         onClick={(e) => {
           e.stopPropagation();
@@ -1043,22 +1037,20 @@ function ChipPart({ name, cutFrom }: { name: string; cutFrom?: number }) {
 }
 
 /** WHERE A TASK LIVES, ITS ONE PILL, on every view and the default head: its
- *  folder, or a web chat's "Profile / site" (tasks-lib `chipSite`, D1816).
- *  `onPick` gets the Project entry the pill stands for (`chipEntry`). */
+ *  folder — a web chat's site by its profile first, "Profile / site" (D1816). */
 export function TaskPlaceChip({ task, home = "", onPick, active }: {
   task: Task;
   home?: string;
-  onPick?: (entry: string) => void;
+  onPick?: (project: string) => void;
   active?: boolean;
 }) {
-  const site = chipSite(task);
   return (
     <IdentityChip
       name={basename(task.project)}
-      title={site ? undefined : tildePath(task.project, home)}
+      title={tildePath(task.project, home)}
       web={task.web}
-      site={site}
-      onPick={onPick && (() => onPick(chipEntry(task)))}
+      site={task.web?.site}
+      onPick={onPick && (() => onPick(task.project))}
       active={active}
     />
   );
@@ -1687,11 +1679,11 @@ function ProjectFacet({
               tabIndex={(on && shown.find((p) => chosen.includes(p)) === path)
                 || (!shown.some((p) => chosen.includes(p)) && !allRow && path === shown[0]) ? 0 : -1}
               onKeyDown={onRadioKey}
-              title={tildePath(siteLabel(path), home)}
+              title={tildePath(path, home)}
               onClick={() => onPick(path)}
             >
               <span className="schedule-tv-folder-icon" aria-hidden>{ICON_FOLDER}</span>
-              <span className="tasks-pop-label">{projectName(path)}</span>
+              <span className="tasks-pop-label">{basename(path)}</span>
             </button>
           );
         })}
@@ -2079,7 +2071,7 @@ export function TaskFilterControls({
              The trigger widens to fit the name and the toolbar's fit ladder
              re-measures — a press CLOSES the menu, so the panel is never open
              while the trigger moves (the 2026-09-14 shifting fix holds). */
-          label={filters.projects.length === 1 ? projectName(filters.projects[0]) : "Project"}
+          label={filters.projects.length === 1 ? basename(filters.projects[0]) : "Project"}
           badge={filters.projects.length !== 1}
           name="Project"
           slot="project"
@@ -2087,7 +2079,7 @@ export function TaskFilterControls({
           /* THE FOLDERS' NAMES, on hover, whenever any are chosen (Akshil,
              2026-10-19): the trigger names one folder and only counts several,
              so the hint is where the several are spelled out. One per line. */
-          hint={filters.projects.length ? filters.projects.map((p) => projectName(p)).join("\n") : undefined}
+          hint={filters.projects.length ? filters.projects.map((p) => basename(p)).join("\n") : undefined}
           /* A FOLDER, because a project on this page IS a folder — it is
              auto-detected from where each task's work happens, and the same
              glyph now marks a folder-scoped task at the end of its title and
@@ -3625,7 +3617,7 @@ export function TaskList({
         onReload={reloadRows}
         onQueued={queued}
         onPickProject={pickProject}
-        pinned={heldProjects(chipEntry(task), pinnedProjects).length > 0}
+        pinned={pinnedProjects.includes(task.project)}
         onPickDraft={pickDraft}
         draftOn={draftOn}
         read={read}
@@ -4326,8 +4318,7 @@ function TaskNode({
   const ahead = isUpcomingTask(task) || isDraftTask(task);
   // The file this task is about, or "" for a task about its folder — the mark
   // after the title. tasks-lib.taskFile owns the test.
-  // A web chat's site is in its pill already (D1816): no file mark.
-  const taskFile_ = chipSite(task) ? null : taskFile(task);
+  const taskFile_ = taskFile(task);
   // The scheduled run a ONE-MESSAGE UPCOMING row's press edits when it has no
   // conversation to open instead, because the instruction that has not run yet is
   // the only content such a row has. tasks-lib.upcomingEditEntry owns all three conditions — the

@@ -1,14 +1,24 @@
-// BROWSER PROFILE FOLDERS AND SITE FILES IN THE EXPLORER (D1742, SPEC BT-16),
-// the pure half: which folder is a profile, which file is a site, what a site
-// file's name shows, where opening one goes. DOM-free, for its test.
+// BROWSER PROFILE FOLDERS AND THEIR SITES IN THE EXPLORER (D1742, D1816, SPEC
+// BT-16), the pure half: which folder is a profile, what a site's name shows,
+// where opening one goes. DOM-free, for its test.
 //
 // A PROFILE is a folder the profiles store lists (the server's rule: a direct
 // child of `<fused_dir>/browser/` with a readable marker) whose folder is
-// there. A SITE is any file ending `.fusedsite`, wherever it sits (one outside
-// `browser/` opens in the default profile). Its label everywhere is the site
-// key: the name without the extension (the frontend never computes a key).
+// there. A SITE is a folder in one that the server marks (`FsEntry.site`,
+// `StatResult.site`): it opens as the site, its files behind "Open folder"
+// (`SITE_FOLDER_SEARCH`). A `.fusedsite` file is the site of before D1816 and
+// opens the same way wherever it sits (outside `browser/`, in the default
+// profile), its label the name without the extension.
 import type { BrowserProfile, BrowserSiteFile, BrowserSiteVisit } from "@platform/lib/api";
-import { isSiteName } from "@platform/lib/web-chat";
+
+/** The view of a site's folder that lists its files; without it the folder's
+ *  address opens the site (D1816; a canvas folder's listing asks the same). */
+export const SITE_FOLDER_SEARCH = "?_mode=_listing";
+
+/** Does this address ask for a site folder's files? */
+export function asksListing(search: string): boolean {
+  return new URLSearchParams(search).get("_mode") === "_listing";
+}
 
 // What a site file's name is and shows: ONE copy, in web-chat.
 export { isSiteName, SITE_EXT, siteLabel } from "@platform/lib/web-chat";
@@ -56,14 +66,14 @@ export function profileOfFolder(
   return profiles.find((r) => !r.missing && trim(r.path) === p) ?? null;
 }
 
-/** The profile a site file belongs to (the one whose folder holds it), else
- *  null (a site file elsewhere: the default profile opens it). */
-export function profileOfSiteFile(
+/** Is `path` directly in a profile's folder (a site's folder, or one of the
+ *  person's own)? */
+export function inProfileFolder(
   path: string,
   fusedDir: string | null | undefined,
   profiles: readonly BrowserProfile[],
-): BrowserProfile | null {
-  return isSiteName(path) ? profileOfFolder(parentOf(path), fusedDir, profiles) : null;
+): boolean {
+  return profileOfFolder(parentOf(path), fusedDir, profiles) !== null;
 }
 
 function isHttp(url: string | null | undefined): url is string {

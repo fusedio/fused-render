@@ -104,8 +104,6 @@ import {
   TaskList,
   filterTasks,
   filtersForView,
-  heldProjects,
-  projectFilterOptions,
   projectOptions,
 } from "./ScheduleTaskViews";
 import type { TaskFilters } from "./ScheduleTaskViews";
@@ -1536,13 +1534,14 @@ export default function Scheduled({
   // List and the Cards wall (Akshil, 2026-09-05: the card's chip must filter
   // like the List's), so the two cannot drift.
   const pickProject = (project: string) =>
-    setFilters((f) => {
+    setFilters((f) => ({
+      ...f,
       // IN OR OUT OF THE SET (Akshil, 2026-10-19: the facet is multi-select):
-      // a chip press adds its folder, a press on a pinned one lets it go — a
-      // web chat's site with its profile's own entry (`heldProjects`).
-      const held = heldProjects(project, f.projects);
-      return { ...f, projects: held.length ? f.projects.filter((p) => !held.includes(p)) : [...f.projects, project] };
-    });
+      // a chip press adds its folder, a press on a pinned one lets it go.
+      projects: f.projects.includes(project)
+        ? f.projects.filter((p) => p !== project)
+        : [...f.projects, project],
+    }));
 
   // The Draft chip pressed on a row or a card: keep only the rows carrying
   // unsent words, and press it again to let them all back (design.md, Round 2).
@@ -1599,8 +1598,6 @@ export default function Scheduled({
     [painted, scope],
   );
   const projects = useMemo(() => projectOptions(inScope), [inScope]);
-  // …and the filter's own list, a browser profile's sites under it (D1816).
-  const filterProjects = useMemo(() => projectFilterOptions(inScope), [inScope]);
   // The Archive facet does not apply on the Calendar (see
   // tasks-lib.filtersForView): a hidden selection must never silently filter
   // that view's grid to nothing, so the query it runs drops "archived" from
@@ -2158,7 +2155,7 @@ export default function Scheduled({
                 so nothing here can move either end of the bar. */}
             <TaskFilterControls
               filters={filters}
-              projects={filterProjects}
+              projects={projects}
               home={home}
               onChange={setFilters}
               // The search's own status, inside the field: how many tasks the

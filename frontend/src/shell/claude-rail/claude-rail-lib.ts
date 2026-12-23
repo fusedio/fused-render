@@ -48,7 +48,7 @@ import { canvasPagePath, type WorkbenchEnv } from "@apps/canvases/api";
 import { urlForFsPath } from "@platform/lib/router";
 import { isBlockedChat } from "./rail-peek-lib";
 import { railOnLeft } from "@platform/lib/rail-side";
-import { siteLabel } from "@platform/lib/web-chat";
+import { parentDir, siteLabel, sitePlaceOf } from "@platform/lib/web-chat";
 import { browserPageUrl, START_PAGE_URL } from "@shell/workspace/browser/browser-lib";
 // The Tasks page test, for an app (the panel chat) that may reach this lib
 // but not the Tasks tab's own (check-boundaries).
@@ -95,12 +95,9 @@ export type RailPlace =
        *  null/absent. The rail still lists the folder as a whole; the right
        *  panel's home lists that file's chats first (`homeSplit`, D1682). */
       file?: string | null;
-      /** A BROWSER TAB (D1816, SPEC BT-42): `dir` is its profile, `file` its
-       *  site's file (null: a blank tab or a start page) and `chat` the
-       *  session its address is attached to. The rail lists that site's
-       *  chats and that one, never the whole profile (`onWebTab`). `active`:
-       *  the tab on screen (`railRows`). */
-      web?: { chat: string | null; active?: boolean };
+      /** A BROWSER TAB'S ATTACHED CHAT (its address's `chat=`; D1816): always
+       *  listed on that tab, whichever folder it lives in (`onRail`). */
+      chat?: string | null;
       sessionless?: boolean;
     }
   | {
@@ -143,25 +140,8 @@ function inFolder(t: Pick<TaskPulseTask, "target" | "project">, dir: string): bo
 export function onRail(t: TaskPulseTask, place: RailPlace): boolean {
   if (!t.session_id && !place.sessionless) return false;
   if (taskColumn(t) === "archived") return false;
-  if (place.kind === "folder" && place.web) return onWebTab(t, place.dir, place.file ?? null, place.web);
+  if (place.kind === "folder" && place.chat && t.session_id === place.chat) return true;
   return inScope(t, place);
-}
-
-/** A SITE IS ITS OWN FOLDER ON THE RAIL (D1816): a browser tab's chats are
- *  the ones whose origin is its site (a web chat's `target` is its origin's
- *  site file, so the profile is in the path), plus the chat attached to the
- *  tab, whichever site that one started on. The tab ON SCREEN also lists the
- *  profile's rows no site claims — a draft, a scheduled or queued task, a chat
- *  from the New task form, all on the profile folder itself with no web
- *  record — so nothing made on a web tab leaves its rail. */
-function onWebTab(
-  t: Pick<TaskPulseTask, "target" | "session_id" | "web">,
-  dir: string,
-  site: string | null,
-  web: { chat: string | null; active?: boolean },
-): boolean {
-  if ((!!site && t.target === site) || (!!web.chat && t.session_id === web.chat)) return true;
-  return !!web.active && !t.web && trimSlash(t.target || "") === trimSlash(dir);
 }
 
 /** Is the row in this place AS NARROWED: in it (`inPlace`) and, on a canvas
@@ -355,6 +335,19 @@ export function chipDoor(
   return placeRoot(at) === pageRoot ? null : door;
 }
 
+/** The profile's folder of a web chat at `at` (`railScope` "site": its site's
+ *  parent), null for any other place. */
+export function webProfileDir(scope: RailScope, at: RailPlace, web: boolean): string | null {
+  if (at.kind !== "folder") return null;
+  return scope.kind === "site" ? parentDir(at.dir) : web ? trimSlash(at.dir) : null;
+}
+
+/** A WEB CHAT STANDS ON ANY TAB OF ITS PROFILE (D1742, scope D6): the active
+ *  tab is in the profile's folder or one of its sites'. */
+export function standsInProfile(dir: string, pageRoot: string | null | undefined): boolean {
+  return pageRoot === `folder:${dir}` || !!pageRoot?.startsWith(`folder:${dir}/`);
+}
+
 /** THE PLACE TAGS (shell/claude-rail PlaceTags; owner, 2026-11-06: "2 tags
  *  and a chevron between — `telemetry_data › Canvas`, `telemetry_data ›
  *  udf_1`, `folder › file`, `folder`"): the place a chat lives in, as one
@@ -372,7 +365,7 @@ export function chipDoor(
  *  file alone. */
 export interface PlaceTag {
   label: string;
-  kind: "place" | "canvas" | "node" | "file";
+  kind: "place" | "canvas" | "node" | "file" | "site";
   /** The full place in words, for the hover. */
   path: string;
   /** The node's or the file's own file (`hex.py`, `/…/src/app.py`): what the
@@ -397,15 +390,23 @@ export function placeTags(
   opts: { pageRoot: string | null; here: boolean; sessionId?: string | null; webHref?: string | null },
 ): PlaceTag[] {
   const own = standsOn(at, opts.pageRoot);
-  // A WEB CHAT'S TAGS (D1742, BT-16): the profile, then the site — each a
-  // door to the chat's own tab (`webChatHref`), not to the explorer. The
-  // profile's tag goes nowhere on a tab of that profile.
-  if (opts.webHref && at.kind === "folder") {
+  // A WEB CHAT'S TAGS (D1742, D1816, BT-16): the profile, then the site when
+  // it lives in one — each a door to the chat's own tab (`webChatHref`), not
+  // to the explorer. The profile's tag goes nowhere on a tab of that profile.
+  // A new chat's home on a site wears them too, its doors the folders'.
+  const profile = webProfileDir(scope, at, !!opts.webHref);
+  if (profile !== null && at.kind === "folder" && (opts.webHref || scope.kind === "site")) {
+    const tab = opts.webHref ? { href: opts.webHref, title: "Open this chat's tab", web: true } : null;
+    const folder = (dir: string) => ({ href: urlForFsPath(dir), isDir: true, title: `Open ${dir}` });
+    const first: PlaceTag = {
+      label: lastSegment(profile) || profile,
+      kind: "place",
+      path: profile,
+      door: standsInProfile(profile, opts.pageRoot) ? null : (tab ?? folder(profile)),
+    };
+    if (scope.kind !== "site") return [first];
     const dir = trimSlash(at.dir);
-    const door = { href: opts.webHref, title: "Open this chat's tab", web: true };
-    const first: PlaceTag = { label: lastSegment(dir) || dir, kind: "place", path: dir, door: own ? null : door };
-    if (scope.kind !== "file") return [first];
-    return [first, { label: scope.name, kind: "file", path: scope.file, file: scope.file, door }];
+    return [first, { label: scope.name, kind: "site", path: dir, door: tab ?? (own ? null : folder(dir)) }];
   }
   const sessionId = opts.sessionId || undefined;
   if (at.kind === "canvas") {
@@ -486,7 +487,7 @@ export function placeTags(
  *  unified head seats at its right end, before the count slot (TaskHead
  *  `where`). A whole folder or a file has the place tag alone. */
 export function hasWhereTag(scope: RailScope, at: RailPlace): boolean {
-  return at.kind === "canvas" || (at.kind === "folder" && scope.kind === "file");
+  return at.kind === "canvas" || (at.kind === "folder" && (scope.kind === "file" || scope.kind === "site"));
 }
 
 /** THE FULL PLACE A WHERE-CHIP NAMES, as words: the plain-text chip's
@@ -518,7 +519,7 @@ function lastSegment(path: string): string {
   return p.slice(p.lastIndexOf("/") + 1);
 }
 
-/** A file's name as a label prints it: a domain file's site key, never its
+/** A file's name as a label prints it: an old site file's site, never its
  *  `.fusedsite` (D1742). */
 function fileName(path: string): string {
   return siteLabel(lastSegment(path));
@@ -539,16 +540,19 @@ export function nodeName(file: string): string {
  *     the workbench names it.
  *   - in a folder: the folder as a whole, or one FILE under it (its path
  *     relative to the folder — a chat on `src/app.py` in an app says so).
+ *   - in a web site's folder in a browser profile: that SITE (D1816), named
+ *     after its profile.
  *   - on a file: always the whole — every row on a file rail is that file's.
  *  `whole.word` is what the card calls the whole: "Canvas", "Folder", "App",
  *  "File". */
 export type RailScope =
   | { kind: "whole"; word: string }
   | { kind: "node"; name: string; file: string }
-  | { kind: "file"; name: string; file: string };
+  | { kind: "file"; name: string; file: string }
+  | { kind: "site"; name: string };
 
 export function railScope(
-  t: Pick<TaskPulseTask, "canvas" | "target" | "project">,
+  t: Pick<TaskPulseTask, "canvas" | "target" | "project"> & WebDoorFacts,
   place: RailPlace,
 ): RailScope {
   if (place.kind === "file") return { kind: "whole", word: "File" };
@@ -557,9 +561,12 @@ export function railScope(
     const target = t.target || "";
     if (target.startsWith(base)) {
       const rest = target.slice(base.length);
-      // A domain file by its site key, never its extension (D1742).
+      // An old site file by its site, never its extension (D1742).
       if (rest) return { kind: "file", name: siteLabel(rest), file: target };
     }
+    const site = trimSlash(t.project || "") === trimSlash(place.dir) ? t.web?.site : null;
+    const name = site || sitePlaceOf(place.dir)?.site;
+    if (name) return { kind: "site", name };
     return { kind: "whole", word: place.word || "Folder" };
   }
   let file = t.canvas?.file || "";
@@ -588,12 +595,10 @@ export function placeRoot(place: RailPlace): string {
   return place.kind === "folder" ? `folder:${trimSlash(place.dir)}` : `file:${place.file}`;
 }
 
-/** ARE TWO TABS ONE PLACE to the rail (`railRows` `others`): their root —
- *  for browser tabs the site and the attached chat too, so two sites of one
- *  profile are two places (D1816). */
+/** ARE TWO TABS ONE PLACE to the rail (`railRows` `others`): their root, and
+ *  a browser tab's attached chat (D1816). */
 export function railTabKey(place: RailPlace): string {
-  const root = placeRoot(place);
-  return place.kind === "folder" && place.web ? `${root}\n${place.file ?? ""}\n${place.web.chat ?? ""}` : root;
+  return placeRoot(place) + (place.kind === "folder" && place.chat ? `\n${place.chat}` : "");
 }
 
 /** DOES THE ACTIVE TAB STAND ON THIS PLACE (D1689)? Its own root — or, for a
@@ -789,8 +794,7 @@ export function railRows(
   // "let's do the same with file explorer, when we open a file"): the seats
   // are the folder's (the folder page's own rail), the file's first, the
   // rest marked `off`.
-  const own: RailPlace = place.kind === "folder" && place.web ? { ...place, web: { ...place.web, active: true } } : place;
-  const { seats, narrow } = placeSeats(rows, listing, own, now);
+  const { seats, narrow } = placeSeats(rows, listing, place, now);
   let out = seats;
   if (narrow) {
     const ours: RailRow[] = [];
@@ -817,8 +821,8 @@ export function railRows(
       seen.add(s.pulse.key);
       // A file tab's folder rows live in the folder, not on the file; a
       // browser tab's attached chat may live anywhere (D1816).
-      const web = other.kind === "folder" && !!other.web;
-      theirs.push({ ...s, off: true, at: inPlace(s.pulse, other) ? other : web ? ownPlace(s.pulse) : widePlace(other) });
+      const at = inPlace(s.pulse, other) ? other : other.kind === "folder" ? ownPlace(s.pulse) : widePlace(other);
+      theirs.push({ ...s, off: true, at });
     }
   }
   // …handed over in the order ONE place's rows are (`placeSeats`): the

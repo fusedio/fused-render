@@ -37,7 +37,7 @@ import { CanvasIcon, nodeTypeIcon } from "@platform/ui/NodeTypeIcons";
 import { gitDoorTitle, gitPullCount, gitPushCount } from "@shell/git-dock-lib";
 import type { RailGitRepo, TaskWeb } from "@platform/lib/api";
 import { profileHue } from "@shell/workspace/browser/ProfileAvatar";
-import { isSiteFile, useProfileFace, type ProfileFace } from "@platform/lib/web-chat";
+import { useProfileFace, type ProfileFace } from "@platform/lib/web-chat";
 import { placeRoot, placeTags, webChatHref, type PlaceTag, type RailPlace, type RailScope } from "./claude-rail-lib";
 import { midSplit, SITE_CUT_FROM } from "@platform/lib/mid-split";
 
@@ -104,12 +104,6 @@ function whereIcon(tag: PlaceTag) {
   if (tag.kind === "canvas") return <CanvasIcon />;
   if (tag.kind === "node") return nodeTypeIcon(tag.file ?? tag.label);
   return null;
-}
-
-/** A tag's kind as its class: a web chat's site is `is-site`, in the profile
- *  half's own face — a site is no file (D1816). */
-function kindClass(tag: PlaceTag): string {
-  return tag.kind === "file" && isSiteFile(tag.file) ? "is-site" : `is-${tag.kind}`;
 }
 
 export { midSplit, SITE_CUT_FROM };
@@ -219,7 +213,7 @@ export function PlaceTags({ scope, at, pageRoot, onSelectNode, sessionId, onNavi
               /
             </span>
             {icon}
-            <span className={`place-tag-leaf ${kindClass(leaf)}`}>
+            <span className={`place-tag-leaf is-${leaf.kind}`}>
               <MidName name={leaf.label} {...(web ? { cutFrom: SITE_CUT_FROM } : {})} />
             </span>
           </>
@@ -251,7 +245,7 @@ export function PlaceTags({ scope, at, pageRoot, onSelectNode, sessionId, onNavi
     <span className={"place-tags" + (part ? ` is-${part}` : "")} role="group" aria-label="Where this chat lives">
       {tags.map((tag, i) => {
         const icon = part === "where" ? whereIcon(tag) : null;
-        const cls = `place-tag ${kindClass(tag)}` + (tag.door ? " is-door" : "") + (icon ? " has-icon" : "");
+        const cls = `place-tag is-${tag.kind}` + (tag.door ? " is-door" : "") + (icon ? " has-icon" : "");
         const face = icon ? (
           <>
             {icon}

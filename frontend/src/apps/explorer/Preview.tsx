@@ -100,7 +100,7 @@ import { subscribeTopbarSlot, topbarSlot } from "@apps/explorer/topbar-slot";
 import ContextMenu, { type MenuEntry } from "@platform/ui/ContextMenu";
 import { MenuIcons } from "@platform/ui/MenuIcons";
 import { SiteCard } from "@apps/explorer/SiteCard";
-import { isSiteName, siteLabel } from "@apps/explorer/lib/browser-entries";
+import { asksListing, isSiteName, siteLabel } from "@apps/explorer/lib/browser-entries";
 import { openSiteInTab, siteMenuRows } from "@apps/explorer/lib/browser-rows";
 import { ErrorBanner } from "@platform/ui/ErrorBanner";
 import { Button } from "@platform/shadcn/ui/button";
@@ -2173,8 +2173,9 @@ interface PreviewProps {
   remoteContent?: RemoteContent;
 }
 
-// A SITE FILE (`<site>.fusedsite`, D1742, SPEC BT-16): the site card in
-// place of any template — never its JSON — under the site's own menu (bar-
+// A SITE (its folder, or an old `<site>.fusedsite` file; D1742, D1816, SPEC
+// BT-16): the site card in place of any template or listing, under the
+// site's own menu (bar-
 // menus "site": the kebab and the crumb bar's right-click alike). Its title
 // is the site key, so the tab, the crumb and Recents print no extension.
 function SitePreview({ fsPath, stat, actionsInTopbar, onRenderedTitle }: PreviewProps) {
@@ -2216,7 +2217,8 @@ function SitePreview({ fsPath, stat, actionsInTopbar, onRenderedTitle }: Preview
 }
 
 export default function Preview(props: PreviewProps) {
-  if (!props.remoteUrl && !props.stat.is_dir && isSiteName(props.fsPath)) return <SitePreview {...props} />;
+  const site = props.stat.is_dir ? props.stat.site && !asksListing(location.search) : isSiteName(props.fsPath);
+  if (!props.remoteUrl && site) return <SitePreview {...props} />;
   return <FilePreview {...props} />;
 }
 

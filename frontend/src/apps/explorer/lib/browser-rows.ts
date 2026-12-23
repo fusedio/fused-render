@@ -1,4 +1,4 @@
-// THE ROWS OF A SITE FILE'S AND A PROFILE FOLDER'S MENU (D1742, SPEC BT-16),
+// THE ROWS OF A SITE'S AND A PROFILE FOLDER'S MENU (D1742, D1816, SPEC BT-16),
 // one copy for every surface that shows them — the listing's row, the folder's
 // kebab / background / crumb bar, the file's kebab — arranged by bar-menus'
 // entryMenu ("site" / "profile"). Like canvas-rows: the surface adds only what
@@ -17,7 +17,7 @@ import { openInNewTab, topWorkspaceHost, workspaceHost, type WorkspaceHostApi } 
 import type { MenuEntry } from "@platform/ui/ContextMenu";
 import { MenuIcons } from "@platform/ui/MenuIcons";
 import { recordRecentOpen } from "@apps/explorer/lib/recents";
-import { siteLabel, siteOpenUrl } from "@apps/explorer/lib/browser-entries";
+import { isSiteName, SITE_FOLDER_SEARCH, siteLabel, siteOpenUrl } from "@apps/explorer/lib/browser-entries";
 
 /** The window's host: this document's, else the top's. */
 function host(): WorkspaceHostApi | null {
@@ -52,8 +52,8 @@ export function openSiteInTab(url: string, profileId: string | null): void {
   host()?.browser?.open(url, { profile });
 }
 
-/** Where a site file's open goes (its last page, else its front page), read
- *  now; null when the file names no web site. */
+/** Where a site's open goes (its last page, else its front page), read
+ *  now; null when it names no web site. */
 export async function siteFileUrl(path: string): Promise<string | null> {
   try {
     return siteOpenUrl(await getBrowserSiteFile(path), siteLabel(basename(path)));
@@ -76,17 +76,17 @@ function openChat(target: string, session: string): void {
   else void navigateUrl(url);
 }
 
-/** Start a new task on a site file. */
+/** Start a new task on a site: a chat in its folder. */
 export function newTaskOnSite(path: string): void {
   noteSiteOpened(path);
   openChat(path, "");
 }
 
-/** Open chat `session`, started on the site file at `path` (its place is the
- *  profile folder, or the folder holding the file). */
-export function openSiteChat(path: string, session: string, profileFolder: string | null): void {
+/** Open chat `session`, started on the site at `path`: a chat of its folder
+ *  (of an old site file's: the folder holding it). */
+export function openSiteChat(path: string, session: string): void {
   noteSiteOpened(path);
-  openChat(profileFolder ?? (path.slice(0, path.lastIndexOf("/")) || "/"), session);
+  openChat(isSiteName(path) ? path.slice(0, path.lastIndexOf("/")) || "/" : path, session);
 }
 
 export function siteMenuRows(path: string): { open: MenuEntry[]; link: MenuEntry[] } {
@@ -101,8 +101,8 @@ export function siteMenuRows(path: string): { open: MenuEntry[]; link: MenuEntry
   };
   return {
     open: [
-      // The file's own page: a browser tab in its profile where tabs are
-      // live, the site card elsewhere (App.tsx `SiteFileView`).
+      // The site: a browser tab in its profile where tabs are live, the site
+      // card elsewhere (SiteFileGate, Preview.tsx).
       { label: "Open", icon: MenuIcons.open, onClick: () => void navigateUrl(href) },
       {
         label: "Open in New Tab",
@@ -112,6 +112,15 @@ export function siteMenuRows(path: string): { open: MenuEntry[]; link: MenuEntry
         },
       },
       { label: "Open in default browser", icon: MenuIcons.openWith, onClick: () => void external() },
+      ...(isSiteName(path)
+        ? []
+        : [
+            {
+              label: "Open folder",
+              icon: MenuIcons.folder,
+              onClick: () => void navigateUrl(urlForFsPath(path, SITE_FOLDER_SEARCH), { isDir: true }),
+            },
+          ]),
       { label: "New task here", icon: MenuIcons.sparkle, onClick: () => newTaskOnSite(path) },
     ],
     link: [{ label: "Copy link", icon: MenuIcons.copyPath, onClick: () => void copy() }],

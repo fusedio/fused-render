@@ -99,7 +99,7 @@ import { CANVAS_ENTRY, canvasMenuRows, useFusedDir } from "@apps/explorer/lib/ca
 import { ProfileAvatar } from "@platform/ui/ProfileAvatar";
 import { SiteTile } from "@platform/ui/SiteTile";
 import { refreshProfiles } from "@platform/lib/browser-profiles";
-import { isBrowserDir, isSiteName, isUnderBrowserDir, profileOfFolder, siteLabel } from "@apps/explorer/lib/browser-entries";
+import { inProfileFolder, isBrowserDir, isSiteName, isUnderBrowserDir, profileOfFolder, siteLabel } from "@apps/explorer/lib/browser-entries";
 import { addProfileInstead, profileMenuRows, siteMenuRows } from "@apps/explorer/lib/browser-rows";
 import { useProfilesHere } from "@apps/explorer/lib/use-profiles-here";
 import { canonFsPath, isRemoteLocation } from "@platform/lib/path-url";
@@ -503,25 +503,30 @@ export default function Listing({
   // because the composer reads useFileOps' own groups, which this call returns.
   const folderMenuRef = useRef<(() => MenuEntry[]) | null>(null);
 
-  // BROWSER PROFILES AND SITE FILES (D1742, SPEC BT-16; lib/browser-entries).
+  // BROWSER PROFILES AND THEIR SITES (D1742, D1816, SPEC BT-16; lib/browser-entries).
   // The profiles are read only at or under `<fused_dir>/browser/`. Where they
   // are live (the server has them on and this window has browser tabs), a
   // profile's folder is a "profile" entry with its own menu and New Folder in
   // the browser folder adds a profile; elsewhere a profile's folder is a
-  // plain folder that still wears its avatar. A site file is a "site" entry
-  // wherever it sits.
+  // plain folder that still wears its avatar. A site's folder is a "site"
+  // entry (the listing marks it), and so is an old site file wherever it sits.
   const browserFusedDir = useFusedDir();
   const browserHere = !remote && isUnderBrowserDir(base, browserFusedDir);
   const profilesHere = useProfilesHere(browserHere);
   const inBrowserDir = browserHere && isBrowserDir(base, browserFusedDir);
   const profileAt = (path: string) => (browserHere ? profileOfFolder(path, browserFusedDir, profilesHere.known) : null);
   const liveProfileAt = (path: string) => (profilesHere.live ? profileAt(path) : null);
-  // A profile's folder wears its avatar (live or not); a site file its
-  // letter tile; anything else its file-type glyph.
+  const siteDirs = useMemo(
+    () => new Set(state.status === "ok" ? state.entries.filter((e) => e.site).map((e) => join(normDir(base), e.name)) : []),
+    [state, base],
+  );
+  const isSite = (path: string, isDir: boolean) => (isDir ? siteDirs.has(path) : isSiteName(path));
+  // A profile's folder wears its avatar (live or not); a site its letter
+  // tile; anything else its file-type glyph.
   const entryIcon = (name: string, isDir: boolean, path: string) => {
     const p = isDir ? profileAt(path) : null;
     if (p) return <ProfileAvatar name={p.name} colour={p.colour} size={16} />;
-    if (!isDir && isSiteName(name)) return <SiteTile site={siteLabel(name)} />;
+    if (isSite(path, isDir)) return <SiteTile site={isDir ? name : siteLabel(name)} />;
     return iconForEntry(name, isDir);
   };
   // A profile's folder renamed, moved or deleted here or in Finder: the
@@ -862,6 +867,8 @@ export default function Listing({
     // A profile's folder: the profile's menu, as its row shows (D1742).
     const folderProfile = liveProfileAt(base);
     if (folderProfile) return entryMenu("profile", { ...profileMenuRows(folderProfile, profileRowOpts(base)), reveal: own.reveal });
+    // A site's own folder is not renamed or copied from here, as its row is not.
+    if (browserHere && inProfileFolder(base, browserFusedDir, profilesHere.known)) return entryMenu("plain", { ...own, rename: [], duplicate: [] });
     // The browser folder: New Folder… adds a profile (the Add profile dialog).
     if (inBrowserDir && profilesHere.live) {
       const create = own.create?.map((r) =>
@@ -913,12 +920,12 @@ export default function Listing({
     listingGen.current++;
   }, [fsPath, state, fusedDir]);
   const needsEntry = (row: { path: string; isDir: boolean }) =>
-    !remote && appRowsEnabled && row.isDir && !canvasCloneOf(row.path, fusedDir) && !liveProfileAt(row.path);
+    !remote && appRowsEnabled && row.isDir && !canvasCloneOf(row.path, fusedDir) && !liveProfileAt(row.path) && !isSite(row.path, true);
   const rowKindFor = (row: RowCtx, entry: string | null): RowKind | undefined => {
     if (remote || !appRowsEnabled) return undefined;
-    // A site file, wherever it sits; a profile's folder where profiles are
-    // live (D1742, lib/browser-rows).
-    if (!row.isDir && isSiteName(row.name)) return { kind: "site", ...siteMenuRows(row.path) };
+    // A site; a profile's folder where profiles are live (D1742, D1816,
+    // lib/browser-rows).
+    if (isSite(row.path, row.isDir)) return { kind: "site", ...siteMenuRows(row.path) };
     const rowProfile = row.isDir ? liveProfileAt(row.path) : null;
     if (rowProfile) return { kind: "profile", ...profileMenuRows(rowProfile, profileRowOpts(row.path)) };
     if (!row.isDir) {

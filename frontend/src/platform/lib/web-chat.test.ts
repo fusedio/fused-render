@@ -1,10 +1,10 @@
-// Chats on web tabs, their labels (D1742, SPEC BT-16): a domain file is named
+// Chats on web tabs, their labels (D1742, SPEC BT-16): a site is named
 // by its site key, a profile folder by the profile (from the task's own facts,
 // else the store), and a new chat on a web tab's profile folder is a web chat.
 import { afterEach, describe, expect, test } from "bun:test";
 import type { TaskWeb } from "./api";
 import { setProfilesStateForTests, type BrowserProfiles } from "./browser-profiles";
-import { isSiteFile, maybeProfileDir, profileFace, profileOfDir, siteLabel, siteOfPath, webStartFor, type WebTabStart } from "./web-chat";
+import { isSiteFile, maybeProfileDir, profileFace, profileOfDir, siteLabel, maybeSiteDir, sitePlaceOf, webStartFor, type WebTabStart } from "./web-chat";
 
 const WORK = "/ws/browser/Work";
 const data: BrowserProfiles = {
@@ -23,22 +23,18 @@ const web = (over: Partial<TaskWeb> = {}): TaskWeb => ({
   site: "en.wikipedia.org",
   last_url: "https://en.wikipedia.org/wiki/Cat",
   sites: ["en.wikipedia.org"],
-  provisional: false,
   ...over,
 });
 
 afterEach(() => setProfilesStateForTests({}));
 
 describe("site labels", () => {
-  test("a domain file reads as its site key; anything else as it is", () => {
+  test("an old site file reads as its site; anything else as it is", () => {
     expect(isSiteFile(WORK + "/en.wikipedia.org.fusedsite")).toBe(true);
     expect(isSiteFile(WORK + "/notes.md")).toBe(false);
     expect(siteLabel("en.wikipedia.org.fusedsite")).toBe("en.wikipedia.org");
     expect(siteLabel("localhost_3000.fusedsite")).toBe("localhost_3000");
     expect(siteLabel("report.md")).toBe("report.md");
-    expect(siteOfPath(WORK + "/github.com.fusedsite")).toBe("github.com");
-    expect(siteOfPath(WORK)).toBeNull();
-    expect(siteOfPath(null)).toBeNull();
   });
 });
 
@@ -59,6 +55,17 @@ describe("profile folders", () => {
     expect(profileFace("/ws/projects/Work")).toBeNull();
   });
 
+  test("a folder directly in a profile's is a site's place there (D1816)", () => {
+    const site = WORK + "/github.com";
+    expect(maybeSiteDir(site)).toBe(true);
+    expect(maybeSiteDir(WORK)).toBe(false);
+    expect(maybeSiteDir(site + "/notes")).toBe(false);
+    const place = sitePlaceOf(site + "/");
+    expect([place?.profile.name, place?.site]).toEqual(["Work", "github.com"]);
+    expect(sitePlaceOf(WORK)).toBeNull();
+    expect(profileFace(site)).toEqual({ name: "Work", colour: "green" });
+  });
+
   test("before the store has loaded, a folder is plain; a task's own facts still name it", () => {
     setProfilesStateForTests({ status: "loading" });
     expect(profileFace(WORK)).toBeNull();
@@ -77,6 +84,8 @@ describe("webStartFor", () => {
 
   test("a chat on any other folder is not, whatever tab is open", () => {
     expect(webStartFor({ webTab: () => start(WORK) }, "/ws/notes")).toBeNull();
+    // …nor one of the profile's, on a tab that stands on a site's (D1816).
+    expect(webStartFor({ webTab: () => start(WORK + "/github.com") }, WORK)).toBeNull();
     expect(webStartFor({ webTab: () => null }, WORK)).toBeNull();
     expect(webStartFor(undefined, WORK)).toBeNull();
     expect(

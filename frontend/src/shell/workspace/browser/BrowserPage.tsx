@@ -225,14 +225,15 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
   const [draft, setDraft] = useState<string | null>(null);
   // The view waits for its profile (D1741): fixed when it is made.
   const tab = useTabProfile(api);
-  // THE TAB STANDS ON ITS PROFILE (D1742, BT-16): the rail, the panel's home
-  // and the + read this tab's place as the profile's folder — the site's
-  // domain file selected in it — and its new task is a chat there. The site's
-  // file is the server's answer (the page never computes a site key): asked
-  // on each address, and given by each visit.
+  // A TAB STANDS ON ITS SITE'S FOLDER (D1816, BT-42): the rail, the panel's
+  // home and the + read this tab's place as that folder, and its new task is a
+  // chat there. The start page, a search or a sign-in page, and a site before
+  // its first visit stand on the profile's. Which one is the server's answer
+  // (the page never computes a site): asked once per host, and given by each
+  // visit. Until it comes the tab keeps the folder it had.
   const profiles = useBrowserProfiles();
   const profileRow = tab.on && !tab.gone ? profileById(tab.profile, profiles) : null;
-  const [site, setSite] = useState<{ host: string | null; path: string } | null>(null);
+  const [tabHome, setTabHome] = useState<string | null>(null);
 
   const slotRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -487,61 +488,38 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
   const visitRoute = (profile: string | null, at: string): VisitRoute => ({
     profile,
     chat: chatOf(location.href),
-    done: (ref) => {
-      if (ref && siteHostOf(viewUrl.current) === siteHostOf(at)) setSite({ host: siteHostOf(at), path: ref.path });
+    done: (folder) => {
+      if (folder && siteHostOf(viewUrl.current) === siteHostOf(at)) setTabHome(folder);
     },
   });
+  const profileDir = profileRow?.path ?? null;
   const siteProfile = profileRow?.id ?? null;
-  // Once per site (a host), not per page: every page of it is one file.
-  const urlHost = isWebUrl(url) ? siteHostOf(url) : null;
+  // Once per site (a host), not per page.
+  const urlHost = isWebUrl(url) && !startPage ? siteHostOf(url) : null;
   const urlNow = useRef(url);
   urlNow.current = url;
-  // A lookup that failed is asked again on the next page, or when the tab is
-  // looked at again (D1816: the rail lists by it).
-  const siteFailed = useRef(false);
-  const [siteTry, setSiteTry] = useState(0);
   useEffect(() => {
-    siteFailed.current = false;
     const at = urlNow.current;
-    if (!siteProfile || !urlHost || !at) {
-      setSite(null);
+    if (!siteProfile || !profileDir) return;
+    if (!urlHost || !at) {
+      setTabHome(profileDir);
       return;
     }
-    const host = urlHost;
     let live = true;
     void getBrowserSite(siteProfile, at).then(
-      (r) => {
-        if (live && r.path) setSite({ host, path: r.path });
-        else if (live) setSite(null);
-      },
-      () => {
-        if (live) siteFailed.current = true;
-      },
+      (r) => live && setTabHome(r.home || profileDir),
+      // The page's next visit asks again.
+      () => live && setTabHome(profileDir),
     );
     return () => {
       live = false;
     };
-  }, [siteProfile, urlHost, siteTry]);
-  useEffect(() => {
-    const again = () => {
-      if (!siteFailed.current) return;
-      siteFailed.current = false;
-      setSiteTry((n) => n + 1);
-    };
-    again();
-    window.addEventListener("focus", again);
-    window.addEventListener(TAB_VISIBILITY_EVENT, again);
-    return () => {
-      window.removeEventListener("focus", again);
-      window.removeEventListener(TAB_VISIBILITY_EVENT, again);
-    };
-  }, [url]);
-  const sitePath = site && site.host === urlHost ? site.path : null;
+  }, [siteProfile, profileDir, urlHost]);
   useWorkspacePlace(
-    profileRow
+    profileRow && tabHome
       ? {
-          place: { kind: "folder", dir: profileRow.path, file: sitePath },
-          newTask: { target: profileRow.path, waiting: null, on: null },
+          place: { kind: "folder", dir: tabHome },
+          newTask: { target: tabHome, waiting: null, on: null },
           fileModes: null,
         }
       : null,

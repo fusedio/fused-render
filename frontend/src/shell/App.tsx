@@ -119,6 +119,8 @@ import { canvasCloneOf } from "@apps/explorer/lib/bar-menus";
 import { canvasWorkbenchUrl } from "@apps/explorer/lib/canvas-rows";
 import Preview, { TopbarActions } from "@apps/explorer/Preview";
 import { SiteFileGate, siteFileMayRedirect } from "./SiteFileGate";
+import { asksListing } from "@apps/explorer/lib/browser-entries";
+import { maybeSiteDir } from "@platform/lib/web-chat";
 import { browserFeatureOn } from "@platform/lib/browser-flag";
 import { isBrowserPageOff } from "@shell/workspace/workspace-lib";
 import { provideBrowserProfileUi } from "@platform/lib/browser-profiles";
@@ -466,7 +468,7 @@ function StatView({
     // Not a blank screen: paint the scaffold immediately (Fix #1). A directory
     // nav also starts its listing fetch now, parallel with stat (Fix #2).
     content = (
-      <LoadingScaffold fsPath={fsPath} isDir={navIsDir === true} headerless />
+      <LoadingScaffold fsPath={fsPath} isDir={navIsDir === true && (!maybeSiteDir(fsPath) || asksListing(location.search))} headerless />
     );
   } else if (stat.status === "error") {
     content = (
@@ -1383,8 +1385,8 @@ export default function App({ config }: { config: Config }) {
         home={config.home}
       />
     );
-    // A site file where browser tabs are live opens as a browser tab in
-    // place (D1742); elsewhere its page shows the site card.
+    // A site where browser tabs are live opens as a browser tab in place
+    // (D1742, D1816); elsewhere its page shows the site card.
     if (localFsPath && siteFileMayRedirect(localFsPath)) {
       main = (
         <SiteFileGate key={epoch + ":" + fsPath} fsPath={localFsPath}>

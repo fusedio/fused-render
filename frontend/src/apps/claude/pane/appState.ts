@@ -59,8 +59,8 @@ export const APP_STATE_TAG = "live-app-state";
  *  recorded on its folder (a canvas node's chat became the canvas's). Says
  *  plainly that nothing of it is on screen. */
 /** …AND ON A WEB TAB (D1742, BT-16; scope D7): one more line, naming the
- *  browser profile and the site key ONLY — never the address or the page's
- *  text — and saying the folder's `.fusedsite` files are the app's records.
+ *  browser profile and the site ONLY — never the address or the page's
+ *  text — and that the folder is the site's own (D1816).
  *  Names come from a folder and a host name: control characters, quotes,
  *  backticks, braces and angle brackets are taken out so they cannot reshape
  *  the note (the server cuts the entry's JSON from the first `{`). */
@@ -68,10 +68,10 @@ export function webTabLine(web: { name: string; site: string | null }): string {
   const clean = (s: string) => s.replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069"`{}<>]/g, "").trim();
   const name = clean(web.name) || "a browser profile";
   const site = web.site ? clean(web.site) : "";
-  const where = site ? `on the site ${site}` : "on a blank page";
+  const where = site ? `on the site ${site}` : "on no site yet (a new tab, a search or a sign-in page)";
   return (
     `The chat was started on a web tab in the browser profile "${name}", ${where}. ` +
-    "This folder is that profile: its `.fusedsite` files are the app's own records of the sites visited — do not edit them. " +
+    `This folder is ${site ? "that site's" : "that profile's"}: files you write go here. What is in \`.fused\` is the app's own record — do not edit it. ` +
     // D1745: the chat can browse; it reads the page only through the tools.
     "You can read and act in the person's browser tab with the browser_* tools when you have them; use them when the task is about a web page instead of saying you cannot browse."
   );

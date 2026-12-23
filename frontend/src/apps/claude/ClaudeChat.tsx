@@ -230,7 +230,7 @@ import {
 import { shortTaskId, taskHomeTarget } from "@shell/tasks-lib";
 import { AgentMark } from "@platform/ui/AgentMark";
 import { queueCaption } from "@platform/lib/queue";
-import { chipPath, hasWhereTag, homeSplit, homeTask, isTasksUrl, ownPlace, placeTabHref, railScope, standsOn, switchToneOf } from "@shell/claude-rail/claude-rail-lib";
+import { chipPath, hasWhereTag, homeSplit, homeTask, isTasksUrl, ownPlace, placeTabHref, railScope, standsInProfile, switchToneOf, webProfileDir } from "@shell/claude-rail/claude-rail-lib";
 import { PanelHomeContext } from "./ui/panel-home";
 import { notePillClick, SuggestionPills, useSuggestionPills, type Pill } from "./ui/SuggestionPills";
 import { CallQuestions } from "./ui/CallQuestionBlock";
@@ -1878,7 +1878,7 @@ function ChatBody(props: ChatBodyProps) {
     // opened on — or the task is filed under that file's folder: a canvas
     // node's chat becomes the canvas's (Akshil, 2026-11-29). A folder's
     // marker changes nothing: the server takes only a FILE from it.
-    // …AND ON A WEB TAB'S PROFILE FOLDER (D1742, BT-16): a brand-new chat
+    // …AND ON A WEB TAB'S FOLDER (D1742, D1816, BT-16): a brand-new chat
     // there is a web chat — its note names the profile and the site, and the
     // tab is attached to the session the start names.
     startFileBlock: () => {
@@ -7563,9 +7563,6 @@ function ChatBody(props: ChatBodyProps) {
     ownHome && canonFsPath(ownHome) !== canonFsPath((file ?? "").replace(/[/\\]+$/, ""))
       ? { path: ownHome, backend: head.task?.backend && head.task.backend !== "claude" ? head.task.backend : "" }
       : null;
-  // A FILED WEB CHAT LANDS WHERE ITS ← DOES (D1797): its profile's chats, not
-  // the one site file it was started on. Every other chat's Archive: `onBack`.
-  const onArchivedBack = head.task?.web ? onBackPress : onBack;
   const tasksOpenNode = tasksOpenHref ? (
     <a
       className="task-head-open is-wordy c-head-open"
@@ -7697,9 +7694,9 @@ function ChatBody(props: ChatBodyProps) {
         ? { at: homeOwn, scope: homeScope, sessionId: null, web: null }
         : null;
   // A WEB CHAT IS NAMED BY ITS PROFILE on the row (D1742, BT-16): "Chat in
-  // Work", never its site file — the folder is the profile.
-  const switchWeb = !!switchAt?.web?.profile && switchAt.at.kind === "folder";
-  const switchPath = switchAt ? (switchWeb && switchAt.at.kind === "folder" ? switchAt.at.dir : chipPath(switchAt.scope, switchAt.at)) : "";
+  // Work", whichever of its sites it lives in.
+  const switchProfile = switchAt?.web?.profile ? webProfileDir(switchAt.scope, switchAt.at, true) : null;
+  const switchPath = switchAt ? (switchProfile ?? chipPath(switchAt.scope, switchAt.at)) : "";
   // TWO TONES (D1698): another PLACE than the tab's is the warning; the same
   // place but another part of it (a node, a file, the whole) the quiet note.
   // …AND IT STANDS ON ANY TAB OF ITS PROFILE (D1742, scope D6): another site
@@ -7707,7 +7704,7 @@ function ChatBody(props: ChatBodyProps) {
   const switchTone =
     !props.newTaskHere || !props.placeInHead || !switchAt
       ? null
-      : switchWeb && standsOn(switchAt.at, props.pageRoot)
+      : switchProfile !== null && standsInProfile(switchProfile, props.pageRoot)
         ? null
         : switchToneOf(
           switchAt.at,
@@ -7927,7 +7924,7 @@ function ChatBody(props: ChatBodyProps) {
         // ARCHIVE LEAVES THROUGH THE SAME DOOR DELETE DOES (Akshil,
         // 2026-10-14): the task is filed, so the page goes back to the
         // landing rather than staying on a transcript the reader has just
-        // put away. `onBack` (a web chat: `onArchivedBack`), not `onErased`: the transcript still EXISTS,
+        // put away. `onBack`, not `onErased`: the transcript still EXISTS,
         // so there is no comment mode to tear down ahead of the hop (the
         // item is greyed while one holds the page anyway), and the
         // composer's leave guard keeps its say — a Cancel on unsent text
@@ -7935,7 +7932,7 @@ function ChatBody(props: ChatBodyProps) {
         // which is the honest state. The Tasks page's peek is the other
         // surface and has its own rule (`advancePast` slides to the next
         // row); this is the chat page's.
-        onArchived={onArchivedBack}
+        onArchived={onBack}
         // PR3: Archive and Delete both carry the reader off this chat,
         // and a comment round or a walkthrough is about the app beside it
         // — the same nav lock that greys ← Chats and every recent row
@@ -8103,10 +8100,10 @@ function ChatBody(props: ChatBodyProps) {
             </>
       }
       kebab={kebabMenu}
-      // The ring's Archive leaves through the ⋮'s door (`onArchivedBack`,
+      // The ring's Archive leaves through the ⋮'s door (`onBack`,
       // the landing); an Unarchive stays on the chat.
       onFiled={(kind) => {
-        if (kind === "archive") onArchivedBack();
+        if (kind === "archive") onBack();
       }}
       // The seat labels fold the way they did on the strip (`.tight`).
       seatsRef={stripRef}

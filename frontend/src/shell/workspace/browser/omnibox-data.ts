@@ -18,14 +18,12 @@ import {
   postBrowserShortcut,
   postBrowserVisit,
   postProfileVisit,
-  type BrowserSiteRef,
   type BrowserHistory,
   type BrowserShortcut,
   type CurrentAppEntry,
 } from "@platform/lib/api";
 import { defaultProfileId, profilesOn } from "@platform/lib/browser-profiles";
 import { workspaceHost } from "@platform/lib/workspace-bridge";
-import { noteSiteOpened } from "@apps/explorer/lib/browser-rows";
 import { canvasRowHref } from "@shell/CurrentAppsSection";
 import { appOpenUrl, appPageUrl, currentApps } from "@shell/current-apps-lib";
 import { rowSubtitle, type LauncherReply, type LauncherRow } from "../../../launcher/launcher-lib";
@@ -338,13 +336,13 @@ export function omniSources(home: string | null, canvasesOn: boolean): OmniSourc
 /** A web page finished loading in this tab (`bump: false`: its title came
  *  later, the visit is already counted). */
 /** …IN A PROFILE (D1742, BT-16): with `via`, the visit goes to the profile's
- *  domain file instead (`POST /api/browser/visit`, with the tab's attached
- *  chat) — one route, the server's answer (the site and its file) handed to
+ *  site instead (`POST /api/browser/visit`, with the tab's attached chat) —
+ *  one route, the server's answer (the tab's folder, D1816) handed to
  *  `via.done`. Without it, today's shared history route. */
 export interface VisitRoute {
   profile: string | null;
   chat: string | null;
-  done?: (site: BrowserSiteRef | null) => void;
+  done?: (home: string | null) => void;
 }
 
 export function recordVisit(v: { url: string; title: string; typed: boolean; bump?: boolean }, via?: VisitRoute | null): void {
@@ -379,11 +377,7 @@ export function recordVisit(v: { url: string; title: string; typed: boolean; bum
   if (via) {
     void postProfileVisit({ profile: via.profile, url, title: v.title, typed: v.typed, bump, chat: via.chat })
       .then((r) => {
-        // The chat's origin moved to this site just now (its first real site
-        // after a blank or search start): the chat was "started on" it, so
-        // the site enters Recents (default D8). A plain visit never does.
-        if (r?.origin?.changed && !r.origin.provisional) noteSiteOpened(r.origin.path);
-        via.done?.(r?.site ?? null);
+        via.done?.(r?.home ?? null);
       })
       .catch(() => undefined);
     return;
