@@ -139,6 +139,11 @@ UNCLAIMED_S = 5.0
 NO_CHROME = "No Chrome, Chromium, Edge or Brave was found on this computer"
 NOT_STARTED = "The browser could not be started"
 STILL_HELD = "An earlier browser of this profile is still running and could not be ended"
+#: A picture that is not of its page's size: asked for anew so many times, so soon.
+MISFITS = 5
+MISFIT_S = 0.05
+#: How often a tab whose renderer dies before its first page is sent there again.
+FIRST_PAGE_TRIES = 3
 TOO_BIG = "the answer is too big"
 OWN_PAGE = "This app's own pages can't be shown in a web tab"
 TOKEN_RE = re.compile(r"[0-9a-f]{32}")
@@ -748,7 +753,8 @@ class Page:
         self.creating = False               # its target is being made
         self.fresh = False                  # made, and on the blank page it was made on
         self.begun = False                  # a load of ours has begun in this target
-        self.again = False                  # its first page was asked for a second time
+        self.again = 0                      # how often its first page was asked for again
+        self.going = ""                     # the last address it was sent to
         self.children: set[str] = set()     # sessions of its other-site frames
         self.url = ""
         self.at = ""                        # the address last COMMITTED: what the tab truly shows
@@ -762,6 +768,7 @@ class Page:
         self.gone = False
         self.shown = False
         self.casting = False
+        self.misfits = 0
         self.frozen = False
         self.lone_since: float | None = None  # when it first lost its window, while it has none
         self.size: tuple[int, int] | None = None
@@ -845,7 +852,7 @@ class Page:
             return
         self.crashed = False
         self.creating = self.fresh = True
-        self.again = False
+        self.again = 0
         self.chrome.create(self)
 
     def adopt(self, target: str, session: str) -> None:
@@ -886,6 +893,7 @@ class Page:
         self.want = None
         self.crashed = False
         self.sent += 1
+        self.going = url
         mine = self.sent
 
         def answered(result, error) -> None:
@@ -969,9 +977,12 @@ class Page:
             if self.casting and self.applied == want:
                 self._cast()
 
-        self.call("Emulation.setDeviceMetricsOverride", {
-            "width": max(1, round(self.size[0] / self.zoom)), "height": max(1, round(self.size[1] / self.zoom)),
-            "deviceScaleFactor": self.tabs.dpr * self.zoom, "mobile": False}, reshaped)
+        self.call("Emulation.setDeviceMetricsOverride", self._metrics(), reshaped)
+
+    def _metrics(self) -> dict:
+        width, height = self.size or (1, 1)
+        return {"width": max(1, round(width / self.zoom)), "height": max(1, round(height / self.zoom)),
+                "deviceScaleFactor": self.tabs.dpr * self.zoom, "mobile": False}
 
     def set_zoom(self, step: int) -> bool:
         at = min(range(len(ZOOMS)), key=lambda i: abs(ZOOMS[i] - self.zoom)) + step
@@ -995,6 +1006,10 @@ class Page:
         self.casting = True
         self.call("Page.bringToFront")
         self.call("Emulation.setFocusEmulationEnabled", {"enabled": True})
+        if self.size is not None:
+            # Coming to the front puts a page at its Chrome window's own size
+            # (1280x713), whatever it was told before (measured, Chrome 159).
+            self.call("Emulation.setDeviceMetricsOverride", self._metrics())
         self.call("Page.startScreencast", {"format": "jpeg", "quality": JPEG_QUALITY, "maxWidth": 2 * MAX_SLOT,
                                            "maxHeight": 2 * MAX_SLOT, "everyNthFrame": 1})
 
@@ -1034,9 +1049,17 @@ class Page:
             return
         meta = params.get("metadata") or {}
         head = json.dumps({"w": meta.get("deviceWidth"), "h": meta.get("deviceHeight"), "z": self.zoom, "s": ack}).encode()
-        body = len(head).to_bytes(2, "big") + head + base64.b64decode(params.get("data") or "")
+        picture = base64.b64decode(params.get("data") or "")
+        body = len(head).to_bytes(2, "big") + head + picture
         for v in tuple(viewers):
             v.send(body)
+        if fits(picture, meta.get("deviceWidth"), meta.get("deviceHeight")):
+            self.misfits = 0
+        elif self.misfits < MISFITS:
+            # The last size's picture under the new size's name (measured, a
+            # few in a hundred at scale 2), and a still page sends no other.
+            self.misfits += 1
+            self.host.loop.after(MISFIT_S, self._cast)
 
     # -- the viewer
 
@@ -1330,17 +1353,31 @@ class Page:
         self.opening = p.get("url")
 
     def _crash(self, _p: dict, session: str) -> None:
-        if session == self.session and self.fresh and not self.again and bp.is_web_url(self.url):
-            # Its renderer died before its first page came (seen on macOS, a
-            # tab opened as others close): nothing is lost, it goes once more.
-            logger.info("browser view %s: web process died before its page, once more", self.vid)
-            self.again, self.casting = True, False
-            self._navigate(self.url)
+        if session != self.session:
+            return
+        self.casting = False
+        if self.fresh and bp.is_web_url(self.going):
+            # Its renderer died before its first page came. The load it was on
+            # may have answered "aborted" first, and the address with it: the
+            # one it was sent to is kept, for this and for Reload.
+            self.url = self.going
+            if self.again < FIRST_PAGE_TRIES:
+                # Nothing is lost: it goes once more (seen on macOS 15 runners).
+                self.again += 1
+                self.loading = True
+                logger.warning("browser view %s: web process died before its page, once more (%d)", self.vid, self.again)
+                self.host.loop.after(0.3 * self.again, self._once_more)
+                return
+        self.crashed, self.loading = True, False
+        self.asks.clear()
+        self.tabs.view_crashed(self.vid)
+
+    def _once_more(self) -> None:
+        if not self.gone and self.fresh and self.session is not None:
+            self.url, self.loading = self.going, True
+            self.tabs.view_changed(self.vid)
+            self._navigate(self.going)
             self._cast()
-        elif session == self.session:
-            self.crashed, self.loading, self.casting = True, False, False
-            self.asks.clear()
-            self.tabs.view_crashed(self.vid)
 
     def _download(self, p: dict, _session: str) -> None:
         guid = str(p.get("guid") or "")
@@ -1372,6 +1409,20 @@ _EVENTS = {
 PERMISSIONS = ("camera", "microphone", "geolocation", "notifications", "clipboard-read", "midi", "idle-detection",
                "window-management", "local-fonts", "storage-access")
 DIALOGS = frozenset({"alert", "confirm", "prompt", "beforeunload"})
+
+
+def fits(jpeg: bytes, width, height) -> bool:
+    """Is this picture of a page ``width`` by ``height``, at whatever scale:
+    the same shape, to a pixel or two? Yes for what cannot be read."""
+    at = 2
+    while at + 9 <= len(jpeg) and jpeg[at] == 0xFF:
+        if jpeg[at + 1] in (0xC0, 0xC1, 0xC2):
+            h, w = int.from_bytes(jpeg[at + 5:at + 7], "big"), int.from_bytes(jpeg[at + 7:at + 9], "big")
+            if not (w and h and width and height):
+                return True
+            return abs(w - width * h / height) <= 2 + 2 * w / h
+        at += 2 + int.from_bytes(jpeg[at + 2:at + 4], "big")
+    return True
 
 
 def _size(value) -> int:

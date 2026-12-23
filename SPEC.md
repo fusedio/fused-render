@@ -16022,7 +16022,8 @@ nothing of this section is drawn.
   *A reload* of the app's page in the reader's browser, or a dropped
   connection, goes on with the same pages (history, scroll, typing, zoom): the
   server keeps a gone window's pages ten seconds, those of tabs not shown again
-  yet ten minutes. After a server restart each tab is made again on its last
+  yet ten minutes in all, silent and still until they are; closing such a tab
+  ends its page. After a server restart each tab is made again on its last
   address; meanwhile it says it is not connected. A Chrome that cannot start
   says why where the page would be. *Sound* is
   the page's own, out of that computer's speakers: it goes on while another
@@ -16043,7 +16044,7 @@ nothing of this section is drawn.
   no password: another program or another account on this computer that finds
   it can use the browser signed in as the reader. The bots' Chrome is the
   same. The fix, `--remote-debugging-pipe`, is not built. *Settings.* The Browser row
-  is drawn there; with no such browser installed it is off and says so; one
+  is drawn there; with no such browser installed it is off and says so, as a web tab does; one
   Fused Render per home runs them at a time. A profile takes about 110 MB of
   Chrome's own lists (Safe Browsing, revocation) on disk; its AI models are not
   fetched.

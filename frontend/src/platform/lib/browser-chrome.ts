@@ -17,6 +17,16 @@
 // is made again on the address it was last on.
 import { BROWSER_NATIVE_EVENT, setBrowserStandIn, type BrowserNativeMessage, type BrowserSyncView } from "./browser-native";
 
+/** Settings' line, and a web tab's, where no such browser is installed. */
+export const NEEDS_CHROME = "Needs Chrome, Chromium, Edge or Brave installed on this computer.";
+let missing = false;
+export function seedChromeMissing(config: { browser_tabs_missing?: boolean } | null | undefined): void {
+  missing = config?.browser_tabs_missing === true;
+}
+export function chromeMissing(): boolean {
+  return missing;
+}
+
 const RETRY_MS = [250, 500, 1000, 2000, 5000];
 
 let installed = false;
@@ -76,12 +86,13 @@ export function stateAgain(views: BrowserSyncView[], last: ReadonlyMap<string, s
 }
 
 /** Which left page each of `views` is: the same view, else one of the same
- *  profile on the same address, each page once. */
+ *  profile on the same address, each page once. A popup (`p<n>`) has its page
+ *  already, made by the server: it is never one left on the same address. */
 export function claimLeft(views: { id: string; url: string | null; profile?: string }[], pages: readonly LeftPage[]): { claims: Record<string, string>; rest: LeftPage[] } {
   let rest = [...pages];
   const claims: Record<string, string> = {};
   for (const v of views) {
-    const hit = rest.find((p) => p.id === v.id) ?? (v.url ? rest.find((p) => p.url === v.url && (!p.profile || !v.profile || p.profile === v.profile)) : undefined);
+    const hit = rest.find((p) => p.id === v.id) ?? (v.url && !/^p\d+$/.test(v.id) ? rest.find((p) => p.url === v.url && (!p.profile || !v.profile || p.profile === v.profile)) : undefined);
     if (!hit) continue;
     claims[v.id] = hit.id;
     rest = rest.filter((p) => p !== hit);
@@ -96,22 +107,31 @@ export function pagesNobodyWaitsFor(pages: readonly LeftPage[], waiting: readonl
   return claimLeft(views, pages).rest;
 }
 
-let waiting: readonly { url: string | null; profile: string | null }[] | null = null;
+/** A browser tab of the window: its page's view once it has one. */
+export interface StandingTab {
+  view: string | null;
+  url: string | null;
+  profile: string | null;
+}
+let standing: readonly StandingTab[] | null = null;
 
 /** Are there pages left for tabs this window has not drawn yet? */
 export function chromePagesLeft(): boolean {
   return left.length > 0;
 }
 
-/** The browser tabs not drawn yet, as they are now (the host, when its tabs
- *  change): a page left for one that was closed ends at once. */
-export function keepLeftFor(tabs: readonly { url: string | null; profile: string | null }[]): void {
-  waiting = tabs;
+/** The window's browser tabs as they are now (the host, when they change): a
+ *  page left for one that was closed ends at once. */
+export function keepLeftFor(tabs: readonly StandingTab[]): void {
+  standing = tabs;
   prune();
 }
 
 function prune(): void {
-  if (!waiting || !left.length || ws?.readyState !== 1) return;
+  if (!standing || !left.length || ws?.readyState !== 1) return;
+  // A tab waits until the server was told of its view: that is when it claims
+  // its page (`sendSync`), a frame or more after its own page is there.
+  const waiting = standing.filter((t) => !t.view || !told.has(t.view));
   const gone = pagesNobodyWaitsFor(left, waiting);
   if (!gone.length) return;
   left = left.filter((p) => !gone.includes(p));
@@ -139,6 +159,7 @@ function sendSync(socket: WebSocket, msg: Extract<BrowserNativeMessage, { op: "s
   for (const id of Array.from(told.keys())) if (!views.some((v) => v.id === id)) told.delete(id);
   for (const v of fresh) if (v.url && !at.has(v.id)) at.set(v.id, v.url);
   socket.send(JSON.stringify({ ...msg, views }));
+  prune();
 }
 
 function dispatch(detail: unknown): void {
@@ -157,7 +178,7 @@ function connect(): void {
     if (hello) mine.send(hello);
     if (from) mine.send(JSON.stringify({ op: "adopt", from }));
     if (sync) sendSync(mine, sync);
-    prune();
+    else prune();
   };
   mine.onmessage = (e) => {
     if (ws !== mine) return;

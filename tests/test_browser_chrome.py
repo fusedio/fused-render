@@ -804,13 +804,44 @@ def test_a_crash_on_the_way_keeps_the_address_for_the_reload(rig):
     rig.sync("w1")
     rig.came("T1")
     rig.cdp.answers["Page.getNavigationHistory"] = {"currentIndex": 0, "entries": [{"id": 1, "url": "about:blank", "title": "about:blank"}]}
-    rig.event("T1", "Inspector.targetCrashed")
-    assert rig.cdp.of("Page.navigate") == [{"url": WEB}] * 2 and not any(e["type"] == "crash" for e in rig.events)
+    # The dying load's own answer can come first (macos-15, run 51222985886).
+    rig.host.page_of("w1").url = ""
+    for n in range(bc.FIRST_PAGE_TRIES):
+        rig.host.loop.later.clear()
+        rig.event("T1", "Inspector.targetCrashed")
+        rig.host.loop.later[-1]()
+        assert rig.cdp.of("Page.navigate") == [{"url": WEB}] * (n + 2) and not any(e["type"] == "crash" for e in rig.events)
     rig.event("T1", "Inspector.targetCrashed")  # and again: told
     rig.event("T1", "Page.frameStoppedLoading", frameId="T1")
     assert {"type": "crash", "id": "w1"} in rig.events and rig.events[-1]["url"] == WEB
     rig.send(op="nav", id="w1", do="reload")
-    assert rig.cdp.of("Page.navigate") == [{"url": WEB}] * 3
+    assert rig.cdp.of("Page.navigate") == [{"url": WEB}] * (bc.FIRST_PAGE_TRIES + 2)
+
+
+def test_a_page_coming_to_the_front_is_given_its_size_again(rig):
+    """T1: Chrome puts it at its window's own size as it comes."""
+    rig.sync("w1")
+    rig.came("T1")
+    rig.view("w1")
+    rig.sync("w1", rect=None)
+    n = len(rig.cdp.sent)
+    rig.sync("w1")
+    after = [m for m, _p, _s in rig.cdp.sent[n:]]
+    front, size, cast = (after.index(m) for m in ("Page.bringToFront", "Emulation.setDeviceMetricsOverride", "Page.startScreencast"))
+    assert front < size < cast and rig.cdp.of("Emulation.setDeviceMetricsOverride")[-1]["width"] == 800
+
+
+def test_the_config_says_a_browser_is_missing_only_when_that_is_why(home, monkeypatch):
+    """T2."""
+    said = lambda: _client().get("/api/config").json()["browser_tabs_missing"]  # noqa: E731
+    assert said() is False
+    monkeypatch.setattr(bc.bots_browser, "found_chrome", lambda: None)
+    assert said() is True
+    prefs.write_pref(prefs.BROWSER_KEY, False)
+    assert said() is False
+    prefs.write_pref(prefs.BROWSER_KEY, True)
+    monkeypatch.setattr(bc, "_native_host", lambda: True)
+    assert said() is False
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="no fork there")
@@ -1071,3 +1102,29 @@ def test_powershell_is_never_looked_for(monkeypatch):
     monkeypatch.setattr(bc.subprocess, "run", lambda argv, **_k: ran.append(argv[0]) or SimpleNamespace(returncode=1, stdout=""))
     assert bc._command_lines() is None
     assert ran[0].startswith("C:\\Windows") and "WindowsPowerShell" in ran[0] and ran[0].endswith("powershell.exe")
+
+
+def _jpeg(w, h):
+    return (b"\xff\xd8\xff\xe0\x00\x04JF\xff\xc0\x00\x11\x08" + h.to_bytes(2, "big") + w.to_bytes(2, "big") + b"\x03")
+
+
+def test_a_picture_of_the_last_size_is_asked_for_again(rig):
+    """T1: seen at scale 2, 2682 wide for a page of 1353 by 747."""
+    assert bc.fits(_jpeg(2706, 1494), 1353, 747) and bc.fits(_jpeg(1353, 747), 1353, 747) and bc.fits(b"JPEG", 1, 1)
+    assert bc.fits(_jpeg(2460, 1358), 1230, 679.0909) and not bc.fits(_jpeg(2682, 1494), 1353, 747)
+    rig.sync("w1")
+    rig.came("T1")
+    rig.view("w1")
+    rig.host.loop.later.clear()
+
+    def frame(w, h):
+        rig.chrome._frame("ST1", {"data": base64.b64encode(_jpeg(w, h)).decode(), "sessionId": 1, "metadata": {"deviceWidth": 1353, "deviceHeight": 747}})
+
+    frame(2706, 1494)
+    assert not rig.host.loop.later
+    for _ in range(bc.MISFITS + 3):
+        frame(2682, 1494)
+    assert len(rig.host.loop.later) == bc.MISFITS  # never without end
+    n = len(rig.cdp.of("Page.startScreencast"))
+    rig.host.loop.later[0]()
+    assert len(rig.cdp.of("Page.startScreencast")) == n + 1

@@ -523,12 +523,12 @@ export class BrowserHostController implements WorkspaceBrowserApi {
    *  (BT-38). Nothing where tabs are native. */
   tabsStand(): void {
     if (this.disposed || !chromePagesLeft()) return;
-    const drawn = new Set(Array.from(this.ports.keys(), (id) => this.tabOf(id)));
+    const views = new Map(Array.from(this.ports.keys(), (id) => [this.tabOf(id), id]));
     keepLeftFor(
       this.host
         .tabs()
-        .filter((t) => webPageTab(t.url) && !drawn.has(t.id))
-        .map((t) => ({ url: webUrlOf(t.url), profile: profileOf(t.url) })),
+        .filter((t) => webPageTab(t.url))
+        .map((t) => ({ view: views.get(t.id) ?? null, url: webUrlOf(t.url), profile: profileOf(t.url) })),
     );
   }
 

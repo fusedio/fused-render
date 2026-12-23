@@ -53,6 +53,7 @@ import { usePanelOpen, useWorkspacePlace, workspaceHost, type BrowserPort, type 
 import { getBrowserSite } from "@platform/lib/api";
 import { profileById, profilesNeedRestart, restartForProfiles, useBrowserProfiles } from "@platform/lib/browser-profiles";
 import { displayName } from "@platform/lib/flavor";
+import { chromeMissing, NEEDS_CHROME } from "@platform/lib/browser-chrome";
 import type { BrowserNativeEvent, BrowserPickedElement } from "@platform/lib/browser-native";
 import { useCanvasesFeature } from "@apps/canvases/feature-flag";
 import {
@@ -1127,6 +1128,7 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
       // True wherever the page can land without its view: a plain browser,
       // the desktop app with browser tabs switched off, a WebKit window.
       title: "This web page can't be shown in a tab here.",
+      ...(chromeMissing() ? { line: NEEDS_CHROME } : {}),
       ...(url ? { action: { label: "Open in browser", run: openOutside } } : {}),
     };
   } else if (status.kind === "fail") {

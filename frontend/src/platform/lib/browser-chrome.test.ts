@@ -39,3 +39,10 @@ test("a page left for a tab that was closed ends; one for each tab still waiting
   expect(pagesNobodyWaitsFor(left, [])).toHaveLength(3);
   expect(pagesNobodyWaitsFor(left, left.map((p) => ({ url: p.url, profile: p.profile })))).toEqual([]);
 });
+
+test("a new popup never takes the page another tab left on the same address", () => {
+  const u = "https://example.com/";
+  const left = [{ id: "p7", url: u, profile: null }];
+  expect(claimLeft([{ id: "p8", url: u }], left)).toEqual({ claims: {}, rest: left });
+  expect(claimLeft([{ id: "w1", url: u }], left).claims).toEqual({ w1: "p7" });
+});
