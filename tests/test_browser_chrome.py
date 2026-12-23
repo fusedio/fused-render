@@ -151,7 +151,7 @@ def test_the_server_answers_for_this_host_and_says_what_its_hello_does(home, mon
     config = _client().get("/api/config").json()
     assert config["browser_tabs_host"] == "chrome"
     assert config["browser_caps"] == bc.capabilities() == {**dict.fromkeys(browser_caps.CAPS, False),
-                                                                "drive": True, "listen": True}
+                                                                "drive": True, "listen": True, "perm": True, "media": True}
     assert prefs._prefs_response()["browser"]["listen"] is True
     prefs.write_pref(prefs.BROWSER_KEY, False)
     assert browser_caps.server_host() is None

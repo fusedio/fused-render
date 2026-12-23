@@ -19,7 +19,7 @@
 //   chooser (the person's own browser's, the files uploaded to this server).
 // - COPY: headless Chrome's clipboard is its own, so what a press here made
 //   the page copy is written to the person's.
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from "react";
+import { forwardRef, useCallback, useEffect, useId, useImperativeHandle, useRef, useState } from "react";
 import { BTN, CDP_MODS, heldButton, keyAction, nextDown, type KeyAction, type LastDown } from "@apps/bots/lib/live";
 import { CTX_PROBE, HIT_PROBE, SEL_TEXT_PROBE, SET_VALUE } from "@apps/bots/lib/live-probes";
 import { TOKEN_PROTOCOL, type ChromeStreamAt } from "@platform/lib/browser-chrome";
@@ -628,17 +628,20 @@ function AskDialog({ ask, onAnswer, onFiles }: { ask: PageAsk; onAnswer: (more: 
   const [user, setUser] = useState("");
   const [password, setPassword] = useState("");
   const [mute, setMute] = useState(false);
+  // A key meant for the page must not answer for the site for good: a
+  // permission question starts with no button focused.
+  const cardId = useId();
   const refuse = () => onAnswer({ ok: ask.kind === "alert", mute });
   const accept = () => {
     if (ask.kind === "files") return onFiles();
     if (ask.kind === "external" && isExternalLink(ask.url)) window.location.href = ask.url;
     onAnswer({ ok: true, mute, ...(ask.kind === "prompt" ? { text } : {}), ...(ask.kind === "auth" ? { user, password } : {}) });
   };
-  const yes = { alert: "OK", confirm: "OK", prompt: "OK", beforeunload: "Leave", auth: "Sign in", external: "Open", files: "Choose file" }[ask.kind];
+  const yes = { alert: "OK", confirm: "OK", prompt: "OK", beforeunload: "Leave", auth: "Sign in", external: "Open", files: "Choose file", permission: "Allow" }[ask.kind];
   const words = ask.kind === "external" ? ask.url?.slice(0, 300) : ask.kind === "beforeunload" ? "Changes you made may not be saved." : ask.text;
   return (
     <Dialog open onOpenChange={(open) => !open && refuse()}>
-      <DialogContent showCloseButton={false} className={cn(DIALOG_CLASS, POPOVER_SIZE, "max-h-[90vh]")} aria-label={askTitle(ask)}>
+      <DialogContent showCloseButton={false} id={cardId} tabIndex={-1} initialFocus={ask.kind === "permission" ? () => document.getElementById(cardId) : undefined} className={cn(DIALOG_CLASS, POPOVER_SIZE, "max-h-[90vh]")} aria-label={askTitle(ask)}>
         <form
           className="contents"
           onSubmit={(e) => {
@@ -669,11 +672,12 @@ function AskDialog({ ask, onAnswer, onFiles }: { ask: PageAsk; onAnswer: (more: 
           )}
           <DialogFooter className={FOOTER_CLASS}>
             {ask.kind !== "alert" && (
-              <Button type="button" variant="outline" onClick={refuse}>
-                Cancel
+              // Only the two buttons answer for the site for good: closing the dialog refuses this once.
+              <Button type="button" variant="outline" onClick={() => (ask.kind === "permission" ? onAnswer({ ok: false, no: true }) : refuse())}>
+                {ask.kind === "permission" ? "Don’t Allow" : "Cancel"}
               </Button>
             )}
-            <Button type="submit" autoFocus={ask.kind !== "prompt" && ask.kind !== "auth"}>
+            <Button type="submit" autoFocus={ask.kind !== "prompt" && ask.kind !== "auth" && ask.kind !== "permission"}>
               {yes}
             </Button>
           </DialogFooter>

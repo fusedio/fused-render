@@ -1163,6 +1163,7 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
           <SitePermissionsControl
             site={hostOf(shownAddress) ?? ""}
             capture={gates.inUse ? capture : null}
+            sharing={gates.sharing}
             info={sitePerms}
             hint={permHint}
             disabled={!api}

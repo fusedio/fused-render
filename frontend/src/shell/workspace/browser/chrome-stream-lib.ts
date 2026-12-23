@@ -138,8 +138,10 @@ export function copiedOf(v: unknown): { n: number; text: string } | null {
 /** What the page asks the person (the server's `ask`). */
 export interface PageAsk {
   key: string;
-  kind: "alert" | "confirm" | "prompt" | "beforeunload" | "auth" | "external" | "files";
+  kind: "alert" | "confirm" | "prompt" | "beforeunload" | "auth" | "external" | "files" | "permission";
   host?: string;
+  /** The whole question (a camera or microphone request). */
+  title?: string;
   text?: string;
   value?: string;
   /** Not its first dialog here: "don't show more" is offered. */
@@ -167,6 +169,8 @@ export function askTitle(a: PageAsk): string {
       return `${a.host} asks for a user name and password`;
     case "beforeunload":
       return "Leave this page?";
+    case "permission":
+      return a.title || "This site wants to use your camera or microphone";
     case "files":
       return "Choose a file for the page";
     default:

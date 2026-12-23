@@ -81,8 +81,10 @@ import time
 from urllib.parse import urlsplit
 
 from fused_render import _platform, browser_caps
+from fused_render import browser_chrome_media as media
 from fused_render import browser_policy as bp
-from fused_render.browser_chrome_claude import ClaudeSide, Drive
+from fused_render.browser_chrome_claude import ClaudeSide, Drive, WindowRef
+from fused_render.browser_chrome_media import MediaSide
 from fused_render import window_policy
 from fused_render.bots import browser as bots_browser
 from fused_render.shell import browser_profiles as profiles
@@ -162,10 +164,20 @@ def available() -> bool:
     return state["host"] and state["chrome"] and not state["busy"]
 
 
+def tell_agents(on: bool) -> None:
+    """Said to the agent processes (their environment is this one's): a chat
+    gets the browser tools where a host can drive its tabs (agent.py
+    `_browser_tools_supported`, D1813)."""
+    if on:
+        os.environ["FUSED_RENDER_BROWSER_HOST"] = "chrome"
+    else:
+        os.environ.pop("FUSED_RENDER_BROWSER_HOST", None)
+
+
 def capabilities() -> dict:
     """What this host can do (D1810), in its hello and in `/api/config`: what
     `browser_caps.HOSTS` says is built, where its machine facts hold."""
-    return browser_caps.host_caps(browser_caps.CHROME, drive=True, recogniser=browser_caps.recogniser_now(), media=False, share=False)
+    return browser_caps.host_caps(browser_caps.CHROME, drive=True, recogniser=browser_caps.recogniser_now(), media=True, share=False)
 
 
 def is_local(conn) -> bool:
@@ -310,7 +322,8 @@ class TabsProcess(bots_browser.BrowserProcess):
             "--disable-sync", "--hide-crash-restore-bubble",
             # Headless Chrome has nowhere to draw these: a page is told no at once, never left waiting
             # (a screen-sharing picker nobody sees never answers, measured).
-            "--deny-permission-prompts", "--auto-reject-capture",
+            # A camera or microphone the person said yes to is granted over DevTools (`browser_chrome_media`).
+            "--deny-permission-prompts", "--auto-reject-capture", *media.launch_flags(),
             # No address is ever found for the app's own port, under any name and for any kind of request.
             *([f"--host-resolver-rules=MAP *:{self.app_port} ~NOTFOUND"] if _guards_port(self.app_port) else []),
             f"--window-size={self.viewport[0]},{self.viewport[1]}", "about:blank",
@@ -526,6 +539,10 @@ class Page:
         self.opening: str | None = None     # the address of the window.open under way
         self.asks: dict[str, dict] = {}     # what the page waits for an answer to
         self.uploads: list[str] = []
+        self.permission_asks: dict = {}     # ask key -> (origin, kinds, reply)
+        self.uses: dict = {}                # document -> (what it captures, when it said so)
+        self.uses_told = {"camera": False, "microphone": False}
+        self.uses_watched = False
         self.claude = Drive()               # what the chat's tools keep of it
         self.docs = 0                       # documents its top frame has shown
         self.world: int | None = None       # `evaluate`'s, in this document
@@ -612,6 +629,7 @@ class Page:
         self.call("Inspector.enable")
         self.call("Page.addScriptToEvaluateOnNewDocument", {"source": PAGE_SCRIPT, "runImmediately": True})
         self._prime(session)
+        media.prepare(self, session)
         self.call("Input.setInterceptDrags", {"enabled": True})
         self._guard(session)
         self._fit()
@@ -627,9 +645,9 @@ class Page:
         """Listening's dormant registry (`browser_listen.HOOK_JS`, D1786) in
         every document from its first line, so a call set up before Listen is
         pressed is still heard."""
-        if browser_caps.recogniser_now():
-            from fused_render import browser_listen
+        from fused_render import browser_listen
 
+        if browser_listen.enabled() and browser_caps.recogniser_now():
             self.call("Page.addScriptToEvaluateOnNewDocument", {"source": browser_listen.HOOK_JS, "runImmediately": True},
                       session=session)
 
@@ -824,12 +842,16 @@ class Page:
         self.tell({"t": "ask", **self.asks[key]})
         return True
 
+    def last_ask(self) -> str:
+        return next(reversed(self.asks))
+
     def drop_asks(self, gone) -> None:
         """Those ``gone(ask)`` is true of: what asked them is no more."""
         for key in [k for k, a in self.asks.items() if gone(a)]:
             self.unask(key)
 
     def unask(self, key: str) -> None:
+        self.permission_asks.pop(key, None)
         if self.asks.pop(key, None) is not None:
             self.tell({"t": "unask", "key": key})
 
@@ -848,6 +870,8 @@ class Page:
                 else {"response": "CancelAuth"}
             self.call("Fetch.continueWithAuth", {"requestId": ask["request"], "authChallengeResponse": answer},
                       session=ask["session"])
+        elif kind == "permission":
+            self.tabs.permission_answered(self, ask["key"], ok, ok or msg.get("no") is True)
         elif kind == "files":
             pass  # nothing picked: the field keeps what it had
         elif kind != "external":  # alert, confirm, prompt, beforeunload (an external link opens in the viewer)
@@ -898,6 +922,7 @@ class Page:
         self.call("Page.enable", session=child)
         self.call("Page.addScriptToEvaluateOnNewDocument", {"source": PAGE_SCRIPT, "runImmediately": True}, session=child)
         self._prime(child)
+        media.prepare(self, child)
         self._guard(child)
         self.call("Runtime.runIfWaitingForDebugger", session=child)
 
@@ -946,6 +971,7 @@ class Page:
 
     def _navigated(self, p: dict, session: str) -> None:
         frame = p.get("frame") or {}
+        media.renew(self, session)
         if session != self.session or frame.get("parentId"):
             self.drop_asks(lambda a: a.get("frame") == frame.get("id"))
             return
@@ -957,6 +983,9 @@ class Page:
         if self.url != was or dead:
             self.title = ""  # never the last page's name on this one's address
         self.drop_asks(lambda a: True)
+        self.uses = {}
+        self.tabs.tell_uses(self)
+        self.tabs.site_opened(self)
         # A hop to another site is another renderer: what is told once per
         # renderer is told again.
         if self.shown:
@@ -1032,6 +1061,9 @@ class Page:
     def _dialog_closed(self, _p: dict, _session: str) -> None:
         self.drop_asks(lambda a: a["kind"] in DIALOGS)
 
+    def _said(self, p: dict, session: str) -> None:
+        self.tabs.page_said(self, p, session)
+
     def _chooser(self, p: dict, session: str) -> None:
         if p.get("backendNodeId"):
             node = p["backendNodeId"]
@@ -1046,6 +1078,9 @@ class Page:
         if session == self.session:
             self.crashed, self.loading, self.casting = True, False, False
             self.asks.clear()
+            self.permission_asks.clear()
+            self.uses = {}
+            self.tabs.tell_uses(self)
             self.tabs.view_crashed(self.vid)
 
     def _download(self, p: dict, _session: str) -> None:
@@ -1065,6 +1100,7 @@ _EVENTS = {
     "Page.javascriptDialogOpening": Page._dialog, "Page.javascriptDialogClosed": Page._dialog_closed,
     "Page.fileChooserOpened": Page._chooser, "Page.windowOpen": Page._window_open,
     "Inspector.targetCrashed": Page._crash, "Page.downloadWillBegin": Page._download,
+    "Runtime.bindingCalled": Page._said,
 }
 
 
@@ -1118,6 +1154,7 @@ class ProfileChrome:
         self.pages: set[Page] = set()
         self.sessions: dict[str, Page] = {}
         self.downloads: dict[str, tuple[Page, str]] = {}
+        self.granted: set = set()  # (origin, kind) this Chrome was told yes for
         self._queue: list = []
         self._starting = False
         self._creating: dict[str, Page] = {}
@@ -1187,6 +1224,7 @@ class ProfileChrome:
         self._creating.clear()
         self._unclaimed.clear()
         self.downloads.clear()
+        self.granted.clear()
         if self.stopped:
             return
         for page in list(self.pages):
@@ -1340,7 +1378,7 @@ def downloads_dir() -> str:
 
 # ---- the controller over it ----------------------------------------------------------------
 
-class ChromeTabs(ClaudeSide, BrowserTabs):
+class ChromeTabs(ClaudeSide, MediaSide, BrowserTabs):
     """One window's tabs: the Linux host's controller, its events going to
     the window's socket."""
 
@@ -1350,14 +1388,11 @@ class ChromeTabs(ClaudeSide, BrowserTabs):
         self._fresh = False
         self._counted: dict[str, tuple[int, str]] = {}
         self.mics: dict = {}                # listening tab -> its `ShellMic`
+        self.synced = False                 # its tabs have been said once
         self.doc = ""                       # the shell document, across its reconnections
 
-    def ref(self):
-        """This window for a chat to be bound to: still found when its socket
-        dropped and the same document came back."""
-        doc, token = self.doc, self.token
-        return lambda: next((t for t in list(self.host.windows.values())
-                             if t.token == token or (doc and t.doc == doc)), None)
+    def ref(self) -> WindowRef:
+        return WindowRef(self)
 
     def tell_again(self, vid: str) -> None:
         """The next `state` of ``vid`` goes out even if it says what the last
@@ -1434,6 +1469,7 @@ class ChromeTabs(ClaudeSide, BrowserTabs):
                     self._popup_seq = max(self._popup_seq, int(spec["id"][1:]))
                     self._create(spec["id"], spec["url"], spec.get("profile"))
         super()._sync(msg)
+        self.synced = True
 
 
 class ChromeBackend:
@@ -1556,6 +1592,7 @@ class Host:
         self.scale = 1.0
         self.windows: dict[str, ChromeTabs] = {}
         self.closers: dict[str, object] = {}
+        self.left: dict[str, float] = {}    # shell document -> when its socket went
         self.viewers: dict[tuple[str, str], tuple[Viewer, ...]] = {}
         self.chromes: dict[str, ProfileChrome] = {}
         self._procs: dict[str, TabsProcess] = {}
@@ -1612,6 +1649,10 @@ class Host:
         self.closers.pop(token, None)
         tabs = self.windows.pop(token, None)
         if tabs is not None:
+            now = time.monotonic()
+            self.left = {d: t for d, t in self.left.items() if now - t < WindowRef.AWAY_S}
+            if tabs.doc:
+                self.left[tabs.doc] = now
             self.loop.post(tabs.host_gone)
 
     # -- viewers

@@ -59,6 +59,7 @@ export function SitePermissionsControl({
   capture,
   info,
   hint,
+  sharing,
   disabled,
   onAsk,
   onSet,
@@ -73,6 +74,8 @@ export function SitePermissionsControl({
   info: SitePerms | null;
   /** The remembered-Allow line to show now, or null. */
   hint: string | null;
+  /** Can pages here share the screen at all (D1810)? No row without. */
+  sharing: boolean;
   disabled: boolean;
   onAsk: () => void;
   onSet: (kind: SitePermissionKind, state: SitePermissionState) => void;
@@ -145,10 +148,12 @@ export function SitePermissionsControl({
                 </li>
               );
             })}
-            <li className="browser-perm-row">
-              <span className="browser-perm-name">Screen sharing</span>
-              <span className="browser-perm-fixed">Ask every time</span>
-            </li>
+            {sharing && (
+              <li className="browser-perm-row">
+                <span className="browser-perm-name">Screen sharing</span>
+                <span className="browser-perm-fixed">Ask every time</span>
+              </li>
+            )}
           </ul>
           {fresh?.reload && (
             <div className="browser-perm-reload" role="status">

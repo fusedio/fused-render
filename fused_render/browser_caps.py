@@ -36,7 +36,7 @@ CHROME = "chrome"
 HOSTS = {
     CHROMIUM: frozenset(CAPS),
     WEBKITGTK: frozenset({"media", "share"}),
-    CHROME: frozenset({"drive", "listen"}),
+    CHROME: frozenset({"drive", "listen", "perm", "media"}),
 }
 
 

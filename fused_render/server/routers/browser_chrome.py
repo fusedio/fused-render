@@ -116,6 +116,7 @@ async def api_chrome_host(ws: WebSocket):
     if not await asyncio.to_thread(bc.available):
         await ws.close(code=1008)
         return
+    bc.tell_agents(True)  # a page that outlived a server restart asks no /api/config
     await ws.accept(subprotocol=TOKEN_PROTOCOL + token)
     out: asyncio.Queue = asyncio.Queue()
     send = _sender(out)

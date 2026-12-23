@@ -15998,7 +15998,7 @@ nothing of this section is drawn.
   all five, `listen` only where the recogniser runs: asked once per process,
   off the main thread, from the app's start, and hello is said again if a yes
   comes late. The Linux WebKitGTK host has at most `media` and `share`; the
-  Chrome-backed one (BT-38) `drive` and `listen`; a server with no tab host none. `GET /api/prefs` `browser.listen` (null: not known
+  Chrome-backed one (BT-38) all but `share`; a server with no tab host none. `GET /api/prefs` `browser.listen` (null: not known
   yet; Settings asks again) draws "Remember voices across calls" and "Call
   lookups"; with Browser on and
   its engine there, the first is also drawn while voice signatures are kept,
@@ -16022,9 +16022,9 @@ nothing of this section is drawn.
   tabs keeping their opener, page zoom, a right-click menu, comment rounds.
   A dropped connection makes every tab again on its last address. *Sound* is
   the page's own, out of that computer's speakers: it goes on while another
-  tab is shown and ends with the tab. *Not* (their BT-36 capabilities are false,
-  so no control for them is drawn). Camera, microphone, screen sharing, site permission questions
-  (refused), passkeys (refused, so a site offers another way) and printing.
+  tab is shown and ends with the tab. *Not.* Screen sharing (its BT-36
+  capability is false: refused, no control or row for it), location, clipboard
+  reading and notifications (refused), passkeys (refused, so a site offers another way) and printing.
   Claude's side is BT-39. *Who may connect.* This computer's own
   shell only: loopback peer and loopback name, this app's origin, a token the
   window makes; never the phone or away listener. *What a page there may do.*
@@ -16101,4 +16101,11 @@ nothing of this section is drawn.
   this computer's own server on the window's socket, in memory only, until the
   last listening tab stops, the connection drops or Browser goes off. Refused
   or missing, the tab says only it is heard. No microphone is ever opened by
-  the server for this (D1813).
+  the server for this. *Camera and microphone for the page.* A page's request
+  waits while the app asks, in the tab, once per site and profile and both
+  kinds in one question; Allow and Don't Allow are kept (BT-31's store and
+  control), closing the question refuses once and keeps nothing. Only a yes
+  makes the tab's Chrome grant that one origin. A frame of another site asks
+  nothing and has what the tab's site was given. The computer's own privacy
+  settings still apply to that Chrome. The in-use marks count the page's live
+  tracks (D1813).

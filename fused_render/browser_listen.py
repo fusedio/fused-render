@@ -1713,11 +1713,16 @@ class Session:
             self._set(ERROR, why)
             return
         self._open(WHO_TAB)
+        if self._closed:
+            return   # turned off while the recogniser started (D1813)
         tab = FACTORIES["tab"](self.owner, self.vid, self.site, lambda pcm: self._feed(WHO_TAB, pcm),
                                self._left, self._on_tab_info)
         self._sources.append(tab)
         tab.on_frame = self._frame
         tab.start()
+        if self._closed:
+            tab.stop()   # `close` may have looked before it was there
+            return
         tell_others_on_call(self)
         self._start_mic()
         threading.Thread(target=self._live_loop, name="listen-live", daemon=True).start()

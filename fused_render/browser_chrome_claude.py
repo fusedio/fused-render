@@ -111,6 +111,32 @@ class ShellMic:
                 self._lost(_MIC_FAILED)
 
 
+class WindowRef:
+    """The window a chat is bound to, by its shell document: still found when
+    its socket dropped and the same document came back."""
+
+    #: How long a document has to come back before its tabs count as closed.
+    AWAY_S = 10.0
+
+    def __init__(self, tabs) -> None:
+        self._host, self._token, self._doc = tabs.host, tabs.token, tabs.doc
+
+    def _window(self):
+        return next((t for t in list(self._host.windows.values())
+                     if t.token == self._token or (self._doc and t.doc == self._doc)), None)
+
+    def __call__(self):
+        tabs = self._window()
+        return tabs if tabs is not None and tabs.synced else None
+
+    def away(self) -> bool:
+        """Dropped a moment ago, or back but its tabs not said yet?"""
+        if self() is not None:
+            return False
+        left = self._host.left.get(self._doc) if self._doc else None
+        return left is not None and time.monotonic() - left < self.AWAY_S
+
+
 class ClaudeSide:
     """`browser_chrome.ChromeTabs`' half for the chat's tools."""
 
@@ -120,6 +146,8 @@ class ClaudeSide:
 
     #: `Page._prime` registers listening's page script itself.
     primes_itself = True
+    #: Chrome sizes the chat's pictures itself (`browser_drive._screenshot`).
+    small_shots = True
     #: `browser_listen.start` starts the recogniser on a thread of its own.
     starts_off_thread = True
 
@@ -132,6 +160,8 @@ class ClaudeSide:
     def _other(self, msg: dict) -> None:
         if msg["op"] == "listen":
             self._listen(msg["id"], msg["on"])
+        elif msg["op"] == "perm":
+            self._perm(msg)
 
     def _listen(self, vid: str, on: bool) -> None:
         """The bar's Listen switch, as `BrowserViews._listen`."""

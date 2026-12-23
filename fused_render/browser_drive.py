@@ -175,6 +175,7 @@ NO_WINDOW = ("No Fused Render window with browser tabs is open. Ask the person t
 MARK_TAIL_S = 4.0
 GONE = ("The browser tab this chat was using is gone. Call browser_open to "
         "open a page in a new one.")
+RECONNECTING = "The app's window is reconnecting: try again in a few seconds."
 PERSON_HEAD = "Since your last action the person:"
 PERSON_TAIL = "The snapshot below is the page as it is now."
 STALE_AFTER_PERSON = "Your ref was from the earlier page; choose again from this snapshot."
@@ -846,13 +847,9 @@ _POINT_KIND_FN = r"""function() {
 
 def shrink_jpeg(png: bytes, max_side: int = SHOT_MAX_SIDE, quality: float = SHOT_QUALITY):
     """``(jpeg bytes, width, height)``: the PNG scaled to fit ``max_side``
-    (never up), as JPEG. Quartz's ImageIO, in this thread; Pillow where
-    there is none."""
-    try:
-        import Quartz
-        from Foundation import NSData, NSMutableData
-    except ImportError:
-        return _shrink_pillow(png, max_side, quality)
+    (never up), as JPEG. Quartz's ImageIO, in this thread."""
+    import Quartz
+    from Foundation import NSData, NSMutableData
 
     src = Quartz.CGImageSourceCreateWithData(NSData.dataWithBytes_length_(png, len(png)), None)
     full = Quartz.CGImageSourceCreateImageAtIndex(src, 0, None)
@@ -872,16 +869,14 @@ def shrink_jpeg(png: bytes, max_side: int = SHOT_MAX_SIDE, quality: float = SHOT
     return bytes(out), Quartz.CGImageGetWidth(img), Quartz.CGImageGetHeight(img)
 
 
-def _shrink_pillow(png: bytes, max_side: int, quality: float):
-    import io
-
-    from PIL import Image
-
-    img = Image.open(io.BytesIO(png)).convert("RGB")
-    img.thumbnail((max_side, max_side))
-    out = io.BytesIO()
-    img.save(out, "JPEG", quality=round(quality * 100))
-    return out.getvalue(), img.width, img.height
+def jpeg_size(data: bytes) -> tuple[int, int]:
+    """``(width, height)`` of a JPEG, from its frame header. Pure."""
+    i = 2
+    while i + 9 <= len(data) and data[i] == 0xFF:
+        if 0xC0 <= data[i + 1] <= 0xCF and data[i + 1] not in (0xC4, 0xC8, 0xCC):
+            return int.from_bytes(data[i + 7:i + 9], "big"), int.from_bytes(data[i + 5:i + 7], "big")
+        i += 2 + int.from_bytes(data[i + 2:i + 4], "big")
+    raise RuntimeError("the picture could not be read")
 
 
 def point_on_page(shot: dict | None, x: float, y: float) -> tuple[float, float, bool]:
@@ -1157,6 +1152,9 @@ def _bound_tab(main, chat: str, op: str) -> "_Tab | None":
     owner = held[0]()
     if owner is not None and main(lambda: owner.has_view(held[1])):
         return _Tab(owner, held[1], main)
+    away = getattr(held[0], "away", None)
+    if away is not None and away():
+        raise Refused(RECONNECTING, 503)  # its window's connection dropped a moment ago: not gone
     _BOUND.pop(chat, None)
     _LOST.add(chat)
     if op != "open":
@@ -1875,6 +1873,15 @@ def _screenshot(tab: "_Tab", a: dict) -> dict:
     elif a.get("full_page"):
         css_w, css_h, page = float(geo.get("pw") or css_w), float(geo.get("ph") or css_h), True
         params.update(clip={"x": 0, "y": 0, "width": css_w, "height": css_h, "scale": 1}, captureBeyondViewport=True)
+    small = getattr(tab.owner, "small_shots", False)
+    if small:
+        # Chrome makes the JPEG at its final size itself (D1813): no imaging
+        # library to need, and nothing big on the wire.
+        clip = params.setdefault("clip", {"x": float(geo.get("sx") or 0), "y": float(geo.get("sy") or 0),
+                                          "width": css_w, "height": css_h})
+        dpr = float(tab.eval("devicePixelRatio") or 1)
+        clip["scale"] = min(1.0, SHOT_MAX_SIDE / (max(css_w, css_h) * dpr))
+        params.update(format="jpeg", quality=round(SHOT_QUALITY * 100))
     url = tab.state().get("url") or ""
     if _closed_field_holds_value(tab):
         raise Refused("A private field the page keeps out of reach holds a value, so no screenshot was taken.", 403)
@@ -1890,7 +1897,11 @@ def _screenshot(tab: "_Tab", a: dict) -> dict:
             pass  # another document by now: the covers went with the old one
     if (tab.state().get("url") or "") != url:
         raise Refused("The page changed while the screenshot was taken: take a new one.", 409)
-    data, w, h = shrink_jpeg(base64.b64decode(shot.get("data") or ""))
+    data = base64.b64decode(shot.get("data") or "")
+    if small:
+        w, h = jpeg_size(data)
+    else:
+        data, w, h = shrink_jpeg(data)
     scale = w / css_w if css_w else 1.0
     _SHOTS[tab.key] = {"scale": scale, "x0": x0, "y0": y0, "page": page, "url": url,
                        "sx": float(geo.get("sx") or 0), "sy": float(geo.get("sy") or 0)}
