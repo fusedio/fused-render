@@ -2618,7 +2618,7 @@ export function attentionCaption(
   // An MCP tool in the transcript row's words, never its wire name.
   const raw = oneLine(task.attention.tool || "");
   const mcp = mcpRowName(raw);
-  const tool = mcp ? mcp.charAt(0) + mcp.slice(1).toLowerCase() : raw;
+  const tool = mcp ? mcp.replace(/ \S+/g, (w) => (/^ [A-Z0-9]{2,}$/.test(w) ? w : w.toLowerCase())) : raw;
   const summary = oneLine(task.attention.summary || "", SUMMARY_LINE_MAX);
   if (task.blocked_reason === "permission") {
     // "Bash: rm -rf build", either half alone when the other is empty.

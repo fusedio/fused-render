@@ -60,6 +60,7 @@ describe("profile folders", () => {
     expect(webPlaceWords(WORK)).toBe("Work");
     expect(webPlaceWords(WORK + "/reddit.com.fusedsite")).toBe("Work / reddit.com");
     expect(webPlaceWords("/ws/projects/Work")).toBeNull();
+    expect(webPlaceWords("/ws/reddit.com.fusedsite")).toBeNull();
   });
 
   test("before the store has loaded, a folder is plain; a task's own facts still name it", () => {

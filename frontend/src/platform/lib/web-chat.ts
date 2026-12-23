@@ -86,12 +86,12 @@ export function profileFace(dir: string | null | undefined, web?: TaskWeb | null
 }
 
 /** A web place's path in words: "Personal", or "Personal / reddit.com" for a
- *  site file. Null: no web place. */
+ *  site file in a profile. Null: no web place. */
 export function webPlaceWords(path: string, s?: ProfilesState): string | null {
   const site = siteOfPath(path);
   const dir = site ? path.slice(0, path.lastIndexOf("/")) : path;
   const name = profileOfDir(dir, s)?.name ?? (site && maybeProfileDir(dir) ? lastSegment(dir) : null);
-  return site ? (name ? `${name} / ${site}` : site) : name;
+  return site && name ? `${name} / ${site}` : name;
 }
 
 const NO_SUB = () => () => {};

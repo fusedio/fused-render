@@ -70,6 +70,10 @@ test("deleting a site asks, saying what goes; anything else is not asked", () =>
   });
   expect(siteDeleteAsk([row("/ws/reddit.com.fusedsite")])?.message).toBe("Its history and its links to chats go to the Trash.");
   expect(siteDeleteAsk([site, row("/ws/browser/Personal/a.txt")])?.title).toBe("Delete 2 items?");
+  expect(siteDeleteAsk([site, row("/ws/browser/Personal/a.com.fusedsite"), row("/ws/browser/Work/b.com.fusedsite")])).toEqual({
+    title: "Delete 3 sites?",
+    message: "The history and the links to chats of 3 sites go to the Trash.",
+  });
   expect(siteDeleteAsk([row("/ws/a.txt"), row("/ws/browser", true)])).toBeNull();
 });
 

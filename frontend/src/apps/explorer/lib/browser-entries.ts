@@ -76,7 +76,8 @@ export function siteDeleteAsk(
   const sites = rows.filter((r) => !r.isDir && isSiteName(r.name));
   if (!sites.length) return null;
   const dir = parentOf(sites[0].path);
-  const profile = maybeProfileDir(dir) ? (profileOfDir(dir, profiles)?.name ?? dir.slice(dir.lastIndexOf("/") + 1)) : "";
+  // Named only when it is the one profile they are all in.
+  const profile = sites.every((r) => parentOf(r.path) === dir) && maybeProfileDir(dir) ? (profileOfDir(dir, profiles)?.name ?? dir.slice(dir.lastIndexOf("/") + 1)) : "";
   const where = profile ? ` in ${profile}` : "";
   if (rows.length === 1) {
     return { title: `Delete ${siteLabel(sites[0].name)}?`, message: `Its history${where} and its links to chats go to the Trash.` };

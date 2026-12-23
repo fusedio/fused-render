@@ -1165,6 +1165,9 @@ describe("attentionCaption", () => {
     expect(attentionCaption(waiting({
       blocked_reason: "permission", attention: { tool: "mcp__fused_render__browser_click", summary: "" },
     }))).toBe("Waiting on your approval · Browser click");
+    expect(attentionCaption(waiting({
+      blocked_reason: "permission", attention: { tool: "mcp__fused__search_UDF_files", summary: "" },
+    }))).toBe("Waiting on your approval · Search UDF files");
     // Either half alone when the other is empty, and the bare clause on neither.
     expect(attentionCaption(waiting({
       blocked_reason: "permission", attention: { tool: "Bash", summary: "" },
