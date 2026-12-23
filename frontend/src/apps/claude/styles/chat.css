@@ -272,7 +272,10 @@
   --c-fs-lead: 14px;
   /* The READING pair, separate from `--c-fs-body` above: `--c-fs-body` is the
      size the chrome inside a turn is drawn at (a chip's row, a card's head),
-     while these two are the prose itself. The compact cut scales both. */
+     while these two are the prose itself. The compact cut scales both.
+     A TRANSCRIPT ROW (tool row, notice, subagent card, fold, working line) is
+     drawn with two of these and nothing else: its label at `--c-fs-read`, its
+     meta, status word and clock at `--c-fs-meta` (row-type-scale.test.ts). */
   --c-fs-read: 14px;
   --c-lh-read: 1.65;
 }

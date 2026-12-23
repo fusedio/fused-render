@@ -1,4 +1,4 @@
-"""A stored `riskyStrict` (a retired second Ask-when-risky mode) reads as `risky` (D1804)."""
+"""A stored `riskyStrict` (a retired second Ask-when-risky mode) reads as `risky` (D1805)."""
 from fused_render import schedule, tasks_store
 from fused_render.agent_backends import roots
 from fused_render.shell import prefs

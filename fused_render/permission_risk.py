@@ -14,7 +14,7 @@ There is deliberately no rule-based fallback: when the model fails, times out
 or answers badly the caller gets None and shows no score (a card still works;
 the risk gate asks).
 
-`code` is the body of what a shell command runs (D1807), shown as its own
+`code` is the body of what a shell command runs (D1808), shown as its own
 fenced block and part of the cache key.
 
 The tool name and input are UNTRUSTED DATA (a command can contain text that
@@ -174,7 +174,7 @@ def _ask(kind, cache, system, reply, parse, tool, tool_input, context, call, tim
 
 def severity(tool: str, tool_input, *, context: str = "", code: str = "", call=None,
              timeout: float = 6.0) -> str | None:
-    # Severity is its own fast, cached call, ahead of the summary (D1805).
+    # Severity is its own fast, cached call, ahead of the summary (D1806).
     return _ask("severity", _sev_cache, SEVERITY_PROMPT, '{"severity": "low|medium|high"}',
                 parse_severity, tool, tool_input, context, call, timeout, whole_only=True, code=code)
 

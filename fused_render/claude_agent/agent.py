@@ -3912,7 +3912,7 @@ def _run_cwd(run_dir: str) -> str:
 def _risk_kwargs(run_dir: str, tool: str, tool_input: dict) -> dict:
     """The `context` and `code` `permission_policy.decide` hands the severity
     read, so a card's badge and summary and a blocked line describe the same
-    thing the policy rated (D1807). `code` is left out when the command runs
+    thing the policy rated (D1808). `code` is left out when the command runs
     none or it cannot be shown whole."""
     cwd = _run_cwd(run_dir) if run_dir else ""
     kwargs = {"context": "working directory: %s" % cwd} if cwd else {}
@@ -4543,7 +4543,7 @@ _DENIED_RISK_RETRY_S = 10.0
 
 
 def _denied_risk_worker(got: dict, tool: str, tool_input: dict, run_dir: str = "") -> None:
-    # The blocked-by-auto line shows the same risk read as a card (D1806).
+    # The blocked-by-auto line shows the same risk read as a card (D1807).
     """Fills `got` (the entry itself, so an eviction from `_DENIED_RISK` while
     the model call is out costs nothing)."""
     def fail():
@@ -7976,7 +7976,7 @@ def _permission_server_path() -> str:
     relative to its own file. Only the copy that keeps the package layout lets
     all of them resolve once the packaged files are gone (an AppImage's
     `/tmp/.mount_*`), so the server runs from there and not from a lone
-    `_stable_script` copy. (D1804)"""
+    `_stable_script` copy. (D1805)"""
     packaged = os.path.join(HERE, "permission_server.py")
     root = _stable_host_code()
     copy = os.path.join(root, "claude_agent", "permission_server.py") if root else ""

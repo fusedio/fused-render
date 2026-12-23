@@ -249,7 +249,7 @@ def test_the_severity_read_is_told_the_working_directory(cwd, monkeypatch):
     assert cwd in seen[0]["context"]
 
 
-# --- the code a command runs (D1807) -------------------------------------------------
+# --- the code a command runs (D1808) -------------------------------------------------
 import subprocess
 
 
@@ -449,7 +449,7 @@ def test_ordinary_files_in_a_home_folder_project_still_pass(tmp_path):
         assert pp.decide("Write", {"file_path": name}, cwd=str(tmp_path), severity_fn=no_model)["why"] == "safe", name
 
 
-# --- rm of clean, git-tracked project files (D1808) --------------------------------
+# --- rm of clean, git-tracked project files (D1809) --------------------------------
 def _git(repo, *args):
     import subprocess
     subprocess.run(["git", "-C", str(repo), "-c", "user.email=t@t", "-c", "user.name=t",

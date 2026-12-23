@@ -1,4 +1,4 @@
-"""The "Ask when risky" decision: should this call get a card, or go through? (D1804)
+"""The "Ask when risky" decision: should this call get a card, or go through? (D1805)
 
 One function, `decide(tool, tool_input, cwd=...)`, shared by the Claude
 approval server and every other backend's host, so the mode means the same
@@ -16,7 +16,7 @@ Order, first match wins:
 3. The severity-only model read (`permission_risk.severity`) against
    `AUTO_RUN_MAX`. Anything it cannot answer is "ask": this never fails open. A shell
    command that runs a script, a package script, a make target or a test run is
-   rated together with the code it starts (`code_the_command_runs`, D1807); when
+   rated together with the code it starts (`code_the_command_runs`, D1808); when
    that code cannot be shown whole the call asks.
 
 Tools are named the way Claude names them (`Bash` with `command`, `Edit`/`Write`
@@ -88,7 +88,7 @@ _EXEC_PATH_RE = re.compile("|".join((
     r"(?:^|/)\.husky/",
     r"(?:^|/)\.envrc$",
     r"(?:^|/)\.github/workflows/",
-    # home-folder files that run code at login, at startup, on a schedule or on the next git/python run (D1807)
+    # home-folder files that run code at login, at startup, on a schedule or on the next git/python run (D1808)
     r"(?:^|/)\.(?:bashrc|bash_profile|bash_login|bash_logout|profile|zshrc|zprofile|zshenv|zlogin|zlogout)$",
     r"(?:^|/)\.config/(?:fish|autostart|systemd/user|hypr|git/config)(?:/|$)",
     r"(?:^|/)\.local/(?:bin|share/applications)/",
@@ -124,7 +124,7 @@ def _within(path: str, cwd: str) -> bool:
 
 
 def hard_ask(tool: str, tool_input: dict, cwd: str) -> str | None:
-    """The reason this call must always get a card, or None. (D1804)"""
+    """The reason this call must always get a card, or None. (D1805)"""
     if tool == "Bash":
         command = tool_input.get("command")
         if not isinstance(command, str):
@@ -249,7 +249,7 @@ def _clean_tracked_files(files: list, cwd: str) -> bool:
 
 def _safe_rm(args: list, cwd: str) -> bool:
     """`rm` of literal paths that are regular files inside `cwd`, tracked by git
-    and unchanged, so a removal is one `git checkout` from undone (D1808). Only `-f`/`-v`
+    and unchanged, so a removal is one `git checkout` from undone (D1809). Only `-f`/`-v`
     and `--` are understood; a recursive flag is a hard rule before this runs."""
     files, flags_done = [], False
     for arg in args:
@@ -326,7 +326,7 @@ def is_safe(tool: str, tool_input: dict, cwd: str) -> bool:
     return False
 
 
-# --- 2b. the code a shell command runs (D1807) -------------------------------------
+# --- 2b. the code a shell command runs (D1808) -------------------------------------
 # The severity read judges what code runs, not which command name starts it, so a
 # command that starts a script, a package script, a make target or a test run is
 # rated together with that code. Only files inside the working folder are read,

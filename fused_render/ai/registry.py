@@ -144,10 +144,11 @@ VIDEO_GENERATION = "text-to-video"
 #:
 #: * a CACHED snapshot has files, and the FORMAT settles it — one carrying
 #:   `rl_agent_config.json` (Laya's decision-head config, which no other
-#:   layout ships) is claimed by `laya-mlx` in `formats.loaders()`, and
-#:   `laya-mlx` sits in `formats.DECISIVE` for it; any other
-#:   text-classification snapshot reads as "capability known, no engine here
-#:   reads this format", which is true;
+#:   layout ships) is claimed by `laya-mlx`, and one carrying a `laya` section
+#:   in `config.json` beside `onnx/model_fp16.onnx` by `laya-onnx`, in
+#:   `formats.loaders()`; both sit in
+#:   `formats.DECISIVE` for it. Any other text-classification snapshot reads
+#:   as "capability known, no engine here reads this format", which is true;
 #: * a SEARCH hit has only metadata, so `hub_models._passes_format_gate` admits
 #:   it only when the curation names the id or the repo's own `tags` carry the
 #:   runner's family tag (`laya`) — never on the pipeline tag alone, which is
@@ -1158,7 +1159,8 @@ def _vulkan() -> Availability:
 # three of the four multi-runner capabilities — text generation's non-Apple
 # rows are `llamacpp-text-vulkan` then `llamacpp-text`, image generation's are
 # `diffusers-image-cuda`, `-rocm` then `diffusers-image`, and embeddings' are
-# `onnx-embed-cuda`, `-rocm` then `onnx-embed` — each an
+# `onnx-embed-cuda`, `-rocm` then `onnx-embed`, and typed decisions'
+# are `laya-mlx` then `laya-onnx` — each an
 # accelerated row (or several, ordered by which vendor wins a tie) followed by
 # the CPU/cross-platform fallthrough; speech to text stays MLX-then-CTranslate2,
 # the one capability with no accelerated non-Apple variant. The ordering is
@@ -1644,13 +1646,15 @@ _RUNNERS: tuple[Runner, ...] = (
              "Needs 16 GB+ of RAM.",
         _available=_apple_silicon,
     ),
-    # **Laya — typed decisions on MLX (D887).** The one row for `DECISIONS`,
-    # and like `ltx-video` a capability with no "everywhere" fallback: the
-    # `laya-mlx` package (an independent MLX port of Convai's Laya encoder +
-    # decision heads) is Apple-Silicon only, and no other engine here reads
-    # its `rl_agent_config.json` layout. Not generative — one encoder pass
-    # per question, ~13 ms, so the route is synchronous like embed's rather
-    # than streamed like text's or job-backed like image's.
+    # **Laya — typed decisions (D887, D1804).** Two rows for `DECISIONS`:
+    # `laya-mlx` on Apple Silicon, then `laya-onnx` on any CPU for every other
+    # machine. Apple Silicon keeps MLX because it leads the capability.
+    # The two engines read different files (`rl_agent_config.json` +
+    # `model.safetensors` vs `onnx/model_fp16.onnx`; `formats.loaders()`), so
+    # which one serves a model is a property of the snapshot as well as the
+    # machine. Not generative — one encoder pass per question, so the route is
+    # synchronous like embed's rather than streamed like text's or job-backed
+    # like image's.
     Runner(
         code="laya-mlx",
         capability=DECISIONS,
@@ -1663,6 +1667,17 @@ _RUNNERS: tuple[Runner, ...] = (
         note="Answers typed questions about a state with calibrated "
              "probabilities. Under 1 GB of RAM.",
         _available=_apple_silicon,
+    ),
+    Runner(
+        code="laya-onnx",
+        capability=DECISIONS,
+        folder=os.path.join(RUNNERS_DIR, "laya_onnx"),
+        label="Laya (CPU)",
+        short_label="Laya (CPU)",
+        family_label="Laya",
+        note="Answers typed questions about a state on any machine's CPU, "
+             "with no PyTorch. About 1 GB of RAM.",
+        _available=_onnx_platform,
     ),
     # Image understanding on torch (SPEC AI-33). The CUDA row below is the
     # NVIDIA variant, shipped UNMEASURED (nobody on the team has an NVIDIA box;

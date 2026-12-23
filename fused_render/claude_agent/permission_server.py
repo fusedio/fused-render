@@ -947,7 +947,7 @@ def _breakout_policy(tool_name, tool_input, handoff_dir=None):
             "decisionClassification": "user_reject"}
 
 
-# ---- "Ask when risky" (D1804) --------------------------------------------------------
+# ---- "Ask when risky" (D1805) --------------------------------------------------------
 # The mode runs the CLI in `default`, so every call that is not already allowed
 # reaches `_handle_approve`; `risky.json` beside the run's perm/ dir (written by
 # agent.py's `_write_risk_gate` for a risky chat, absent otherwise, re-read per

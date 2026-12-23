@@ -87,7 +87,7 @@ export function AgentCard({ seg, cardKey, cwd, body }: AgentCardProps) {
                 ? ["time", <span key="time" className="agent-card-time" {...(clock && clock !== timeWords ? { title: clock } : {})}>{timeWords}</span>]
                 : null,
           ])}
-          <ChevronRight className="size-3" aria-hidden="true" />
+          <ChevronRight className="row-chev size-3" aria-hidden="true" />
         </span>
       </button>
       {open && !canPeek ? <div className="agent-card-body">{body}</div> : null}

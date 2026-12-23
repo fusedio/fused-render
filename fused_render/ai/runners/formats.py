@@ -2004,6 +2004,14 @@ DECISIVE = ("faster-whisper", "mlx-whisper", "mflux-image", "ltx-video",
             # card tag, so the claim settles the modality as surely as a
             # `weights.npz` does.
             "laya-mlx",
+            # The ONNX Laya export is decisive for the same reason, and by the
+            # `laya` section of its `config.json` (D1804): none of its
+            # ModernBERT config keys would say "decision model", and without
+            # these codes a cached export with no card would classify as an
+            # embedder (`onnx-embed`) or as nothing. Spelled literally, like
+            # the embedding codes below, because `LAYA_ONNX_RUNNERS` is
+            # defined after this tuple.
+            "laya-onnx",
             # Only curated repo ids reach it (`VISION_TORCH_RECIPES`), so the claim is exact.
             "vision-torch",
             # The CUDA variant, for the diffusers variants' reason below:
@@ -2202,6 +2210,42 @@ def is_laya_snapshot(names, dirnames) -> bool:
     "this belongs to Laya", not "nothing reads this".
     """
     return LAYA_AGENT_CONFIG in names and LAYA_ENCODER_DIR in dirnames
+
+
+#: The ONNX export of Laya (`onnx-community/laya-ONNX` and
+#: `-multilingual-ONNX`, D1804): the encoder config under its own name plus a
+#: `laya` section carrying `max_len`, `head_max_len` and the calibrated
+#: temperatures, with the graph in `onnx/`. The `laya` section is the one thing no
+#: other ModernBERT export ships — the architecture keys are the ones every
+#: `fill-mask` or embedding export has.
+LAYA_CONFIG_SECTION = "laya"
+#: The one graph `runners/laya_onnx.py` opens. The repos publish fp32 beside
+#: it; the runner never fetches that.
+LAYA_ONNX_GRAPH = "onnx/model_fp16.onnx"
+LAYA_ONNX_DIR = "onnx"
+#: What `runners/laya_onnx.py` fetches and nothing else: the small configs, the
+#: tokenizer and the fp16 graph with its external-data sidecar. The repos also
+#: hold the fp32 pair (twice the bytes) and `conversion/` scripts, neither of
+#: which is ever downloaded.
+LAYA_ONNX_FILES = ("config.json", "tokenizer.json", "tokenizer_config.json",
+                   LAYA_ONNX_GRAPH, LAYA_ONNX_GRAPH + "_data")
+#: The runners that read the ONNX export, in the shape of `ONNX_EMBED_RUNNERS`.
+LAYA_ONNX_RUNNERS = ("laya-onnx",)
+
+
+def is_laya_onnx_snapshot(config, dirnames) -> bool:
+    """Is this the ONNX export of a Laya checkpoint (`laya-onnx` reads it)?
+
+    The `laya` section of `config.json` plus an `onnx/` folder. The graph itself
+    (`LAYA_ONNX_GRAPH`) is not asked for, on `is_laya_snapshot`'s argument: a
+    snapshot whose download has not finished still belongs to Laya, and the
+    runner names the missing file when it is asked to load one. Deliberately
+    not `formats.onnx_export_graphs`, which looks for `onnx/model.onnx`, the
+    fp32 graph this runner never downloads.
+    """
+    return (isinstance(config, dict)
+            and isinstance(config.get(LAYA_CONFIG_SECTION), dict)
+            and LAYA_ONNX_DIR in dirnames)
 
 
 #: The repos `vision-torch` opens (SPEC AI-33) and the tasks each answers. A recipe
@@ -2547,6 +2591,14 @@ def loaders(*, repo_id: str, names, dirnames, config: dict, torch_weights: bool,
         # `config` requirement there — Laya keeps its encoder config under
         # `encoder/`, not at the root — but the return states the intent
         # rather than leaning on that accident.)
+        return tuple(found)
+    if is_laya_onnx_snapshot(config, dirnames):
+        found.extend(LAYA_ONNX_RUNNERS)
+        # …and NOTHING else. This is the case the return exists for: the repo
+        # is a ModernBERT `config.json` beside `onnx/model.onnx`, which is
+        # exactly what the embedding branch below claims for `onnx-embed`.
+        # Reading it as an embedder would load a decision model and return
+        # vectors from the wrong graph.
         return tuple(found)
     if vision_torch_recipe(repo_id):
         # A curated vision repo and nothing else: Moondream's safetensors plus

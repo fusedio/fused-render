@@ -637,6 +637,8 @@ def _format_task(repo_id: str, names, dirnames, config: dict) -> tuple[str, str]
         # thing, but a Laya repo mirrored without a card still deserves the
         # right label.
         return _ai_registry.DECISIONS, "its Laya decision-head config"
+    if formats.is_laya_onnx_snapshot(config, dirnames):
+        return _ai_registry.DECISIONS, "its Laya ONNX export"
     if formats.is_qwen3_tts_snapshot(config, dirnames):
         return _ai_registry.TEXT_TO_SPEECH, "its Qwen3-TTS speech tokenizer"
     if formats.is_kokoro_snapshot(names, dirnames):
