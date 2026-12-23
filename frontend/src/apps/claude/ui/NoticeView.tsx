@@ -66,6 +66,7 @@ export function NoticeView({ seg }: { seg: NoticeSegment }) {
         <span className="row-label">{title}</span>
         {word ? <span className={"seg-notice-word" + (tone === "failed" ? " is-error" : "")}>{word}</span> : null}
         {when ? <span className="seg-notice-time">{when}</span> : null}
+        {canPeek ? <ChevronRight className="row-chev size-3" aria-hidden="true" /> : <span className="row-chev-slot" aria-hidden="true" />}
       </>
     );
     return (
@@ -94,6 +95,7 @@ export function NoticeView({ seg }: { seg: NoticeSegment }) {
         <div className="seg-notice-row">
           {icon}
           <span className="row-label">{label}</span>
+          <span className="row-chev-slot" aria-hidden="true" />
         </div>
       </div>
     );
