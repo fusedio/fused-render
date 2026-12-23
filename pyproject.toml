@@ -413,6 +413,28 @@ Issues = "https://github.com/fusedio/fused-render/issues"
 fused-render = "fused_render.cli:main"
 fused-render-app = "fused_render.app:main"
 
+# Tools the packaged builds and CI's wheel job run, locked with everything else.
+# A dependency group, not an extra, so none of it reaches the wheel's metadata.
+[dependency-groups]
+packaging = [
+    "build",
+    "py2app ; sys_platform == 'darwin'",
+    "dmgbuild>=1.6.7 ; sys_platform == 'darwin'",
+]
+
+# uv.lock is what CI and the packaged builds install (D1822); see
+# CONTRIBUTING.md, "Dependencies". Lock-only: nothing here reaches the wheel's
+# metadata, so pip users keep the ranges above. Each platform is resolved on
+# its own; as one universal resolve, the Intel-Mac `cryptography<=48.0.1`
+# ceiling and the newer cryptography every other platform gets cannot coexist.
+[tool.uv]
+environments = [
+    "sys_platform == 'darwin' and platform_machine == 'arm64' and platform_python_implementation == 'CPython'",
+    "sys_platform == 'darwin' and platform_machine == 'x86_64' and platform_python_implementation == 'CPython'",
+    "sys_platform == 'linux' and platform_python_implementation == 'CPython'",
+    "sys_platform == 'win32' and platform_python_implementation == 'CPython'",
+]
+
 # Run the suite in parallel by default (needs pytest-xdist, in the dev extra).
 # -n auto is rationed by tests/conftest.py (pytest_xdist_auto_num_workers: a
 # machine-wide flock slot budget, cap 4 per run; bypassed in CI, on Windows, or

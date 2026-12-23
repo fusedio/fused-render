@@ -15,6 +15,22 @@ cd frontend && npm install && npm run build   # Node 22
 Or run `scripts/dev.sh` for a watch + server dev loop. Wheels and the DMG build
 the shell automatically at package time, so installed users never need Node.
 
+## Dependencies
+
+`pyproject.toml` declares compatible ranges (what `pip install fused-render`
+users get); `uv.lock` pins the exact versions CI and every packaged build
+install (`uv export`, then `pip install -c`). To add or bump a dependency:
+
+```
+# edit pyproject.toml (a range; a ceiling only for a release that broke us, with a comment saying how)
+uv lock                      # or: uv lock --upgrade-package <name>
+git add pyproject.toml uv.lock
+```
+
+CI fails when the two disagree (`uv lock --check`). Dependabot proposes lock
+bumps weekly, and `latest-deps.yml` tests the newest versions the ranges allow
+every night, filing an `upstream-deps` issue when one breaks.
+
 ## Tests that don't flake
 
 CI runs the suite on a loaded 4-vCPU runner (4 xdist workers + coverage), so a

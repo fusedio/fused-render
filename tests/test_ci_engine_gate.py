@@ -63,3 +63,13 @@ def test_the_zero_skip_gate_provisions_what_its_files_need():
             "any skip into a job failure — but the job never installs node, so it "
             "passes only while the runner image happens to ship one"
         )
+
+
+def test_every_pip_install_in_ci_takes_the_locked_versions():
+    """An install without uv.lock's constraints tests whatever PyPI published
+    that morning, not what the packaged builds ship (D1822)."""
+    lines = [l.strip() for l in _workflow().splitlines()
+             if re.search(r"(^|[\s/])pip install\s", l) and not l.lstrip().startswith("#")]
+    assert len(lines) >= 10, "the pip installs moved; this test is stale"
+    loose = [l for l in lines if "-c \"${{ steps.locked.outputs.constraints }}\"" not in l]
+    assert not loose, loose

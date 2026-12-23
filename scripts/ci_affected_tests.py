@@ -47,6 +47,8 @@ RUN_ALL_COMMON = {
 }
 RUN_ALL_PYTHON = {
     "pyproject.toml",
+    "uv.lock",
+    ".github/actions/locked-constraints/action.yml",
     "tests/conftest.py",
 }
 RUN_ALL_BUN = {

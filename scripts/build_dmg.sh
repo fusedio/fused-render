@@ -263,6 +263,21 @@ if [[ ! -x "$BUILD_VENV/bin/python" ]]; then
 fi
 "$BUILD_VENV/bin/pip" install --quiet --upgrade pip
 
+# `-c $LOCK_CONSTRAINTS`: every distribution the app ships, py2app and dmgbuild
+# included, is the version in uv.lock, the one CI tested, not whatever PyPI
+# published since; the wheel's own metadata carries only ranges (on 2026-12-04
+# opentelemetry-api 1.46 made a fresh install serve nothing). --locked refuses
+# a lock that no longer matches pyproject.toml rather than building from stale
+# pins. A constraint never adds a package. The build venv is reused across
+# builds (warm), and the same constraints move it when the lock changes.
+if ! command -v uv >/dev/null 2>&1; then
+  echo "FATAL: uv not found on PATH; it exports uv.lock's pins for this install" >&2
+  echo "       (and is bundled in step 4d-bis). Install uv and re-run." >&2
+  exit 1
+fi
+LOCK_CONSTRAINTS="$BUILD_DIR/locked-constraints.txt"
+(cd "$REPO_ROOT" && uv export --locked --no-hashes --all-extras --all-groups --no-emit-project --quiet -o "$LOCK_CONSTRAINTS")
+
 echo "==> building wheel"
 # Build via the venv's pip/python, not host python3 -m pip: on Homebrew python
 # (and most other PEP 668 "externally managed" installs) a bare host-level
@@ -271,7 +286,7 @@ echo "==> building wheel"
 # Clear stale dist/*.whl first so the glob below can't pick up a leftover
 # wheel from an earlier version/run and resolve to more than one path.
 rm -f "$DIST_DIR"/*.whl
-"$BUILD_VENV/bin/pip" install --quiet --upgrade build
+"$BUILD_VENV/bin/pip" install --quiet -c "$LOCK_CONSTRAINTS" build
 "$BUILD_VENV/bin/python" -m build --quiet --wheel --outdir "$DIST_DIR" "$REPO_ROOT"
 WHEEL_PATH="$(ls "$DIST_DIR"/*.whl)"
 
@@ -284,9 +299,7 @@ echo "==> installing ${WHEEL_PATH##*/} [bundled,app,fused] + py2app + dmgbuild i
 # tests/test_bundle_contents.py fails if it would not). Naming [fused] here as
 # well is redundant, and kept deliberately: the extras list should still say out
 # loud that this build wants the engine.
-# dmgbuild pinned to the current line: the build venv is reused across
-# builds (warm), so an old dmgbuild would otherwise stay in it forever.
-"$BUILD_VENV/bin/pip" install --quiet "${WHEEL_PATH}[bundled,app,fused]" py2app "dmgbuild>=1.6.7"
+"$BUILD_VENV/bin/pip" install --quiet -c "$LOCK_CONSTRAINTS" "${WHEEL_PATH}[bundled,app,fused]" py2app dmgbuild
 # Force a fresh reinstall of fused-render itself every run so the branch ref
 # baked into $WHEEL_PATH is picked up. The build venv is reused across builds,
 # so pip would otherwise treat an unchanged version as already-satisfied and
@@ -341,7 +354,7 @@ echo "==> reconciling the bundle force-list against the installed [bundled]"
 # else here pulls them in (pygments used to arrive transitively through the
 # wheel's [bundled] deps; the lean wheel in #1320 dropped that path); pluggy
 # and packaging arrive with the wheel's own resolution above.
-"$BUILD_VENV/bin/pip" install --quiet --no-deps pytest iniconfig pygments
+"$BUILD_VENV/bin/pip" install --quiet --no-deps -c "$LOCK_CONSTRAINTS" pytest iniconfig pygments
 # Which means a missing pytest dependency now fails as an ImportError instead of
 # being quietly installed over the payload's pin. Said out loud, with the fix, so
 # it cannot read as a broken reconciliation step.
