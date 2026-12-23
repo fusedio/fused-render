@@ -21,6 +21,20 @@ describe('Side-panel composer', () => {
     await expect(panel.getByRole('combobox', 'How much Claude may do without asking')).toHaveValue('auto');
   });
 
+  // DRAFT, not yet recorded (no model access where it was written): record it
+  // with a plain `npx e2e run`, then confirm with `--strict-cache`.
+  test('offers Ask when risky between Ask every time and Auto', async ({ app, agent, screen, seedFolder }) => {
+    const folder = seedFolder({ 'notes.md': '# Notes\n' });
+    const panel = screen.getByRole('complementary', 'Side panel');
+    await app.open(explorerPath(folder));
+    await screen.getByRole('button', 'New task for this tab').click();
+
+    await agent.act(
+      'in the side panel, set "How much Claude may do without asking" to Ask when risky',
+    );
+    await expect(panel.getByRole('combobox', 'How much Claude may do without asking')).toHaveValue('risky');
+  });
+
   test('schedules a task for later instead of running it', async ({
     app,
     agent,
