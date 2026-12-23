@@ -165,6 +165,16 @@ def test_mlx_runners_ignore_the_unreadable_formats(monkeypatch, folder):
     assert base.calls == [("u/x", None, list(formats.MLX_IGNORE))]
 
 
+def test_laya_onnx_fetches_only_the_fp16_pair(monkeypatch):
+    """Never the fp32 graph or `conversion/` the onnx-community repos also hold."""
+    worker, base = _worker(monkeypatch, "laya_onnx")
+    laya = worker.laya_onnx
+    monkeypatch.setattr(laya, "worker_base", base)  # the module may predate this test
+    laya.download("u/x")
+    assert base.calls == [("u/x", list(formats.LAYA_ONNX_FILES), None)]
+    assert "onnx/model.onnx" not in formats.LAYA_ONNX_FILES
+
+
 def test_mlx_whisper_fetches_only_its_closed_file_set(monkeypatch):
     worker, base = _worker(monkeypatch, "mlx_whisper")
     worker.download("u/x")

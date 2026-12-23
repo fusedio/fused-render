@@ -39,7 +39,8 @@ const CAPABILITY_LABELS: Record<string, string> = {
   "text-to-speech": "Text to speech",
   "embeddings": "Search & similarity",
   "text-to-video": "Video generation",
-  // Laya (`laya-mlx`): the Hub tag is `text-classification`, but the model
+  // Laya (`laya-mlx`, `laya-onnx`): the Hub tag is
+  // `text-classification`, but the model
   // answers typed questions (choice / score / noul) rather than sorting text
   // into one fixed label set, so the standard name would undersell it.
   "text-classification": "Decisions",
