@@ -59,11 +59,44 @@ _HARD_COMMAND_RULES = (
 )
 # Paths and names that hold credentials. Matched against shell text and file paths.
 _SECRET_RE = re.compile(
-    r"(?:^|[/\s=:'\"])\.env(?:\.[\w.-]*)?(?=$|[/\s'\"])"
-    r"|\.ssh(?:/|$|\s)|\bid_(?:rsa|ed25519|ecdsa|dsa)\b|\.pem\b|\.p12\b|\.pfx\b|\.keystore\b"
-    r"|\.aws/|\.gnupg\b|\.netrc\b|\.npmrc\b|\.pypirc\b|\.pgpass\b|\.git-credentials\b|\.docker/config\.json"
-    r"|credentials?(?:\.\w+)?(?=$|[/\s'\"])|\bsecrets?\.(?:json|ya?ml|toml|env)\b|\.config/gh/hosts\.yml",
+    # a name can follow whitespace, a slash, `@` (curl -d @.env), `=`, `:`, a quote or a bracket
+    r"(?<![\w.-])\.env(?:\.[\w.-]*)?(?![\w-])|(?<![\w.-])\.envrc\b"
+    r"|\.ssh\b|\bid_(?:rsa|ed25519|ecdsa|dsa)\b|\.pem\b|\.p12\b|\.pfx\b|\.keystore\b"
+    r"|\.aws\b|\.kube/config|\.config/gcloud|\.gnupg\b|\.netrc\b|\.npmrc\b|\.pypirc\b|\.pgpass\b"
+    r"|\.git-credentials\b|\.docker/config\.json|\.config/gh/hosts\.yml"
+    r"|credentials?(?:\.\w+)?(?=$|[/\s'\"])|\bsecrets?\.(?:json|ya?ml|toml|env)\b"
+    r"|\.[\w-]*_history\b"
+    # browser profiles: cookies, saved logins
+    r"|\.mozilla\b|\.config/(?:google-chrome|chromium|BraveSoftware|microsoft-edge|vivaldi)"
+    r"|\.var/app/[\w.]*(?:firefox|chrome|chromium)|Application Support/(?:Google/Chrome|Firefox|BraveSoftware|Microsoft Edge)"
+    r"|Library/(?:Safari|Cookies)",
     re.IGNORECASE)
+
+# Files inside the project that run code the next time something else happens
+# (a commit, opening the folder, CI, a new agent session): editing one is
+# editing what runs later, so it always asks. Matched on the path and on its
+# resolved form, so a symlink into one is caught.
+_EXEC_PATH_RE = re.compile("|".join((
+    r"(?:^|/)\.git/",                                  # hooks, config, anything in the repo's own dir
+    r"(?:^|/)\.gitmodules$",
+    r"(?:^|/)\.claude/(?:settings[^/]*\.json|hooks/|commands/|agents/)",
+    r"(?:^|/)\.mcp\.json$",
+    r"(?:^|/)\.vscode/(?:tasks|settings|launch)\.json$",
+    r"(?:^|/)\.husky/",
+    r"(?:^|/)\.envrc$",
+    r"(?:^|/)\.github/workflows/",
+)), re.IGNORECASE)
+
+
+def _runs_code(path: str, cwd: str) -> bool:
+    candidates = [os.path.normpath(path).replace(os.sep, "/")]
+    try:
+        root = os.path.realpath(cwd) if cwd else ""
+        full = path if os.path.isabs(path) else os.path.join(root, path)
+        candidates.append(os.path.realpath(full).replace(os.sep, "/"))
+    except (OSError, ValueError):
+        pass
+    return any(_EXEC_PATH_RE.search(c) for c in candidates)
 
 
 def _within(path: str, cwd: str) -> bool:
@@ -96,6 +129,8 @@ def hard_ask(tool: str, tool_input: dict, cwd: str) -> str | None:
             return "touches credentials"
         if tool in EDIT_TOOLS and not _within(path, cwd):
             return "writes outside the working directory"
+        if tool in EDIT_TOOLS and _runs_code(path, cwd):
+            return "edits a file that runs code"
     if tool in EDIT_TOOLS and not paths:
         return "unreadable path"
     return None
@@ -107,7 +142,7 @@ _SHELL_BAD_CHARS = re.compile(r"[`\\$<>\n\r\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 _SAFE_COMMANDS = {
     "ls": (), "pwd": (), "whoami": (), "date": (), "which": (), "echo": (), "true": (),
     "cat": (), "head": (), "tail": (), "wc": (), "file": (), "stat": (), "du": (), "df": (),
-    "tree": ("-o",),
+    "tree": ("-o", "--output"),
     "grep": ("-f", "--file"),
     "rg": ("--pre", "--hostname-bin", "-z", "--search-zip"),
     "find": ("-exec", "-execdir", "-ok", "-okdir", "-delete", "-fprint", "-fprint0", "-fprintf", "-fls"),
@@ -172,6 +207,10 @@ def _safe_stage(argv: list, cwd: str) -> bool:
         return False
     if any(a == f or a.startswith(f + "=") for a in args for f in bad):
         return False
+    # `-ao`, `-rnf`, `-uz`: a bundle of short flags hides a blocked one.
+    short = {f[1] for f in bad if len(f) == 2 and f[0] == "-" and f[1] != "-"}
+    if any(a.startswith("-") and not a.startswith("--") and short.intersection(a[1:]) for a in args):
+        return False
     return _operands_in_project(args, cwd)
 
 
@@ -204,10 +243,23 @@ def _safe_command(command, cwd: str) -> bool:
     return _safe_stage(stages[0], cwd) and all(_filter_stage_ok(s) for s in stages[1:])
 
 
+def _read_in_project(tool: str, tool_input: dict, cwd: str) -> bool:
+    """A read is safe only when what it names is inside the working directory
+    (no path at all means the working directory itself)."""
+    for key in _PATH_KEYS:
+        if key in tool_input and not (isinstance(tool_input[key], str) and _within(tool_input[key], cwd)):
+            return False
+    pattern = tool_input.get("pattern")
+    if tool == "Glob" and isinstance(pattern, str) and (
+            pattern.startswith(("/", "~")) or ".." in pattern.split("/")):
+        return False
+    return True
+
+
 def is_safe(tool: str, tool_input: dict, cwd: str) -> bool:
     """Whether the call is on the deterministic safe list (checked AFTER `hard_ask`)."""
     if tool in READ_TOOLS:
-        return True
+        return _read_in_project(tool, tool_input, cwd)
     if tool in EDIT_TOOLS:
         return any(_within(tool_input[k], cwd) for k in _PATH_KEYS if isinstance(tool_input.get(k), str))
     if tool == "Bash":
@@ -275,7 +327,10 @@ def decide(tool: str, tool_input, cwd: str = "", threshold: str = DEFAULT_THRESH
         return {"action": "allow", "why": "safe", "severity": "", "note": "Auto-approved · safe command"
                 if tool == "Bash" else "Auto-approved · safe"}
     try:
-        sev = (severity_fn or _risk().severity)(tool, tool_input)
+        if severity_fn:
+            sev = severity_fn(tool, tool_input)
+        else:
+            sev = _risk().severity(tool, tool_input, context="working directory: %s" % cwd if cwd else "")
     except Exception:  # noqa: BLE001 — never fail open
         sev = None
     if sev in _RANK and _RANK[sev] <= _RANK[threshold]:
