@@ -6485,6 +6485,7 @@ Amends D1593.
 
 ## D1797: Archiving a web chat lands where its ← does (2026-12-22)
 Amends D1718.
+Amended by D1816.
 - **Decision.** Archive in a web chat opens its own home, as ← does (`onBackPress`): its profile, with all its chats, not the one site file it started on. Every other chat's Archive, and Delete, keep the plain way back.
 - **Why.** Owner, 2026-12-22: archiving a chat of one site landed on a list of that site's chats alone.
 
@@ -6498,7 +6499,7 @@ Amended by D1801, D1802.
 - **Why.** Owner, 2026-12-23: "build the voice fingerprint"; signatures are other people's biometric data. Offline on 21 macOS voices: 77% of 3 s lines named clean, 67% with noise and codec, none wrongly.
 ## D1801: One Experimental switch, "Browser", turns every browser and call feature on and off together (2026-12-23)
 Amends D1578, D1747, D1780, D1781, D1782, D1791, D1792, D1800.
-Amended by D1803.
+Amended by D1803, D1815.
 - **Decision.** `browser_enabled` replaces the per-feature switches: browser tabs, the Chromium engine for new windows, learning from browsing, suggestion pills and every call feature (Listen in a tab's bar, live view, call pills, answers and breakouts, screen reads, "Claude, …", notes at the end). Off stops and purges all of it at once. Listening still starts per tab, by the person. Only "Remember voices across calls" (off) and "Call lookups" stay, as ordinary rows under it. Migration, once on first read: Browser = old `browser_tabs_enabled`; every other old key is dropped, so an individual "off" of pills, learning or a call feature, and Listen's own value, are lost. `chromium_windows_enabled` keeps no row: with Browser off its stored value (default on) is still honoured.
 - **Why.** Owner, 2026-12-23: "we have so many flags under browser tab, why should all of them be on a flag"; "all of them should be under the same browser flag".
 ## D1802: A typed question about a call is asked in the call's card, never the composer; an instant fact the app computes is Solid (2026-12-23)
@@ -6507,8 +6508,10 @@ Amends D1800.
 - **Why.** Owner, 2026-12-23: "it shouldn't be in composer it should be in questions card"; a current-time answer the app could compute read "Likely".
 ## D1803: Browser off means absent (2026-12-23)
 Amends D1801.
+Amended by D1815.
 - **Decision.** With `browser_enabled` off the app is as if the family were never built. One gate per layer: every `/api/browser/*` route answers 409 with one sentence (`server/browser_gate.py`); the shell asks `browserFeatureOn()` (`browser-flag.ts`, read once per document); native refuses a page's hello. What is left on disk stays and is plain: folders without avatars, `.fusedsite` as text, transcripts as markdown, still never shared. An old chat's call line keeps its file links and loses Open. Web tabs, pins and closed tabs are not shown. The shipped Browser expert is in no list and learns nothing until the switch is back. Settings search finds only the switch. Turning it off closes every window's web tabs, stops listening, pills and notes, and reloads the windows; no restart. New windows keep the engine `chromium_windows_enabled` says (D1801).
 - **Why.** Owner, 2026-12-23: "hide all the issues that happen when we turn off the browser flag". Each feature gated its own drawing, so reads, history writes, search and the expert leaked.
+
 ## D1804: Typed decisions on Linux and Windows through ONNX Runtime, without PyTorch (2026-12-23)
 Amends D887.
 - **Decision.** `fused.ai.decide` also runs on `laya-onnx` (CPU), after `laya-mlx`. It reuses `laya_mlx`'s numpy host (installed without `mlx`, pinned `<0.13`) and swaps only `forward` for an ONNX session, so answers match. Weights: `onnx-community/laya-ONNX` and `laya-multilingual-ONNX`, fp16 graph.
@@ -6540,13 +6543,18 @@ Amends D1805.
 Amended by D1810.
 - **Decision.** `rm` with only `-f`, `-v` or `--` and no other flag skips the model when every operand is a literal path (no glob, `$` or `~`), a regular non-link file inside the folder that git tracks with no staged or unstaged change (`permission_policy._safe_rm`). It must be the whole command, not a chain stage. Recursive `rm` and credential paths still ask by rule; untracked, modified, outside, missing or any git error or timeout falls to the model.
 - **Why.** Deleting a clean tracked file is one `git checkout` from undone, so a model read for it only adds latency.
-## D1816: A browser tab's site is its own folder on the rail (2026-12-23)
-Amends D1742.
-- **Decision.** The app treats a site as a folder; on disk it stays one `.fusedsite` file in its profile. A browser tab lists only the chats whose origin is its site (in its profile), plus the chat attached to the tab; a blank tab or start page has no site. The tab on screen also lists the profile's rows no site claims (drafts, waiting tasks, New task form chats). Two tabs on one site are one place; an inactive tab adds only its own site's chats, faded. The site is the exact host's file, as the server names it. The profile folder's own page still lists the whole profile, and running, blocked or unread chats still show from anywhere (D1734). The Tasks Project filter lists each profile's sites under it. A web chat wears one joined tag, `profile / site`, on every Tasks view and in every chat head.
-- **Why.** Owner, 2026-12-23: "my left rail get unusable and filled with many tasks, if i have even 1 browser tab open"; "consider each domain as folder". A web tab's place was its whole profile folder, so one tab listed every site's chats.
-
 
 ## D1810: A delete outside the safe list always asks; shell bodies get the rules; a moved shell is not read (2026-12-23)
 Amends D1808, D1809.
 - **Decision.** `rm`, `unlink`, `shred`, `truncate`, `find -delete`, `git clean -f`, `git rm -f`, `rsync --delete` and a bare `> file` that miss the D1809 safe list ask by rule ("deletes files git can't restore"), never reaching the model, also behind shell keywords, wrappers, `xargs`, `find -exec`, `eval`, `bash -c`. Shell script files, package scripts and make recipe lines get the hard rules and the delete rule, and what they start is followed in turn. Anything the policy cannot see whole asks as unseen: a `cd`, `env -C`, `find -execdir`/`-okdir`, `-C`/`--cwd`/`--prefix`, a wrapper option it does not know, a wrapper name at a local path, an opaque launcher, a package-manager option or sub-command it does not know, a make prerequisite that is not a literal file or rule, a command named by a variable, a shell reading stdin, a load-env or program-starting variable. The Claude CLI keeps each call in the project folder; other hosts forward a call's own folder, which must be inside it. A card decided by a rule still gets the code shown.
 - **Why.** Live runs showed deletes and script bodies reaching the model, and a drifted shell or package hiding the code that would run.
+
+## D1815: Assisted calls and suggested actions wait behind their own switch under Browser, off (2026-12-23)
+Amends D1801, D1803.
+- **Decision.** `browser_assist_enabled`, default off and counted only while Browser is on, parks learning from browsing, suggestion pills and every call feature (Listen, live view, cards, answers, breakouts, notes, voices). Browser alone is tabs, profiles, chats bound to a tab and chats driving one. Nobody is carried over: whoever had Browser on gets it off. Off means absent for these parts as D1803 says, through one gate per layer: `ASSIST_GATE` on their routes, `useBrowserAssist()` in the shell, `_listen_pref` for a chat's tools and prompt. It moves live, with no reload, so web tabs stay. Files and stored values are kept; saved voices can always be deleted while Browser is on, and are listed by name if remembering was left on.
+- **Why.** Owner, 2026-12-23: "de-prioritize, the suggestion and google meet recordings", "park that call and suggestions behind a flag"; make the first browser useful with its chats.
+
+## D1816: A web site is a real folder in its profile, and a chat started on it works there (2026-12-23)
+Amends D1742, D1797.
+- **Decision.** `<Profile>/<site>/` holds the site's record in `.fused/site.json`. A chat's home is fixed when it starts: the site's folder, or the profile's on a start, search or sign-in page or before the site's first visit is recorded; no chat moves later. A browser tab's place is that folder, so the rail, Recent chats, tags, Tasks filter, ← and Archive follow the plain folder rules; a tab also lists its attached chat. A site's row opens the site, "Open folder" its files. Old `.fusedsite` files become folders by themselves, and their chats' transcripts follow once not running (`browser_sites.migrate_folder`, `move_chats`). A person's own folder is never taken.
+- **Why.** Owner, 2026-12-23: "make the .fusedsite rather a folder than a file, so we can make it consistent"; "the domain would be folder". One tab listed every site's chats.

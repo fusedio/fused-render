@@ -28,6 +28,6 @@ import { installDomShim } from "@platform/lib/testDomShim";
 
 installDomShim();
 
-// The browser family's suites read it as built: the Browser switch on. Its off
+// The browser family's suites read it as built: both its switches on. Its off
 // state (D1803) is `shell/browser-off.test.tsx`'s, which seeds it off itself.
-seedBrowserOn({ browser_tabs_enabled: true });
+seedBrowserOn({ browser_tabs_enabled: true, browser_assist_enabled: true });

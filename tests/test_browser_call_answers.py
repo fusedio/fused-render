@@ -472,14 +472,15 @@ def test_no_answer_is_recognised_loosely_but_not_inside_an_answer():
 # ---- prefs and routes ----------------------------------------------------------------------
 
 
-def test_answers_and_notes_follow_the_browser_switch(monkeypatch):
-    # One switch carries answers and notes (D1801); the old keys mean nothing.
+def test_answers_and_notes_follow_calls_and_suggestions(monkeypatch):
+    # One switch under Browser carries answers and notes (D1815); the old keys mean nothing.
     from fused_render.shell import prefs
 
-    monkeypatch.setattr(prefs, "read_prefs", lambda: {"browser_enabled": True, "browser_call_answers_enabled": False})
+    monkeypatch.setattr(prefs, "read_prefs", lambda: {"browser_enabled": True, "browser_assist_enabled": True,
+                                                       "browser_call_answers_enabled": False})
     assert prefs.browser_call_answers_enabled() is True and ca.enabled() is True
     assert prefs.browser_call_notes_enabled() is True
-    monkeypatch.setattr(prefs, "read_prefs", lambda: {"browser_enabled": False, "browser_call_answers_enabled": True})
+    monkeypatch.setattr(prefs, "read_prefs", lambda: {"browser_enabled": True, "browser_call_answers_enabled": True})
     assert ca.enabled() is False and prefs.browser_call_notes_enabled() is False
 
 

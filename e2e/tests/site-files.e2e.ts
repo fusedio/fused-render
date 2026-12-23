@@ -1,5 +1,6 @@
-// Site files (`<site>.fusedsite`, browser profiles): in a plain browser there
-// are no in-app browser tabs, so the explorer lists a site file by its site
+// Old site files (`<site>.fusedsite`, the layout before a site was a folder in
+// its profile, D1816; outside a profile they are never migrated, and one that is
+// left still opens as a site): in a plain browser there are no in-app browser tabs, so the explorer lists a site file by its site
 // name (no extension) and opens it as a site card, never as raw JSON.
 //
 // Site files exist only while the Browser switch is on (D1803), so each test

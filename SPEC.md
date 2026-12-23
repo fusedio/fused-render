@@ -15035,17 +15035,21 @@ has both.
 In the desktop app a web page can be a tab of the window (§56): a dev server,
 a pull request, a doc. Off by default (`browser_enabled`; Settings ›
 Experimental › "Browser"; the window reloads on the switch). ONE SWITCH
-(D1801): Browser turns on, together, the tabs, the Chromium engine for new
-windows, BT-20 learning, BT-25 pills and every call feature (BT-26 Listen,
-BT-27, BT-28, BT-34, BT-35, "Claude, …"); off stops and purges all of them.
+(D1801): Browser turns on the tabs, profiles and the Chromium engine for new
+windows. BT-20 learning, BT-25 pills and every call feature (BT-26 Listen,
+BT-27, BT-28, BT-34, BT-35, "Claude, …") wait for a second switch under it,
+"Assisted calls and suggested actions", off by default (BT-41); Browser off stops and purges
+all of them.
 OFF MEANS ABSENT (D1803): every `/api/browser/*` route answers 409, the model
 is offered no browser or call tool and no word of them, nothing runs or is
-written, and what is on disk shows as plain files and folders (a `.fusedsite`
+written, and what is on disk shows as plain files and folders (a site's folder too; an old `.fusedsite`
 is text, an old chat's call line keeps its file links only). Web tabs and pins
 are dropped from the strip and the shipped Browser expert from every list.
-Under it, drawn only while it is on, only "Remember voices across calls"
-(BT-33, off) and "Call lookups" (Fast / Smarter). Wherever this section says
-a feature's own switch or "Browser tabs" is on, read: Browser is on. On macOS
+Under it, drawn only while it is on, "Assisted calls and suggested actions" and, while that
+is on, "Remember voices across calls" (BT-33, off) and "AI model that listens to your call" (Fast /
+Smarter). Wherever this section says "Browser tabs" is on, read: Browser is
+on; where one of BT-41's features names its own switch or Browser, read:
+Assisted calls and suggested actions is on too. On macOS
 it exists only in a Chromium window, the switch disabled where no engine is
 on disk. On Linux it exists in a native window of
 the WebKitGTK host (D1762) with the switch on, and the row is drawn whenever
@@ -15277,7 +15281,7 @@ nothing of this section is drawn.
   restored or reopened, a profile switch on a blank tab, any door that still
   builds one) becomes the start page, its profile and chat kept; only a
   popup or sign-in window native opened blank (an adopted view, waiting for
-  its own location) stays blank. A link, a site file, a History row or a
+  its own location) stays blank. A link, a site, a History row or a
   popup is never a start page. THE FIELD'S CLICKS, AS CHROME'S: a click (or right-click)
   while the field does not have the keyboard — the web view had it, or
   anything else — selects it all on release, unless the press dragged a
@@ -15308,76 +15312,91 @@ nothing of this section is drawn.
   the app runs, tabs stay as before until the next start and Settings says
   "Restart the app to use profiles." The first time a profile
   is needed `browser/` and "Personal" (blue, with an empty `google.com`
-  file) are made, and before the engine next starts Personal's store gets a
+  site) are made, and before the engine next starts Personal's store gets a
   one-time copy of the app store's cookies. A deleted profile's folder goes
   to the Trash; its store is removed once the engine lets go of it, else at
   the next start (D1741).
-- **BT-16 Site files and web chats.** A profile folder holds one
-  `<site>.fusedsite` file per site (the full host lowercased, one leading
-  `www.` dropped, a port other than the default as `_<port>`), made on the
-  first page of that site that loads, never for a failed load, `about:`,
-  `file:` or `data:`. It keeps the site's pages (at most 200) and the chats
-  started on it; the `site` inside is its identity, so a renamed file still
-  works, and an unreadable one counts as empty. Page titles are data, never
-  markup. The file's `title` names the site: the title of a visit to its
-  front page (path `/`, no query), else the site key; a deeper page never
-  sets it, and `title_root` says which. A file written before that marker
-  keeps its title only when a front-page visit carries the same title,
-  else it reads (and is next written) with the site key. A search results
-  page (Google `/search`, Bing `/search`, DuckDuckGo `/`, Yahoo `/search`)
-  is stored with only the parameters that make its query (`q`, `tbm`,
-  `udm`; `q`; `q`, `ia`; `p`), in the site file and the chat's record
-  alike, so one query met twice is one visit with a count.
-  A chat started while a browser tab is shown works in the profile
-  folder and points at its origin site file: the tab's site, or, from a
-  blank tab or a search page, `google.com` until the first real site, once.
-  The tab's later pages join the chat's trail (at most 100) and its last
-  page; the tab URL gains `chat=<session>`. A page on a host that exists
-  only to sign in (accounts.google.com, accounts.youtube.com,
-  login.microsoftonline.com, login.live.com, appleid.apple.com,
-  idmsa.apple.com, login.yahoo.com) passes through: it never settles a
-  chat's origin, never joins its trail or becomes its last page; its own
-  site file still keeps the visit (BT-17). A web chat opens as every chat
-  does: one click on its row (Tasks, Recents, a search pick, a
-  notification, a site card's chat) shows it in the right panel only and
-  leaves the tabs as they are; a Tasks row's double-click or Open, and its
-  ring on the left rail, also show its tab: the tab carrying it, else a new
-  tab on its last page in its profile, never another tab taken over. A web
-  chat stands on any browser tab of its profile; elsewhere the place-switch row names the
-  profile. A chat whose target is a site file in a profile folder is a web
-  chat even with no record of a tab (started from "New task here" on the
-  file, or the task form): its profile is the folder's, its site the file's,
-  its last page the file's. A web link pressed in the right panel's chat
-  opens in that chat's profile, elsewhere in the last used. Starting a chat
-  on a site (or its first real site after a blank start) and opening a chat
-  for its site put that site file in Recents (the site as title, the
-  profile as folder); a plain page visit never does. No label prints the
-  `.fusedsite` extension. A chat's first note names the profile and the
-  site, never the address or the page's text (D1742).
+- **BT-16 Site folders and web chats.** A profile folder holds one folder
+  per site, `<site>/` (the full host lowercased, one leading `www.` dropped,
+  a port other than the default as `_<port>`), its record in
+  `.fused/site.json`, made on the first page of that site that loads, never
+  for a failed load, `about:`, `file:` or `data:`. The record keeps the
+  site's pages (at most 200) and the chats started on it; the `site` inside
+  is its identity, so a renamed folder still works, and an unreadable one
+  counts as empty. A folder without the record is the person's own: never
+  touched, never shown as a site; a site whose name it has is made as
+  `<site> 2`. Page titles are data, never markup. The record's `title` names
+  the site: the title of a visit to its front page (path `/`, no query), else
+  the site key; a deeper page never sets it, and `title_root` says which. A
+  record written before that marker keeps its title only when a front-page
+  visit carries the same title, else it reads (and is next written) with the
+  site key. A search results page (Google `/search`, Bing `/search`,
+  DuckDuckGo `/`, Yahoo `/search`) is stored with only the parameters that
+  make its query (`q`, `tbm`, `udm`; `q`; `q`, `ia`; `p`), in the site's
+  record and the chat's alike, so one query met twice is one visit with a
+  count.
+  A chat's home is the folder it works in, fixed when it starts: the site's
+  folder on a tab standing on a real site; the profile's folder on a blank or
+  start page, a search page, a sign-in host, or a site whose first visit is
+  not recorded yet. It never moves after that. Files the chat writes with
+  relative paths land there. The tab's later pages join the trail of a site's
+  chat (at most 100) and every chat's last page; the tab URL gains
+  `chat=<session>`. A page on a host that exists only to sign in
+  (accounts.google.com, accounts.youtube.com, login.microsoftonline.com,
+  login.live.com, appleid.apple.com, idmsa.apple.com, login.yahoo.com) passes
+  through: it is no chat's home, never joins a trail or becomes a last page;
+  its own site still keeps the visit (BT-17). A web chat opens as every chat
+  does: one click on its row (Tasks, Recents, a search pick, a notification,
+  a site card's chat) shows it in the right panel only and leaves the tabs as
+  they are; a Tasks row's double-click or Open, and its ring on the left
+  rail, also show its tab: the tab carrying it, else a new tab on its last
+  page in its profile, never another tab taken over. A web chat stands on any
+  browser tab of its profile; elsewhere the place-switch row names the
+  profile. A chat in a site's folder with no record of a tab (started from
+  "New task here" on the site, or the task form) is a web chat too: its last
+  page is the site's. A web link pressed in the right panel's chat opens in
+  that chat's profile, elsewhere in the last used. Starting a chat on a site
+  and opening a chat for its site put the site in Recents (the site as title,
+  the profile as folder); a plain page visit never does. A chat's first note
+  names the profile and the site, never the address or the page's text.
+  In the explorer a site's folder is a row with the site's letter tile;
+  pressing it, or any link to the folder, opens the site: a browser tab on its
+  last page where tabs are live, its card elsewhere. "Open folder" in its menu
+  lists its files (`?_mode=_listing`). Its menus have no Rename and no
+  Duplicate; Delete sends the folder to the Trash.
+  Before D1816 a site was one `<site>.fusedsite` file and every web chat
+  worked in the profile folder. While the Browser is on, each profile pass
+  turns such files into folders (when both are there the newer facts win and
+  every page and chat is kept), points favourites, recents and scheduled
+  tasks at them, and gives each chat of a real site its site's folder: listed
+  there at once, its transcript carried once the chat is not running, tried
+  again on the next pass, and until then opened where it is. A chat still on
+  a search or sign-in page becomes the profile's own. A file that does not
+  read stays and opens as a site card; none is ever written (D1742, D1816).
 - **BT-17 History per profile.** While profiles are live (BT-15) a
-  profile's history is the pages its site files hold (BT-16) and its
+  profile's history is the pages its sites' records hold (BT-16) and its
   learned picks are `.fused/shortcuts.json` in its folder, with BT-14's rules
   and caps; the shared file of BT-14 is used only while profiles are off.
   The server reads a profile's history through an in-memory index that
-  follows every write and the folder on disk: a site file deleted in Finder
+  follows every write and the folder on disk: a site deleted in Finder
   leaves the suggestions. A tab's suggestions and its "Switch to tab" rows
   come only from its own profile; apps, files and canvases are shared.
-  They never offer a sign-in page (BT-16) from any store (the site files,
+  They never offer a sign-in page (BT-16) from any store (the site records,
   the picks, the shared file, the tab's own fresh visits), while the
   History page lists those visits. A search results page is one row per
   query there too: its address is stored trimmed (BT-16), and rows stored
-  before that read as one. ⇧Delete forgets the page in its site file (and the file when nothing else
-  is in it). Each profile has a History page, `/browser-history?profile=<id>`
+  before that read as one. ⇧Delete forgets the page in its site's record (and the site when
+  nothing else is in its folder). Each profile has a History page, `/browser-history?profile=<id>`
   (an app page, never a web tab), opened by its menu's History row or ⌘Y on
   its tab: pages grouped by day (time, title, address, site), newest first,
   read 100 at a time, a search over titles and addresses, rows to select and
   delete; a row opens in a tab of that profile. Its Clear browsing data
   clears history for the last hour, 24 hours, 7 days, 4 weeks or all time (a
-  site file left with no pages and no chats goes; one with chats keeps
+  site left with no pages, no chats and no files goes; one with any keeps
   them, its title then the site's name from the pages left, BT-16), and
   separately signs the profile out everywhere: its tabs close,
   then its engine store is removed through the delete's release path (else
-  at the next start); the folder, site files and chats stay. The first
+  at the next start); the folder, sites and chats stay. The first
   per-profile read moves the old shared history into the default profile
   once, renaming it `browser-history.json.migrated` (D1743).
 - **BT-18 Copy sign-ins.** Each card in Manage profiles has "Copy sign-ins
@@ -15597,7 +15616,7 @@ nothing of this section is drawn.
   least 3 visits; counts halve weekly, half again for the time of day they
   usually go; a known site gets its verb: "Check Slack messages", "Read
   unread email"), and one past web chat redone; only sites in their own
-  site files (every profile on a folder's home, the tab's on a start
+  site records (every profile on a folder's home, the tab's on a start
   page). `GET /api/browser/pills` answers from local sources in a few
   milliseconds, before the page loads; the row asks again every 2.5 s on a
   site (20 s otherwise) with `live=1`, adding the tab's page kind and the
@@ -15801,7 +15820,7 @@ nothing of this section is drawn.
   voice; just under it the page's word is trusted and teaches), the page's
   name stays and nothing is learnt from that line. The live view's Details say "voices known: N".
   GUARDRAILS (other people's biometric data):
-  * Preferences → "Remember voices across calls" (under Browser, D1801; OFF
+  * Preferences → "Remember voices across calls" (under BT-41's switch; OFF
     by default; its sentence says on this Mac only, never the audio, never
     sent anywhere, and that remembering someone's voice may need their
     consent). Off: nothing is read or written; this call's signatures live
@@ -15809,7 +15828,9 @@ nothing of this section is drawn.
     (owner-only) keeps per name {vector, seconds, first, last, site}.
   * The row's "Forget all voices" deletes every profile's file at once (on
     or off); the row lists each remembered name with when last heard and
-    its Forget. Open calls forget too.
+    its Forget. Open calls forget too. With "Assisted calls and suggested actions" off the
+    row stays for as long as voices are saved, its switch off and disabled,
+    to delete them; the names are listed if remembering was left on (D1815).
   * Deleting the profile removes the file for good (not to the Trash);
     Clear browsing data's "Sign out everywhere and clear site data" and
     all-time history clear remove it.
@@ -15983,22 +16004,30 @@ nothing of this section is drawn.
   the file. A failed turn stays pending (Summarise now). Shorter calls get
   "Too short to summarise". Every chat's prompt names the calls folders; the
   read-only `calls_list` tool lists them (D1792, D1794).
-- **BT-42 A site is a folder on the rail.** A browser tab's place on the
-  rail (WS-27) is its site, not its profile's folder: the chats whose origin
-  site file (BT-16) is the tab's, plus the chat attached to the tab,
-  whichever site that one started on. A blank tab and a start page have no
-  site. The tab on screen also lists what sits on the profile folder itself
-  with no web record: a draft, a scheduled or queued task, a chat the New
-  task form started. Two tabs on one site are one place; the same host in
-  two profiles is two. An inactive browser tab adds only its own site's
-  chats, faded; the count item and its list follow. A tab keeps its last site
-  until the server names the next one, and a tab not loaded since a restart
-  asks for its site (`GET /api/browser/site`). Nothing moves on disk: the
-  profile folder's own page still lists every chat of the profile, and the
-  running, blocked and unread chats still show from anywhere. The Tasks page's
-  Project filter lists, right after a profile, each of its sites that has a
-  chat ("Personal / reddit.com"; the profile's own entry keeps all its chats),
-  and a web chat wears one place tag, "Personal / reddit.com", in one
-  typeface, on every Tasks view and in every chat head; on the List and Cards
-  its press toggles that site in the filter, and it is lit while the site or
-  its whole profile is chosen (D1816).
+- **BT-41 Assisted calls and suggested actions.** Settings › Experimental flags, under
+  Browser and drawn only while it is on; off by default, also for whoever had
+  Browser on before (`browser_assist_enabled`). It carries BT-20 learning,
+  BT-21 and BT-25 pills (BT-29 on the page), and every call feature (BT-26 to
+  BT-28, BT-33 to BT-35). Off, with Browser on, they are ABSENT: no ear, live
+  view, card, pill, breakout window or mark on a tab; their routes answer 409
+  with one sentence, but the saved voices' list and Forget (BT-33); a chat is offered no `browser_listen`,
+  `browser_transcript` or `calls_list` and its prompt says nothing of calls;
+  nothing of them runs. Tabs, profiles, history, sign-in copy, the driving
+  tools, permissions and screen sharing (BT-30, BT-31) and the Browser expert
+  with the notes chats send it stay. Switched off in use, listening tabs stop
+  at once and what is on screen goes; switched on, it comes back; neither
+  reloads the window or touches a web tab. Files stay on disk; an old chat's
+  call line keeps its file links and loses Open (D1815).
+- **BT-42 A tab stands on its site's folder.** A browser tab's place (WS-27)
+  is the folder a chat started on it would work in (BT-16): its site's, or
+  the profile's on a blank, start, search or sign-in page. The rail, the
+  panel's Recent chats, the + and New task read it as any folder's, so the
+  rail lists that folder's chats and an inactive tab adds its own, faded; two
+  tabs on one site are one place, the same host in two profiles two. The one
+  addition: the chat attached to a tab (`chat=`) is always listed on that
+  tab, whichever folder it lives in. A tab keeps its folder until the server
+  names the next one (`GET /api/browser/site`, `home`), and across a restart.
+  Running, blocked and unread chats still show from anywhere. In the Tasks
+  page's Project filter a site is a project like any other. A web chat wears
+  one place tag, "Personal / reddit.com", on every Tasks view and in every
+  chat head; the profile's own chat says "Personal" (D1816).

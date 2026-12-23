@@ -121,7 +121,7 @@ import Preview, { TopbarActions } from "@apps/explorer/Preview";
 import { SiteFileGate, siteFileMayRedirect } from "./SiteFileGate";
 import { asksListing } from "@apps/explorer/lib/browser-entries";
 import { maybeSiteDir } from "@platform/lib/web-chat";
-import { browserFeatureOn } from "@platform/lib/browser-flag";
+import { browserFeatureOn, useBrowserAssist } from "@platform/lib/browser-flag";
 import { isBrowserPageOff } from "@shell/workspace/workspace-lib";
 import { provideBrowserProfileUi } from "@platform/lib/browser-profiles";
 import { openProfileDialog } from "@shell/workspace/browser/ProfileDialogs";
@@ -946,6 +946,7 @@ export default function App({ config }: { config: Config }) {
   const isExplorerHome = pathname === "/explorer";
   // A workspace tab's new-tab page (shell/workspace/NewTab, WS-44).
   const isNewTab = pathname === "/new-tab";
+  const assistOn = useBrowserAssist(); // the call breakouts' windows (D1815)
   // A browser tab's page (shell/workspace/browser, SPEC §58): a web page in a
   // native view over its slot; outside a window that has them, a notice.
   const isBrowser = pathname === "/browser" && browserFeatureOn();
@@ -1475,7 +1476,7 @@ export default function App({ config }: { config: Config }) {
             outlive the page they were opened from. */}
         {!NO_SHELL_CHROME && <BreakoutCards />}
         {/* A call question's breakout, opened from its block or the call-end line (D1800). */}
-        {!NO_SHELL_CHROME && browserFeatureOn() && <CallBreakoutCards />}
+        {!NO_SHELL_CHROME && assistOn && <CallBreakoutCards />}
         {!NO_SHELL_CHROME && (
           <StatusBar
             terminalDock={terminalOn && <TerminalDock />}
