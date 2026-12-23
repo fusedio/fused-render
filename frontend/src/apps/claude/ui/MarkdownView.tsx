@@ -8,6 +8,7 @@
 import { memo, useContext, useEffect, useMemo, useRef } from "react";
 
 import { useHome } from "@platform/lib/home-path";
+import { useBrowserAssist } from "@platform/lib/browser-flag";
 import { openCallBreakoutsFor } from "@platform/lib/call-breakouts";
 import { notify } from "@platform/lib/notifications";
 import { activateRemoteLink } from "@platform/lib/remote-links";
@@ -73,7 +74,8 @@ export const MarkdownView = memo(function MarkdownView({
   const openPreview = useFilePreview();
   const home = useHome();
   const callHandoff = useContext(CallHandoff);
-  const html = useMemo(() => (links ? renderMd(text) : renderMdInert(text)), [text, links]);
+  const assistOn = useBrowserAssist(); // the call-end line's Open comes and goes with it (D1815)
+  const html = useMemo(() => (links ? renderMd(text) : renderMdInert(text)), [text, links, assistOn]);
   useEffect(() => {
     // After paint, once per FINAL render: hljs rewrites the `<code>` it
     // highlights, and the copy button reads its `<pre>`'s text before joining

@@ -39,6 +39,7 @@ import { canonFsPath } from "@platform/lib/path-url";
 import { currentPageUrl, openInNewTab, takeNewTabClick, topWorkspaceHost } from "@platform/lib/workspace-bridge";
 import { focusIsElsewhere, registerChatComposer, writeBoxText, type NewTaskHere } from "@platform/lib/chat-focus";
 import { webStartFor, type WebTabStart } from "@platform/lib/web-chat";
+import { useBrowserAssist } from "@platform/lib/browser-flag";
 import { profilesOn, useBrowserProfilesWhile } from "@platform/lib/browser-profiles";
 import { CHAT_ACTIVITY_KEY } from "@platform/lib/tasksChanged";
 import {
@@ -5912,8 +5913,9 @@ function ChatBody(props: ChatBodyProps) {
   // patterns).
   const chatWeb = file ? (homeWeb ?? webStartFor(props.newTaskHere, file)) : null;
   const profilesNow = useBrowserProfilesWhile(!!props.newTaskHere && hasBrowserTools(chatBackend));
+  const assistOn = useBrowserAssist(); // "Assisted calls and suggested actions" off: no pills, no call block, nothing asked (D1815)
   const pillTarget =
-    !props.seatHidden && !compact && hasBrowserTools(chatBackend) && !!props.newTaskHere && !!profilesNow && profilesOn(profilesNow)
+    assistOn && !props.seatHidden && !compact && hasBrowserTools(chatBackend) && !!props.newTaskHere && !!profilesNow && profilesOn(profilesNow)
       ? pillTargetOf(chatWeb, !inChat)
       : null;
   const pillRead = () => (file ? pillTargetOf(webStartFor(props.newTaskHere, file), !inChat) : null);

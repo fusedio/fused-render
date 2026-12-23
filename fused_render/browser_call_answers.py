@@ -1662,6 +1662,33 @@ def current() -> Answers | None:
     return _JOB["job"]
 
 
+def stop_breakout_chats() -> None:
+    """The switch went off (D1815): a follow-up the person sent in a breakout's
+    window is an ordinary chat run in the breakout's folder, and with the
+    window gone nothing could stop it. Each one still open is stopped as its
+    Stop button would, off the caller's thread."""
+    try:
+        folders = [e.path for e in os.scandir(breakouts_home()) if e.is_dir()]
+    except OSError:
+        return
+
+    def go() -> None:
+        from fused_render import project_queue
+
+        agent = project_queue.agent_module()
+        for folder in folders if agent is not None else ():
+            if enabled():
+                return   # back on: the windows are there again, with their Stop
+            try:
+                for run in agent._live_runs_in(folder):
+                    agent._cancel(run["run_id"])
+            except Exception:  # noqa: BLE001 — the others still stop
+                logger.debug("call answers: a breakout run did not stop", exc_info=True)
+
+    if folders:
+        threading.Thread(target=go, name="call-breakouts-stop", daemon=True).start()
+
+
 def stop_if_disabled() -> bool:
     """A preference written off (`put_prefs`), or the listen watchdog: a
     parent off drops everything; "Answer questions on calls" off stops the
