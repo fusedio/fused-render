@@ -99,7 +99,8 @@ export function recentSections(
     const filed = site ? { ...t, project: site } : t;
     if (site) real.set(filed, t);
     if (taskBelowPane(filed, at) && (site || !taskInPane(t, at))) below.push(filed);
-    else own.push(t);
+    // A row of neither this folder nor one below it (a sibling that only shares the prefix) is in no section.
+    else if (taskInPane(t, at)) own.push(t);
   }
   const out: RecentSection[] = [];
   const plain = { path: "", folder: "", place: null };
