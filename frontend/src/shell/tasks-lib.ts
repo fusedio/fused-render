@@ -78,6 +78,7 @@ import {
 } from "./schedule-lib";
 import type { BoardColumn, BoardLane, RunStatus } from "./schedule-lib";
 import { canvasPagePath } from "@apps/canvases/api";
+import { mcpRowName } from "@apps/claude/protocol/summaries";
 import { isUsageLimited, usageLimitCaption, withAutoRetry } from "@platform/lib/usage-limit";
 import { oneLine, SUMMARY_LINE_MAX } from "@platform/lib/one-line";
 
@@ -2614,7 +2615,10 @@ export function attentionCaption(
   // ONE LINE, and a short one: this goes into a row caption, a hint and an
   // aria-label, and a Bash command can be a pasted script. The server's own
   // cap is 80 for a question; a tool line gets the same treatment here.
-  const tool = oneLine(task.attention.tool || "");
+  // An MCP tool in the transcript row's words, never its wire name.
+  const raw = oneLine(task.attention.tool || "");
+  const mcp = mcpRowName(raw);
+  const tool = mcp ? mcp.charAt(0) + mcp.slice(1).toLowerCase() : raw;
   const summary = oneLine(task.attention.summary || "", SUMMARY_LINE_MAX);
   if (task.blocked_reason === "permission") {
     // "Bash: rm -rf build", either half alone when the other is empty.
