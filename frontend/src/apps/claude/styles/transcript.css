@@ -2121,9 +2121,28 @@
   color: var(--c-dim);
   font-size: calc(12px * var(--c-zoom, 1));
 }
+/* The note on a call Ask when risky ran without asking. */
+.chat-root .toolchip .chip-auto {
+  margin: 2px 0 2px var(--c-chip-gutter);
+  color: var(--c-dim);
+  font-size: calc(12px * var(--c-zoom, 1));
+}
 .chat-root .toolchip .chip-denied-why {
   min-width: 0;
   overflow-wrap: anywhere;
+}
+/* The risk read reuses the card's pill and summary; the pill's colours come
+   from the same --gate-* variables, pointed at the chat's palette here. */
+.chat-root .toolchip .chip-denied-risk {
+  --gate-ok: var(--c-ok);
+  --gate-warn: var(--warning, #d29922);
+  --gate-err: var(--c-error);
+  --gate-muted: var(--c-dim);
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-width: 0;
 }
 .chat-root .toolchip .chip-denied-btn {
   font: inherit;

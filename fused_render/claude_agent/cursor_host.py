@@ -76,6 +76,20 @@ import time
 import uuid
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def _load_policy():
+    """`permission_policy.py` (Ask when risky), loaded by path: this directory
+    is never a package on sys.path."""
+    path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                        "permission_policy.py")
+    spec = importlib.util.spec_from_file_location("fused_render_permission_policy", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+_POLICY = _load_policy()
 _SHARED = os.path.join(os.path.dirname(HERE), "templates", "shared")
 if _SHARED not in sys.path:
     sys.path.insert(0, _SHARED)
@@ -1713,6 +1727,26 @@ class _Host:
         options = entry["options"]
         perm_id = self._perm_id()
         _private_dirs(self.perm_dir)
+        # ASK WHEN RISKY: in that mode the host still runs in its ask-every-time
+        # setting, and this is where the policy answers for the calls it will
+        # not ask about. An allow is filed like a card nobody had to answer
+        # (`auto` is the chip's note); everything else gets the card below.
+        verdict = _POLICY.host_verdict(self.run_dir, name, inp)
+        if verdict.get("action") == "allow":
+            with self.lock:
+                if entry["done"].is_set():
+                    return  # answered while this was being built (a cancel, close)
+                try:
+                    _POLICY.record_auto(self.perm_dir, perm_id, name, inp, tid, verdict)
+                    filed = True
+                except OSError as exc:
+                    sys.stderr.write("cursor: cannot file auto-approval: %r\n" % (exc,))
+                    filed = False
+            if filed:
+                self._answer_perm(rid, _permission_outcome(options, {"decision": "allow", "scope": "once"}))
+                return
+        elif verdict:
+            _POLICY.note_severity(self.perm_dir, perm_id, verdict)
         # The card goes up UNDER THE LOCK, and only if nothing answered this
         # request first. `reject_pending` answers (setting `done` under the
         # same lock) and only THEN reads `perm_id`: so either the card parked

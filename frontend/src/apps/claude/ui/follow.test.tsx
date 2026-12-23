@@ -58,6 +58,7 @@ function state(over: Partial<ChatState> = {}): ChatState {
     status: "idle",
     turns: [],
     permissions: [],
+    autoApproved: {},
     appState: [],
     skills: [],
     working: null,

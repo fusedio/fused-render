@@ -13,6 +13,7 @@ export const PERMISSION_LABELS: Record<string, string> = {
   acceptEdits: "Accept edits",
   plan: "Plan only",
   prompt: "Ask every time",
+  risky: "Ask when risky",
 };
 
 /** The one-line meaning of each mode, shown on HOVER of its menu row
@@ -24,6 +25,7 @@ export const PERMISSION_HINTS: Record<string, string> = {
   acceptEdits: "File edits go through on their own. Other actions wait for you, bar the commands the agent already trusts.",
   plan: "Reads and plans only. Changes nothing until you say so.",
   prompt: "Holds every action for your approval.",
+  risky: "Runs safe and low-risk actions on its own and holds the rest for you. Risky commands always ask.",
 };
 
 /** A mode this map has never heard of shows its key, which is still better

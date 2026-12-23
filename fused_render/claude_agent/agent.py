@@ -580,7 +580,15 @@ def _exact_rule_content(tool_name: str, tool_input: dict):
 #               call after the fact, `_allow_denied`). It is a broader opt-in,
 #               NOT a blanket one — bypassPermissions is deliberately not
 #               offered
+#   risky       "Ask when risky". The
+#               CLI runs in `default` like `prompt`, so every call not already
+#               allowed reaches the approve tool; `_write_risk_gate` tells the
+#               approve tool (and each other agent's host) to decide first
+#               (permission_policy.decide) and park a card only for what it
+#               will not let through. The CLI-wire mode is `default`, so a
+#               switch between `prompt` and `risky` sends no control request.
 PERMISSION_MODES = {"plan": "plan", "prompt": "default",
+                    "risky": "default",
                     "acceptEdits": "acceptEdits", "auto": "auto"}
 DEFAULT_PERMISSION_MODE = "prompt"
 
@@ -607,7 +615,7 @@ def _non_claude(backend: str) -> bool:
 # tightening mid-turn is what the picker is for, and `bypassPermissions` is not
 # here for the same reason it is absent from the picker — the goal is having
 # Claude evaluate the request, not having nobody evaluate it.
-SWITCHABLE_MODES = frozenset({"acceptEdits", "auto"})
+SWITCHABLE_MODES = frozenset({"acceptEdits", "auto", "risky"})
 
 #: The modes a card's "Allow, and accept edits" / "Allow, and stop asking"
 #: really moves a LIVE session into, per backend: Claude (permission_server's
@@ -618,8 +626,8 @@ SWITCHABLE_MODES = frozenset({"acceptEdits", "auto"})
 #: mode the session is really in — without it, picking Ask after "…stop
 #: asking" read as "no change" and the session kept auto-approving.
 _CARD_MODE_MOVES = {
-    "claude": SWITCHABLE_MODES, "gemini": SWITCHABLE_MODES,
-    "cursor": SWITCHABLE_MODES,
+    "claude": SWITCHABLE_MODES, "gemini": SWITCHABLE_MODES - {"risky"},
+    "cursor": SWITCHABLE_MODES - {"risky"},
     "codex": frozenset({"auto"}), "copilot": frozenset({"auto"}),
 }
 
@@ -1161,6 +1169,7 @@ def _default_permission_pref() -> str:
     except (OSError, ValueError):
         return "auto"
     value = prefs.get("claude_default_permission") if isinstance(prefs, dict) else None
+    value = _agent_roots.canonical_permission_mode(value)
     return value if value in PERMISSION_MODES else "auto"
 
 
@@ -3629,6 +3638,7 @@ def _record_settings(session_id: str, model: str = "", effort: str = "",
     model = (model or "").strip()
     effort = (effort or "").strip()
     backend = backend if backend in BACKENDS else ""
+    permission = _agent_roots.canonical_permission_mode(permission)
     permission = permission if permission in PERMISSION_MODES else ""
     if not session_id or _bad_id(session_id) \
             or not (model or effort or backend or permission):
@@ -3875,19 +3885,87 @@ def _risk_module():
     return _RISK_MOD
 
 
+_POLICY_MOD = None
+
+
+def _policy_module():
+    global _POLICY_MOD
+    if _POLICY_MOD is None:
+        import importlib.util
+        path = os.path.join(os.path.dirname(HERE), "permission_policy.py")
+        spec = importlib.util.spec_from_file_location("fused_render_permission_policy", path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        _POLICY_MOD = mod
+    return _POLICY_MOD
+
+
+def _run_cwd(run_dir: str) -> str:
+    """The working directory a run's tools act in ("" when the run has none on file)."""
+    try:
+        with open(os.path.join(run_dir, "meta.json"), encoding="utf-8") as fh:
+            return _workdir(str(json.load(fh).get("file") or ""))
+    except (OSError, ValueError, AttributeError):
+        return ""
+
+
+def _risk_kwargs(run_dir: str, tool: str, tool_input: dict) -> dict:
+    """The `context` and `code` `permission_policy.decide` hands the severity
+    read, so a card's badge and summary and a blocked line describe the same
+    thing the policy rated (D1808). `code` is left out when the command runs
+    none or it cannot be shown whole."""
+    cwd = _run_cwd(run_dir) if run_dir else ""
+    kwargs = {"context": "working directory: %s" % cwd} if cwd else {}
+    if tool == "Bash" and cwd and isinstance(tool_input, dict):
+        try:
+            code, unseen = _policy_module().code_the_command_runs(
+                str(tool_input.get("command") or ""), cwd)
+        except Exception:  # noqa: BLE001 — no code is the documented fallback
+            return kwargs
+        if code and not unseen:
+            kwargs["code"] = code
+    return kwargs
+
+
 def _risk_path(perm_dir: str, request_id: str) -> str:
     return os.path.join(perm_dir, request_id + ".risk.json")
 
 
-def _risk_worker(perm_dir: str, request_id: str, tool: str, tool_input: dict) -> None:
+def _read_risk(perm_dir: str, request_id: str) -> dict:
     try:
+        with open(_risk_path(perm_dir, request_id), encoding="utf-8") as fh:
+            got = json.load(fh)
+    except (OSError, ValueError):
+        return {}
+    return got if isinstance(got, dict) else {}
+
+
+def _risk_worker(perm_dir: str, request_id: str, tool: str, tool_input: dict) -> None:
+    """Severity first (unless the sidecar already has one: the permission
+    server's risk gate writes it before parking), written as soon as it is
+    known; then the summary. Each failure is recorded so it is not retried."""
+    try:
+        risk = _risk_module()
+        path = _risk_path(perm_dir, request_id)
+        data = _read_risk(perm_dir, request_id)
+        kwargs = _risk_kwargs(os.path.dirname(perm_dir), tool, tool_input)
         try:
-            got = _risk_module().assess(tool, tool_input)
-        except Exception:  # noqa: BLE001 — no score is the documented failure mode
-            got = None
-        data = {"severity": got["severity"], "summary": got["summary"]} if got else {"failed": True}
-        try:
-            _write_json_atomic(_risk_path(perm_dir, request_id), data)
+            if data.get("severity") not in ("low", "medium", "high"):
+                try:
+                    sev = risk.severity(tool, tool_input, **kwargs)
+                except Exception:  # noqa: BLE001 — no score is the documented failure mode
+                    sev = None
+                if not sev:
+                    _write_json_atomic(path, {"failed": True})
+                    return
+                data = {"severity": sev}
+                _write_json_atomic(path, data)
+            try:
+                why = risk.summary(tool, tool_input, **kwargs)
+            except Exception:  # noqa: BLE001
+                why = None
+            data = dict(data, summary=why) if why else dict(data, summary_failed=True)
+            _write_json_atomic(path, data)
         except OSError:
             pass  # the run dir went away; nothing to show it on
     finally:
@@ -3896,21 +3974,21 @@ def _risk_worker(perm_dir: str, request_id: str, tool: str, tool_input: dict) ->
 
 
 def _risk_fields(perm_dir: str, request_id: str, tool: str, tool_input: dict, decided: bool) -> dict:
-    """`severity` / `risk_summary` / `risk_state` for one row. state: "ready",
-    "failed", "pending" (an undecided request whose read is in flight; started
-    here the first time it is seen) or "" (nothing to say: a decided or
-    non-approval request with no read on disk)."""
-    try:
-        with open(_risk_path(perm_dir, request_id), encoding="utf-8") as fh:
-            got = json.load(fh)
-    except (OSError, ValueError):
-        got = None
-    if isinstance(got, dict):
-        sev, why = got.get("severity"), got.get("summary")
-        if sev in ("low", "medium", "high") and isinstance(why, str) and why:
-            return {"severity": sev, "risk_summary": why, "risk_state": "ready"}
+    """`severity` / `risk_summary` / `risk_state` for one row. state: "ready"
+    (severity, and the summary unless it failed), "severity" (severity known,
+    summary in flight), "failed", "pending" (an undecided request whose read is
+    in flight; started here the first time it is seen) or "" (nothing to say: a
+    decided or non-approval request with no read on disk)."""
+    got = _read_risk(perm_dir, request_id)
+    sev, why = got.get("severity"), got.get("summary")
+    sev = sev if sev in ("low", "medium", "high") else ""
+    if got and not sev:
         return {"severity": "", "risk_summary": "", "risk_state": "failed"}
-    if decided or tool in _RISK_SKIP or os.environ.get("FUSED_RENDER_PERMISSION_RISK") == "0":
+    if sev and isinstance(why, str) and why:
+        return {"severity": sev, "risk_summary": why, "risk_state": "ready"}
+    if sev and (got.get("summary_failed") or decided):
+        return {"severity": sev, "risk_summary": "", "risk_state": "ready"}
+    if not sev and (decided or tool in _RISK_SKIP or os.environ.get("FUSED_RENDER_PERMISSION_RISK") == "0"):
         return {"severity": "", "risk_summary": "", "risk_state": ""}
     key = (perm_dir, request_id)
     with _RISK_LOCK:
@@ -3924,8 +4002,8 @@ def _risk_fields(perm_dir: str, request_id: str, tool: str, tool_input: dict, de
         except RuntimeError:
             with _RISK_LOCK:
                 _RISK_INFLIGHT.discard(key)
-            return {"severity": "", "risk_summary": "", "risk_state": "failed"}
-    return {"severity": "", "risk_summary": "", "risk_state": "pending"}
+            return {"severity": sev, "risk_summary": "", "risk_state": "ready" if sev else "failed"}
+    return {"severity": sev, "risk_summary": "", "risk_state": "severity" if sev else "pending"}
 
 
 def _permissions(run_dir: str) -> list:
@@ -3993,6 +4071,9 @@ def _permissions(run_dir: str) -> list:
             # call — `_close_abandoned`), "cancelled" (Stop), "timeout" (the
             # permission server gave up). "" on a click, and on every allow.
             "reason": str(res.get("reason") or ""),
+            # Ask-when-risky let this call through without a card: the note its
+            # chip shows ("Auto-approved · low risk"). "" for every card a person answered.
+            "auto": str(req.get("auto") or ""),
             # The model's read of the call (`_risk_fields`): never waited for here.
             **_risk_fields(perm_dir, req["id"], str(req.get("tool") or ""),
                            req.get("input") if isinstance(req.get("input"), dict) else {},
@@ -4383,9 +4464,10 @@ def _denied_call(run_dir: str, tool_use_id: str):
     return call if call and refused else None
 
 
-def _chat_denied_call(chat_id: str, tool_use_id: str):
-    """`_denied_call` across the runs of one chat, newest first: a refusal from
-    an earlier reply is as allowable as the latest one."""
+def _chat_denied_run(chat_id: str, tool_use_id: str):
+    """`(run dir, (tool name, input))` of the refused call across the runs of one
+    chat, newest first: a refusal from an earlier reply is as allowable as the
+    latest one. None when no run holds it."""
     try:
         names = sorted(os.listdir(RUNS), reverse=True)
     except OSError:
@@ -4396,8 +4478,14 @@ def _chat_denied_call(chat_id: str, tool_use_id: str):
             continue
         call = _denied_call(run_dir, tool_use_id)
         if call is not None:
-            return call
+            return run_dir, call
     return None
+
+
+def _chat_denied_call(chat_id: str, tool_use_id: str):
+    """`_denied_call` across the runs of one chat (see `_chat_denied_run`)."""
+    found = _chat_denied_run(chat_id, tool_use_id)
+    return found[1] if found else None
 
 
 def _allow_denied(session_id: str, tool_use_id: str) -> dict:
@@ -4444,6 +4532,74 @@ def _allow_denied(session_id: str, tool_use_id: str) -> dict:
                        "Run it again with exactly the same input." % (name, shown)}
 
 
+# The risk read on a refused call, per (chat, tool_use_id): the line asks for it
+# when it renders, a daemon thread fills it (severity first, then the summary),
+# and every later ask reads what is there. A model call never sits in a request.
+_DENIED_RISK: dict = {}
+
+
+#: How long a failed read stands before a later request starts it again.
+_DENIED_RISK_RETRY_S = 10.0
+
+
+def _denied_risk_worker(got: dict, tool: str, tool_input: dict, run_dir: str = "") -> None:
+    # The blocked-by-auto line shows the same risk read as a card (D1807).
+    """Fills `got` (the entry itself, so an eviction from `_DENIED_RISK` while
+    the model call is out costs nothing)."""
+    def fail():
+        got["state"] = "failed"
+        got["failed_at"] = time.monotonic()
+
+    try:
+        risk = _risk_module()
+        kwargs = _risk_kwargs(run_dir, tool, tool_input)
+        try:
+            sev = risk.severity(tool, tool_input, **kwargs)
+        except Exception:  # noqa: BLE001 — no score is the documented failure mode
+            sev = None
+        if not sev:
+            fail()
+            return
+        got["severity"] = sev
+        got["state"] = "severity"
+        try:
+            why = risk.summary(tool, tool_input, **kwargs)
+        except Exception:  # noqa: BLE001
+            why = None
+        if why:
+            got["summary"] = why
+        got["state"] = "ready"
+    except Exception:  # noqa: BLE001
+        fail()
+
+
+def _denied_risk(session_id: str, tool_use_id: str) -> dict:
+    """The severity and one-sentence summary of a call auto mode refused, the
+    same read a permission card carries. `state`: "pending" (severity in
+    flight), "severity" (summary in flight), "ready" or "failed"; the page asks
+    again while it is not final."""
+    found = _chat_denied_run(session_id, tool_use_id) if session_id and tool_use_id else None
+    if found is None:
+        return {"error": "that call was not refused by auto mode in this chat"}
+    run_dir, call = found
+    key = (session_id, tool_use_id)
+    with _RISK_LOCK:
+        got = _DENIED_RISK.get(key)
+        fresh = got is None or (got["state"] == "failed" and
+                                time.monotonic() - got.get("failed_at", 0) > _DENIED_RISK_RETRY_S)
+        if fresh:
+            got = _DENIED_RISK[key] = {"state": "pending", "severity": "", "summary": ""}
+            while len(_DENIED_RISK) > 256:
+                _DENIED_RISK.pop(next(iter(_DENIED_RISK)))
+    if fresh:
+        try:
+            threading.Thread(target=_denied_risk_worker, args=(got, call[0], call[1], run_dir),
+                             daemon=True, name="denied-risk").start()
+        except RuntimeError:
+            got["state"] = "failed"
+    return {"state": got["state"], "severity": got["severity"], "summary": got["summary"]}
+
+
 def _decide(run_id: str, request_id: str, decision: str, scope: str,
             mode: str = "", answers: str = "", note: str = "",
             custom: str = "", secret: str = "") -> dict:
@@ -4488,7 +4644,8 @@ def _decide(run_id: str, request_id: str, decision: str, scope: str,
         # unrecognised one is dropped, never passed through to the CLI.
         # A question card is excluded by tool, not by trusting it not to ask:
         # answering a question says nothing about how much to auto-approve.
-        if verdict == "allow" and mode in SWITCHABLE_MODES and tool != ANSWERABLE_TOOL:
+        if verdict == "allow" and mode in SWITCHABLE_MODES and tool != ANSWERABLE_TOOL \
+                and not (mode == "risky" and _non_claude(_run_backend(run_dir))):
             payload["mode"] = mode
         if verdict == "deny" and tool == PLAN_TOOL:
             # "Keep planning": the one deny that carries a message of its own, so
@@ -4536,7 +4693,12 @@ def _decide(run_id: str, request_id: str, decision: str, scope: str,
     if not res.get("decision"):
         return {"error": "could not record that decision"}
     moved = res.get("mode") if res.get("decision") == "allow" else None
-    if moved in _CARD_MODE_MOVES.get(_run_backend(run_dir), ()):
+    if moved and moved in _CARD_MODE_MOVES.get(_run_backend(run_dir), ()):
+        # A move the host really makes re-points the gate: out of
+        # Ask-when-risky into acceptEdits/auto clears it, a move into it
+        # writes it. A backend that stays in its ask-every-time setting keeps
+        # the gate its pill still names.
+        _write_risk_gate(run_dir, moved)
         _record_host_mode(run_dir, _backend_mode(_run_backend(run_dir),
                                                  PERMISSION_MODES[moved]))
     landed = res.get("answers")
@@ -4789,7 +4951,7 @@ def _live_mode(meta: dict, permissions: list) -> str:
       ("prompt", the CLI's own default) otherwise. A "keep planning" `deny`
       moves nothing — the session is still planning, which is the point of it.
     """
-    mode = meta.get("mode")
+    mode = _agent_roots.canonical_permission_mode(meta.get("mode"))
     if mode not in PERMISSION_MODES:
         mode = DEFAULT_PERMISSION_MODE
     moves = []
@@ -7520,7 +7682,7 @@ def _stable_python() -> str:
 #: `templates/shared`, and the three files `agent.py` loads by path from outside
 #: those folders.
 _HOST_CODE_DIRS = ("claude_agent", os.path.join("templates", "shared"))
-_HOST_CODE_FILES = ("_wsl.py", "permission_risk.py", "claude_shell_prefix.sh",
+_HOST_CODE_FILES = ("_wsl.py", "permission_risk.py", "permission_policy.py", "claude_shell_prefix.sh",
                     os.path.join("agent_backends", "opencode_config.py"))
 
 #: Stdlib folders a host never imports (left out of the interpreter copy).
@@ -7805,11 +7967,20 @@ def _popen_host(backend: str, argv: list, agent_path: str, **kwargs) -> tuple:
 
 
 def _permission_server_path() -> str:
-    """The MCP permission server / breakout hook script, as a `_stable_script`
-    copy (it is stdlib-only); the packaged file itself when no copy can be
-    made."""
+    """The MCP permission server / breakout hook script, inside the content-hashed
+    host code copy (`_stable_host_code`); the packaged file itself when no copy
+    can be made.
+
+    The server loads `permission_policy.py`, which loads `permission_risk.py`,
+    which loads `templates/shared/fused_ai.py` (and its sibling), each by a path
+    relative to its own file. Only the copy that keeps the package layout lets
+    all of them resolve once the packaged files are gone (an AppImage's
+    `/tmp/.mount_*`), so the server runs from there and not from a lone
+    `_stable_script` copy. (D1805)"""
     packaged = os.path.join(HERE, "permission_server.py")
-    return _stable_script(packaged) or packaged
+    root = _stable_host_code()
+    copy = os.path.join(root, "claude_agent", "permission_server.py") if root else ""
+    return copy if copy and os.path.isfile(copy) else packaged
 
 
 def _canvas_hook_path() -> str:
@@ -8527,6 +8698,7 @@ def _start(file: str, message: str, session_id: str, model: str,
         forked_from, fork_parent = session_id, point
         if not fork_parent:
             session_id = ""
+    permission_mode = _agent_roots.canonical_permission_mode(permission_mode)
     named_permission = permission_mode if permission_mode in PERMISSION_MODES else ""
     if not permission_mode:
         # EMPTY = "the page did not say": the user's default pref. Plan is a
@@ -8580,6 +8752,7 @@ def _start(file: str, message: str, session_id: str, model: str,
     mode = permission_mode if permission_mode in PERMISSION_MODES \
         else DEFAULT_PERMISSION_MODE
     cli_mode = _backend_mode(backend, PERMISSION_MODES[mode])
+    _write_risk_gate(run_dir, mode, _workdir(file))
 
     # THE SESSION THIS TURN RUNS IN, KNOWN BEFORE THE CLI IS EVEN SPAWNED.
     #
@@ -10036,6 +10209,7 @@ def _set_mode(run_id: str, permission_mode: str) -> dict:
     # `set_permission_mode` answers with — map the incoming page value through
     # the exact table `_start` uses so the comparison (and the control request
     # itself, if one is needed) speaks the CLI's spelling and not the page's.
+    permission_mode = _agent_roots.canonical_permission_mode(permission_mode)
     page_mode = permission_mode if permission_mode in PERMISSION_MODES \
         else DEFAULT_PERMISSION_MODE
     if _non_claude(backend) and page_mode == "plan":
@@ -10043,6 +10217,7 @@ def _set_mode(run_id: str, permission_mode: str) -> dict:
                          + _BACKEND_LABELS.get(backend, backend),
                 "reason": "unsupported", "backend": backend}
     cli_mode = _backend_mode(backend, PERMISSION_MODES[page_mode])
+    _write_risk_gate(run_dir, page_mode)
     if cli_mode != host.get("mode", ""):
         if backend == "opencode":
             # The mode is the injected config's `permission` block, fixed
@@ -10060,6 +10235,31 @@ def _set_mode(run_id: str, permission_mode: str) -> dict:
         _write_control_request(run_dir, "set_permission_mode", mode=cli_mode)
         _record_host_mode(run_dir, cli_mode)
     return {"ok": True, "mode": page_mode}
+
+
+RISK_GATE_FILE = "risky.json"
+
+
+def _write_risk_gate(run_dir: str, page_mode: str, cwd: str = "") -> None:
+    """Tell the approval path whether this run is in Ask-when-risky: a
+    `risky.json` of `{"cwd"}` in the run dir while it is, absent
+    otherwise. permission_server and every other agent's host read it per call
+    (the picker can change mid-session), so it is rewritten on every mode
+    change. `cwd` defaults to the one already on file / the run's own target."""
+    path = os.path.join(run_dir, RISK_GATE_FILE)
+    if page_mode != "risky":
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+        return
+    cwd = cwd or _run_cwd(run_dir)
+    if not cwd:
+        # Without a working directory nothing can be judged "inside" it: no
+        # gate, so every call cards, which is the strict side.
+        _write_risk_gate(run_dir, "")
+        return
+    _write_json_atomic(path, {"cwd": cwd})
 
 
 def _record_host_mode(run_dir: str, cli_mode) -> None:
@@ -10286,6 +10486,7 @@ def _send(run_id: str, message: str, read_dirs: str = "", model: str = "",
     # a resume has its id under `resumed_from` instead, which is the same
     # conversation. Whichever is present is the one the record belongs to.
     # (`meta` was read above, for the backend.)
+    permission_mode = _agent_roots.canonical_permission_mode(permission_mode)
     _record_settings(
         _run_own_session(run_dir, meta) or str(meta.get("resumed_from") or ""),
         model, effort, "",
@@ -18043,6 +18244,8 @@ def main(action: str = "start", file: str = "", message: str = "",
                        custom, secret)
     if action == "allow_denied":
         return _allow_denied(session_id, tool_use_id)
+    if action == "denied_risk":
+        return _denied_risk(session_id, tool_use_id)
     if action == "app_state":
         # `state` arrives as a JSON string, not a nested object: params reach
         # main() through the URL/param binder (str-shaped), and the snapshot is

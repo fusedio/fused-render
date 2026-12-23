@@ -187,7 +187,7 @@ POLL_INTERVAL = 0.15
 DECISION_WRITE_WINDOW = 2.0
 # Modes a card may switch the running session to. Mirrors SWITCHABLE_MODES in
 # agent.py; a test asserts the two agree. Never `bypassPermissions`.
-SWITCHABLE_MODES = frozenset({"acceptEdits", "auto"})
+SWITCHABLE_MODES = frozenset({"acceptEdits", "auto", "risky"})
 # The one tool whose card answers a question instead of approving a call (see
 # the module docstring for its wire). Its answer is model-visible tool input
 # that the PAGE authors, which is why it is validated below against the parked
@@ -754,7 +754,9 @@ def _permission_result(tool_name: str, tool_input: dict, decision: dict) -> dict
         # running session's permission mode. Re-validated here and not merely
         # trusted from the decision file, because this is the side that hands
         # the CLI its payload — an unlisted mode must never reach it.
-        if decision.get("mode") in SWITCHABLE_MODES:
+        # `risky` (Ask when risky) is no CLI mode: the CLI stays in `default`
+        # and agent.py re-points the gate file, so there is nothing to send.
+        if decision.get("mode") in SWITCHABLE_MODES and decision["mode"] != "risky":
             updates.append({
                 "type": "setMode",
                 "mode": decision["mode"],
@@ -945,6 +947,59 @@ def _breakout_policy(tool_name, tool_input, handoff_dir=None):
             "decisionClassification": "user_reject"}
 
 
+# ---- "Ask when risky" (D1805) --------------------------------------------------------
+# The mode runs the CLI in `default`, so every call that is not already allowed
+# reaches `_handle_approve`; `risky.json` beside the run's perm/ dir (written by
+# agent.py's `_write_risk_gate` for a risky chat, absent otherwise, re-read per
+# call because the picker can change mid-session) says whether to decide first
+# (`permission_policy.decide`) or to park a card as usual. Calls whose card is
+# a question, a plan, a secret or an expert approval are never decided for the user.
+_POLICY = None
+
+
+def _policy():
+    """`fused_render/permission_policy.py`, loaded by path (stdlib only, like this file)."""
+    global _POLICY
+    if _POLICY is None:
+        import importlib.util
+        path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                            "permission_policy.py")
+        spec = importlib.util.spec_from_file_location("fused_render_permission_policy", path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        _POLICY = mod
+    return _POLICY
+
+
+def _risk_gate() -> dict:
+    """`{"cwd"}` while this chat is in Ask-when-risky, else {}."""
+    try:
+        with open(os.path.join(os.path.dirname(PERM_DIR), "risky.json"), encoding="utf-8") as fh:
+            gate = json.load(fh)
+    except (OSError, ValueError):
+        return {}
+    return gate if isinstance(gate, dict) and isinstance(gate.get("cwd"), str) else {}
+
+
+def _risk_gated(tool_name: str) -> bool:
+    return not (tool_name in _NEVER_AUTO_ALLOWED
+                or tool_name in (CANVAS_OPEN_TOOL, EXPERT_CANVAS_CREATE, EXPERT_TASK_START)
+                or tool_name.split("__")[-1] == SECRET_TOOL
+                or tool_name.startswith("mcp__%s__expert_" % SERVER_NAME))
+
+
+def _risk_verdict(tool_name: str, tool_input: dict) -> dict:
+    """The policy's answer, or {} when the mode is off or does not apply. Never
+    raises: a failure is an ask."""
+    gate = _risk_gate()
+    if not gate or not _risk_gated(tool_name):
+        return {}
+    try:
+        return _policy().decide(tool_name, tool_input, cwd=gate["cwd"])
+    except Exception:  # noqa: BLE001 — never fail open
+        return {"action": "ask", "why": "unassessed", "severity": ""}
+
+
 def _handle_approve(args: dict) -> dict:
     tool_name = args.get("tool_name") or "(unknown tool)"
     tool_input = args.get("input")
@@ -975,7 +1030,31 @@ def _handle_approve(args: dict) -> dict:
         # what the user approved.
         tool_input = _create_input(tool_input)
 
+    verdict = _risk_verdict(tool_name, tool_input)
     req_id = _request_id()
+    if verdict.get("action") == "allow":
+        # Decided here: the call goes through with no card. A request and a
+        # decision are still written, carrying `auto` (the chip's note), so the
+        # page can say what happened; the decision goes first so a poll never
+        # sees the request open.
+        now = time.time()
+        _write_atomic(os.path.join(PERM_DIR, req_id + ".res.json"),
+                      {"decision": "allow", "scope": "once", "auto": verdict.get("note") or ""})
+        _write_atomic(os.path.join(PERM_DIR, req_id + ".req.json"), {
+            "id": req_id, "tool": tool_name, "input": tool_input,
+            "tool_use_id": args.get("tool_use_id") or "", "created_at": now,
+            "auto": verdict.get("note") or "",
+        })
+        return _text(_permission_result(tool_name, tool_input,
+                                        {"decision": "allow", "scope": "once"}))
+    if verdict.get("severity"):
+        # The severity the gate already paid for goes on the card at once; the
+        # summary is fetched for the card afterwards (agent.py `_risk_worker`).
+        try:
+            _write_atomic(os.path.join(PERM_DIR, req_id + ".risk.json"),
+                          {"severity": verdict["severity"]})
+        except OSError:
+            pass
     _write_atomic(os.path.join(PERM_DIR, req_id + ".req.json"), {
         "id": req_id,
         "tool": tool_name,
