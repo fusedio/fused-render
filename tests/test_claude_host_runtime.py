@@ -65,7 +65,7 @@ def test_host_code_copy_keeps_the_package_layout(agent):
         rel = os.path.relpath(host, pkg)
         assert os.path.isfile(os.path.join(root, rel)), backend
     for rel in ("claude_agent/agent.py", "templates/shared/appenv.py", "_wsl.py",
-                "permission_risk.py", "agent_backends/opencode_config.py"):
+                "permission_risk.py", "permission_policy.py", "agent_backends/opencode_config.py"):
         assert os.path.isfile(os.path.join(root, rel)), rel
     assert os.access(os.path.join(root, "claude_shell_prefix.sh"), os.X_OK)
     assert not [p for p in _tree(root) if "__pycache__" in p or p.endswith(".js")]

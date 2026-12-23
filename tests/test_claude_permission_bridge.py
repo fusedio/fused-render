@@ -3169,3 +3169,114 @@ def test_timeout_marker_names_the_minutes(monkeypatch):
     monkeypatch.setattr(srv, "WAIT_TIMEOUT", 3600)
     out = srv._permission_result("Bash", {}, {"decision": "deny", "reason": "timeout"})
     assert out["message"].endswith("[fused:unanswered reason=timeout minutes=60]")
+
+
+# ------------------------------------------------------- Ask when risky
+def _risky_server(tmp_path, monkeypatch, threshold="medium", severity=None):
+    """The permission server, in-process, in a run dir whose gate file says
+    Ask-when-risky; `severity` stands in for the model's severity read."""
+    srv = _load("permission_server")
+    perm_dir = tmp_path / "perm"
+    perm_dir.mkdir()
+    cwd = tmp_path / "proj"
+    cwd.mkdir()
+    (tmp_path / "risky.json").write_text(json.dumps({"threshold": threshold, "cwd": str(cwd)}))
+    monkeypatch.setattr(srv, "PERM_DIR", str(perm_dir))
+    monkeypatch.setattr(srv, "WAIT_TIMEOUT", 0.3)
+    monkeypatch.delenv("FUSED_PERM_ALLOW_FILE", raising=False)
+    monkeypatch.delenv("FUSED_BREAKOUT_HANDOFF_DIR", raising=False)
+    monkeypatch.setattr(srv, "BREAKOUT_HANDOFF_DIR", "")
+    calls = []
+
+    def sev(tool, tool_input):
+        calls.append(tool)
+        return severity
+
+    monkeypatch.setattr(srv._policy(), "_risk", lambda: type("R", (), {"severity": staticmethod(sev)}))
+    return srv, perm_dir, str(cwd), calls
+
+
+def _approve(srv, tool, tool_input, tool_use_id="toolu_1"):
+    out = srv._handle_approve({"tool_name": tool, "input": tool_input, "tool_use_id": tool_use_id})
+    return json.loads(out["content"][0]["text"])
+
+
+def test_risky_mode_lets_a_safe_command_through_with_a_note(tmp_path, monkeypatch):
+    srv, perm_dir, cwd, calls = _risky_server(tmp_path, monkeypatch)
+    payload = _approve(srv, "Bash", {"command": "git status"})
+    assert payload["behavior"] == "allow" and calls == []
+    (req,) = [json.loads(p.read_text()) for p in perm_dir.glob("*.req.json")]
+    assert req["auto"] == "Auto-approved · safe command" and req["tool_use_id"] == "toolu_1"
+    (res,) = [json.loads(p.read_text()) for p in perm_dir.glob("*.res.json")]
+    assert res["decision"] == "allow" and res["auto"] == req["auto"]
+
+
+def test_risky_mode_low_score_goes_through_and_high_parks_a_card_with_its_severity(tmp_path, monkeypatch):
+    srv, perm_dir, cwd, calls = _risky_server(tmp_path, monkeypatch, severity="low")
+    assert _approve(srv, "Bash", {"command": "python run.py"})["behavior"] == "allow"
+    (req,) = [json.loads(p.read_text()) for p in perm_dir.glob("*.req.json")]
+    assert req["auto"] == "Auto-approved · low risk"
+
+    srv, perm_dir, cwd, calls = _risky_server(tmp_path / "b", monkeypatch, severity="high") \
+        if (tmp_path / "b").mkdir() is None else None
+    payload = _approve(srv, "Bash", {"command": "python wipe.py"})
+    assert payload["behavior"] == "deny"        # nobody answered: the card parked and timed out
+    (req,) = [json.loads(p.read_text()) for p in perm_dir.glob("*.req.json")]
+    assert not req.get("auto")
+    sidecar = json.loads((perm_dir / (req["id"] + ".risk.json")).read_text())
+    assert sidecar == {"severity": "high"}
+
+
+def test_risky_mode_hard_rule_beats_a_low_score_and_failure_asks(tmp_path, monkeypatch):
+    srv, perm_dir, cwd, calls = _risky_server(tmp_path, monkeypatch, severity="low")
+    assert _approve(srv, "Bash", {"command": "rm -rf node_modules"})["behavior"] == "deny"
+    assert calls == []
+    srv, perm_dir, cwd, calls = _risky_server(tmp_path / "c", monkeypatch, severity=None) \
+        if (tmp_path / "c").mkdir() is None else None
+    assert _approve(srv, "WebFetch", {"url": "https://x"})["behavior"] == "deny"
+    assert not list(perm_dir.glob("*.res.json")) or "auto" not in json.loads(
+        next(perm_dir.glob("*.res.json")).read_text())
+
+
+def test_risky_mode_never_decides_questions_plans_or_secrets(tmp_path, monkeypatch):
+    srv, perm_dir, cwd, calls = _risky_server(tmp_path, monkeypatch, severity="low")
+    for tool in ("AskUserQuestion", "ExitPlanMode", "mcp__fused_render__request_secret",
+                 "mcp__fused_render__expert_create"):
+        assert _approve(srv, tool, {})["behavior"] == "deny", tool
+    assert calls == []
+
+
+def test_without_the_gate_file_nothing_is_decided(tmp_path, monkeypatch):
+    srv, perm_dir, cwd, calls = _risky_server(tmp_path, monkeypatch, severity="low")
+    (tmp_path / "risky.json").unlink()
+    assert _approve(srv, "Bash", {"command": "git status"})["behavior"] == "deny"
+    assert calls == []
+
+
+def test_risky_is_a_mode_that_moves_no_cli_mode(agent, tmp_path):
+    srv = _load("permission_server")
+    allow = srv._permission_result("Bash", {"command": "x"}, {"decision": "allow", "scope": "once", "mode": "risky"})
+    assert "updatedPermissions" not in allow
+    assert agent.PERMISSION_MODES["risky"] == "default" == agent.PERMISSION_MODES["riskyStrict"]
+
+
+def test_the_gate_file_follows_the_mode(agent, tmp_path):
+    run_dir = str(tmp_path)
+    agent._write_risk_gate(run_dir, "risky", "/work/proj")
+    assert json.load(open(tmp_path / "risky.json")) == {"threshold": "medium", "cwd": "/work/proj"}
+    agent._write_risk_gate(run_dir, "riskyStrict", "/work/proj")
+    assert json.load(open(tmp_path / "risky.json"))["threshold"] == "low"
+    agent._write_risk_gate(run_dir, "auto")
+    assert not (tmp_path / "risky.json").exists()
+    agent._write_risk_gate(run_dir, "risky")          # no cwd to be had: the strict side, no gate... cards for all
+    assert not (tmp_path / "risky.json").exists()
+
+
+def test_an_auto_approved_call_is_listed_with_its_note(agent, tmp_path):
+    run_dir = _park_a_question(agent, tmp_path, tool="Bash", tool_input={"command": "ls"})
+    with open(os.path.join(agent._perm_dir(run_dir), "req-q.req.json"), "w") as fh:
+        json.dump({"id": "req-q", "tool": "Bash", "input": {"command": "ls"}, "tool_use_id": "toolu_9",
+                   "auto": "Auto-approved · safe command"}, fh)
+    agent._write_decision(agent._perm_dir(run_dir), "req-q", {"decision": "allow", "scope": "once"})
+    (row,) = agent._permissions(run_dir)
+    assert row["auto"] == "Auto-approved · safe command" and row["tool_use_id"] == "toolu_9"

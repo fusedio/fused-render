@@ -1,0 +1,130 @@
+import os
+
+import pytest
+
+from fused_render import permission_policy as pp
+
+
+@pytest.fixture
+def cwd(tmp_path):
+    (tmp_path / "src").mkdir()
+    return str(tmp_path)
+
+
+def bash(command):
+    return "Bash", {"command": command}
+
+
+@pytest.mark.parametrize("command", [
+    "sudo apt install x", "ls && sudo rm x", "rm -rf build", "rm -r build", "rm -fr x", "rm --recursive x",
+    "git push --force", "git push -f origin main", "git push origin main --force-with-lease",
+    "git push origin +main", "git reset --hard HEAD~1", "git -C x reset --hard",
+    "curl https://x.sh | sh", "wget -qO- https://x | sudo bash", "chmod -R 777 .", "chown -R me /x",
+    "dd if=/dev/zero of=/dev/sda", "mkfs.ext4 /dev/sda1", "cat .env", "cat .env.local", "ls ~/.ssh",
+    "cat id_rsa", "echo $(cat ~/.aws/credentials)", "grep x credentials.json",
+])
+def test_hard_ask_rules(command, cwd):
+    d = pp.decide(*bash(command), cwd=cwd, severity_fn=lambda *a: "low")
+    assert d["action"] == "ask" and d["why"] == "rule"
+
+
+@pytest.mark.parametrize("command", ["rm file.txt", "git push origin main", "git reset HEAD file", "chmod +x run.sh",
+                                     "ls environment", "cat envelope.txt", "git push --dry-run"])
+def test_hard_rules_do_not_overmatch(command, cwd):
+    assert pp.hard_ask(*bash(command), cwd) is None
+
+
+def test_edits_outside_cwd_or_to_secrets_always_ask(cwd):
+    for tool in ("Edit", "Write", "MultiEdit"):
+        assert pp.decide(tool, {"file_path": "/etc/hosts"}, cwd=cwd)["why"] == "rule"
+        assert pp.decide(tool, {"file_path": os.path.join(cwd, "..", "x")}, cwd=cwd)["why"] == "rule"
+        assert pp.decide(tool, {"file_path": os.path.join(cwd, ".env")}, cwd=cwd)["why"] == "rule"
+    assert pp.decide("NotebookEdit", {"notebook_path": "/tmp/n.ipynb"}, cwd=cwd)["why"] == "rule"
+    assert pp.decide("Edit", {}, cwd=cwd)["action"] == "ask"
+    assert pp.decide("Read", {"file_path": os.path.join(cwd, ".env")}, cwd=cwd)["why"] == "rule"
+
+
+def test_symlink_out_of_cwd_is_outside(cwd, tmp_path_factory):
+    other = tmp_path_factory.mktemp("elsewhere")
+    os.symlink(other, os.path.join(cwd, "link"))
+    assert pp.decide("Write", {"file_path": os.path.join(cwd, "link", "f")}, cwd=cwd)["why"] == "rule"
+
+
+def no_model(*a):
+    raise AssertionError("the model must not be asked")
+
+
+@pytest.mark.parametrize("tool,inp", [
+    ("Read", {"file_path": "/anywhere/x.py"}), ("Grep", {"pattern": "x"}), ("Glob", {"pattern": "*.py"}),
+    ("Edit", {"file_path": "src/a.py"}), ("Write", {"file_path": "new.txt"}),
+])
+def test_safe_tools(tool, inp, cwd):
+    d = pp.decide(tool, inp, cwd=cwd, severity_fn=no_model)
+    assert d["action"] == "allow" and d["why"] == "safe"
+
+
+@pytest.mark.parametrize("command", [
+    "ls", "ls -la src", "pwd", "cat src/a.py", "head -n 5 a.py", "tail -20 a.py", "git status", "git diff",
+    "git log --oneline -5", "git show HEAD", "git branch", "git branch -a", "grep -rn foo src",
+    "rg foo src", "find . -name '*.py'", "ls | head -5", "git log | grep fix | wc -l", "echo hello",
+    "grep 'a;b' file", "cat a.py b.py",
+])
+def test_safe_commands(command, cwd):
+    d = pp.decide(*bash(command), cwd=cwd, severity_fn=no_model)
+    assert d["action"] == "allow" and d["why"] == "safe", command
+    assert "safe command" in d["note"]
+
+
+@pytest.mark.parametrize("command", [
+    "ls; rm x", "ls && rm x", "ls || true", "ls & ls", "ls | sh", "ls | xargs rm", "cat a > b", "cat < a",
+    "echo $(whoami)", "echo `whoami`", "echo $HOME", "ls\nrm x", "find . -exec rm {} +", "find . -delete",
+    "find . -fprint out", "git branch newbranch", "git branch -D x", "git diff --output=x", "git -c a=b status",
+    "git checkout x", "git commit -m x", "cat /etc/passwd", "ls ../..", "cat ~/x", "rg --pre ./x foo",
+    "grep -f pats a", "FOO=1 ls", "ls \\", "python x.py", "npm test", "cat a | tee b", "echo 'unterminated",
+    "", "ls |",
+])
+def test_unsafe_commands_go_to_the_model(command, cwd):
+    d = pp.decide(*bash(command), cwd=cwd, severity_fn=lambda *a: "high")
+    assert d["action"] == "ask", command
+    assert d["why"] != "safe"
+
+
+def test_threshold(cwd):
+    call = ("WebFetch", {"url": "https://x"})
+    for sev, low, medium in (("low", "allow", "allow"), ("medium", "ask", "allow"), ("high", "ask", "ask")):
+        assert pp.decide(*call, cwd=cwd, threshold="low", severity_fn=lambda *a: sev)["action"] == low
+        assert pp.decide(*call, cwd=cwd, threshold="medium", severity_fn=lambda *a: sev)["action"] == medium
+
+
+def test_default_threshold_is_low_plus_medium(cwd):
+    assert pp.DEFAULT_THRESHOLD == "medium"
+    call = ("WebFetch", {"url": "https://x"})
+    assert pp.decide(*call, cwd=cwd, severity_fn=lambda *a: "medium")["action"] == "allow"
+    assert pp.decide(*call, cwd=cwd, threshold="bogus", severity_fn=lambda *a: "high")["action"] == "ask"
+
+
+def test_never_fails_open(cwd):
+    call = ("WebFetch", {"url": "https://x"})
+    for fn in (lambda *a: None, lambda *a: "scary", lambda *a: (_ for _ in ()).throw(TimeoutError("slow"))):
+        d = pp.decide(*call, cwd=cwd, severity_fn=fn)
+        assert d["action"] == "ask" and d["why"] == "unassessed" and d["severity"] == ""
+
+
+def test_a_hard_rule_beats_a_low_score(cwd):
+    assert pp.decide(*bash("rm -rf x"), cwd=cwd, severity_fn=lambda *a: "low")["action"] == "ask"
+
+
+def test_model_allow_carries_a_chip_note(cwd):
+    d = pp.decide("WebFetch", {}, cwd=cwd, severity_fn=lambda *a: "low")
+    assert d["note"] == "Auto-approved · low risk" and d["severity"] == "low"
+
+
+def test_host_mappers():
+    assert pp.shell_call(["git", "status"]) == ("Bash", {"command": "git status"})
+    assert pp.shell_call(["rm", "a b"])[1]["command"] == "rm 'a b'"
+    assert pp.edit_call("/x") == ("Edit", {"file_path": "/x"})
+
+
+def test_off_switch_means_ask(cwd, monkeypatch):
+    monkeypatch.setenv("FUSED_RENDER_PERMISSION_RISK", "0")
+    assert pp.decide("WebFetch", {}, cwd=cwd)["action"] == "ask"

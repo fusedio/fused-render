@@ -580,8 +580,18 @@ def _exact_rule_content(tool_name: str, tool_input: dict):
 #               call after the fact, `_allow_denied`). It is a broader opt-in,
 #               NOT a blanket one — bypassPermissions is deliberately not
 #               offered
+#   risky       "Ask when risky" (`riskyStrict`: the stricter threshold). The
+#               CLI runs in `default` like `prompt`, so every call not already
+#               allowed reaches the approve tool; `_write_risk_gate` tells the
+#               approve tool (and each other agent's host) to decide first
+#               (permission_policy.decide) and park a card only for what it
+#               will not let through. The CLI-wire mode is `default`, so a
+#               switch between `prompt` and `risky` sends no control request.
 PERMISSION_MODES = {"plan": "plan", "prompt": "default",
-                    "acceptEdits": "acceptEdits", "auto": "auto"}
+                    "acceptEdits": "acceptEdits", "auto": "auto",
+                    "risky": "default", "riskyStrict": "default"}
+#: The Ask-when-risky modes and the highest severity each lets through unasked.
+RISKY_THRESHOLDS = {"risky": "medium", "riskyStrict": "low"}
 DEFAULT_PERMISSION_MODE = "prompt"
 
 
@@ -607,7 +617,7 @@ def _non_claude(backend: str) -> bool:
 # tightening mid-turn is what the picker is for, and `bypassPermissions` is not
 # here for the same reason it is absent from the picker — the goal is having
 # Claude evaluate the request, not having nobody evaluate it.
-SWITCHABLE_MODES = frozenset({"acceptEdits", "auto"})
+SWITCHABLE_MODES = frozenset({"acceptEdits", "auto", "risky"})
 
 #: The modes a card's "Allow, and accept edits" / "Allow, and stop asking"
 #: really moves a LIVE session into, per backend: Claude (permission_server's
@@ -618,8 +628,8 @@ SWITCHABLE_MODES = frozenset({"acceptEdits", "auto"})
 #: mode the session is really in — without it, picking Ask after "…stop
 #: asking" read as "no change" and the session kept auto-approving.
 _CARD_MODE_MOVES = {
-    "claude": SWITCHABLE_MODES, "gemini": SWITCHABLE_MODES,
-    "cursor": SWITCHABLE_MODES,
+    "claude": SWITCHABLE_MODES, "gemini": SWITCHABLE_MODES - {"risky"},
+    "cursor": SWITCHABLE_MODES - {"risky"},
     "codex": frozenset({"auto"}), "copilot": frozenset({"auto"}),
 }
 
@@ -4018,6 +4028,9 @@ def _permissions(run_dir: str) -> list:
             # call — `_close_abandoned`), "cancelled" (Stop), "timeout" (the
             # permission server gave up). "" on a click, and on every allow.
             "reason": str(res.get("reason") or ""),
+            # Ask-when-risky let this call through without a card: the note its
+            # chip shows ("Auto-approved · low risk"). "" for every card a person answered.
+            "auto": str(req.get("auto") or ""),
             # The model's read of the call (`_risk_fields`): never waited for here.
             **_risk_fields(perm_dir, req["id"], str(req.get("tool") or ""),
                            req.get("input") if isinstance(req.get("input"), dict) else {},
@@ -4513,7 +4526,8 @@ def _decide(run_id: str, request_id: str, decision: str, scope: str,
         # unrecognised one is dropped, never passed through to the CLI.
         # A question card is excluded by tool, not by trusting it not to ask:
         # answering a question says nothing about how much to auto-approve.
-        if verdict == "allow" and mode in SWITCHABLE_MODES and tool != ANSWERABLE_TOOL:
+        if verdict == "allow" and mode in SWITCHABLE_MODES and tool != ANSWERABLE_TOOL \
+                and not (mode == "risky" and _non_claude(_run_backend(run_dir))):
             payload["mode"] = mode
         if verdict == "deny" and tool == PLAN_TOOL:
             # "Keep planning": the one deny that carries a message of its own, so
@@ -4561,6 +4575,10 @@ def _decide(run_id: str, request_id: str, decision: str, scope: str,
     if not res.get("decision"):
         return {"error": "could not record that decision"}
     moved = res.get("mode") if res.get("decision") == "allow" else None
+    if moved:
+        # Any landed move re-points the gate: out of Ask-when-risky into
+        # acceptEdits/auto clears it, a move into it writes it.
+        _write_risk_gate(run_dir, moved)
     if moved in _CARD_MODE_MOVES.get(_run_backend(run_dir), ()):
         _record_host_mode(run_dir, _backend_mode(_run_backend(run_dir),
                                                  PERMISSION_MODES[moved]))
@@ -7545,7 +7563,7 @@ def _stable_python() -> str:
 #: `templates/shared`, and the three files `agent.py` loads by path from outside
 #: those folders.
 _HOST_CODE_DIRS = ("claude_agent", os.path.join("templates", "shared"))
-_HOST_CODE_FILES = ("_wsl.py", "permission_risk.py", "claude_shell_prefix.sh",
+_HOST_CODE_FILES = ("_wsl.py", "permission_risk.py", "permission_policy.py", "claude_shell_prefix.sh",
                     os.path.join("agent_backends", "opencode_config.py"))
 
 #: Stdlib folders a host never imports (left out of the interpreter copy).
@@ -8605,6 +8623,7 @@ def _start(file: str, message: str, session_id: str, model: str,
     mode = permission_mode if permission_mode in PERMISSION_MODES \
         else DEFAULT_PERMISSION_MODE
     cli_mode = _backend_mode(backend, PERMISSION_MODES[mode])
+    _write_risk_gate(run_dir, mode, _workdir(file))
 
     # THE SESSION THIS TURN RUNS IN, KNOWN BEFORE THE CLI IS EVEN SPAWNED.
     #
@@ -10068,6 +10087,7 @@ def _set_mode(run_id: str, permission_mode: str) -> dict:
                          + _BACKEND_LABELS.get(backend, backend),
                 "reason": "unsupported", "backend": backend}
     cli_mode = _backend_mode(backend, PERMISSION_MODES[page_mode])
+    _write_risk_gate(run_dir, page_mode)
     if cli_mode != host.get("mode", ""):
         if backend == "opencode":
             # The mode is the injected config's `permission` block, fixed
@@ -10085,6 +10105,37 @@ def _set_mode(run_id: str, permission_mode: str) -> dict:
         _write_control_request(run_dir, "set_permission_mode", mode=cli_mode)
         _record_host_mode(run_dir, cli_mode)
     return {"ok": True, "mode": page_mode}
+
+
+RISK_GATE_FILE = "risky.json"
+
+
+def _write_risk_gate(run_dir: str, page_mode: str, cwd: str = "") -> None:
+    """Tell the approval path whether this run is in Ask-when-risky: a
+    `risky.json` of `{"threshold", "cwd"}` in the run dir while it is, absent
+    otherwise. permission_server and every other agent's host read it per call
+    (the picker can change mid-session), so it is rewritten on every mode
+    change. `cwd` defaults to the one already on file / the run's own target."""
+    path = os.path.join(run_dir, RISK_GATE_FILE)
+    threshold = RISKY_THRESHOLDS.get(page_mode)
+    if threshold is None:
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+        return
+    if not cwd:
+        try:
+            with open(os.path.join(run_dir, "meta.json"), encoding="utf-8") as fh:
+                cwd = _workdir(str(json.load(fh).get("file") or ""))
+        except (OSError, ValueError, AttributeError):
+            cwd = ""
+    if not cwd:
+        # Without a working directory nothing can be judged "inside" it: no
+        # gate, so every call cards, which is the strict side.
+        _write_risk_gate(run_dir, "")
+        return
+    _write_json_atomic(path, {"threshold": threshold, "cwd": cwd})
 
 
 def _record_host_mode(run_dir: str, cli_mode) -> None:
