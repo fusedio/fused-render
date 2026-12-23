@@ -8653,10 +8653,9 @@ function ChatBody(props: ChatBodyProps) {
             {...card}
             name={name}
             // ON A WEB TAB (D1742): the site under the profile's name, not
-            // its folder's path, and the plain placeholder — Claude is told
-            // the profile and the site, it does not see the page.
+            // its folder's path, and "about this page".
             {...(homeWeb ? (homeWeb.site ? { path: homeWeb.site } : {}) : file ? { path: file } : {})}
-            placeholder={homePlaceholderFor(homeWeb ? "" : pane.noun, agentLabel(chatBackend))}
+            placeholder={homePlaceholderFor(homeWeb ? "page" : pane.noun, agentLabel(chatBackend))}
             recent={recent}
             {...(homeCut ? { split: homeCut, splitRows: recentWide } : {})}
             onOpenSession={onOpenSession}
