@@ -3752,14 +3752,6 @@ export function projectFilterOptions(tasks: Task[]): string[] {
   ]);
 }
 
-/** Which Project entry a row's chip stands for: the one the filter holds (its
- *  site's, else its folder's), else its site, else its folder (D1816). */
-export function chipProject(task: Task, chosen: readonly string[]): string {
-  const site = taskSite(task);
-  if (!site) return task.project;
-  return !chosen.includes(site) && chosen.includes(task.project) ? task.project : site;
-}
-
 /**
  * DOES THIS FOLDER ANSWER WHAT WAS TYPED — the project filter's own search, and
  * a search box narrowing a list this page already holds.

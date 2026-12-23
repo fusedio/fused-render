@@ -146,7 +146,6 @@ import {
   parseLaneChoices,
   parseListMemory,
   projectMatches,
-  chipProject,
   projectFilterOptions,
   projectName,
   projectOptions,
@@ -7869,12 +7868,5 @@ describe("a web chat's site in the Project filter (D1816)", () => {
     expect(kept([dir])).toEqual(["g", "gone", "r1", "r2"]);
     expect(kept([site("reddit.com")])).toEqual(["r1", "r2"]);
     expect(kept([site("github.com"), "/me/code"])).toEqual(["code", "g"]);
-  });
-
-  it("the row's chip presses its site, or the profile the filter already holds", () => {
-    expect(chipProject(rows[0]!, [])).toBe(site("reddit.com"));
-    expect(chipProject(rows[0]!, [dir])).toBe(dir);
-    expect(chipProject(rows[0]!, [dir, site("reddit.com")])).toBe(site("reddit.com"));
-    expect(chipProject(rows[5]!, [])).toBe("/me/code");
   });
 });

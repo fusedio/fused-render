@@ -15982,8 +15982,7 @@ nothing of this section is drawn.
   running, blocked and unread chats still show from anywhere. ELSEWHERE THE
   SAME: the Tasks page's Project filter lists, right after a profile, each
   of its sites that has a chat ("Personal / reddit.com"; the profile's own
-  entry keeps all its chats), and a List row's chip says the same and
-  filters to that site. ← and Archive of a web chat open its profile's home
+  entry keeps all its chats). ← and Archive of a web chat open its profile's home
   with its site's chats first (`web_site` in the panel's address), until the
   tab on screen moves; with the site's file gone, the plain profile's
   (D1816).
