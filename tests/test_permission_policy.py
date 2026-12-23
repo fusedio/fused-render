@@ -934,3 +934,18 @@ def test_a_wrapper_named_by_a_non_system_path_is_unseen(cwd, tmp_path, command):
 def test_a_wrapper_named_by_a_system_path_is_still_peeled(cwd, command):
     d, _ = _seen_by_model(cwd, command)
     assert d.get("unseen") is None, (command, d)
+
+
+@pytest.mark.parametrize("head", ["#!/bin/sh", "#!/usr/bin/env bash", "# a note", "echo a#b\n# tail"])
+def test_a_shell_comment_or_shebang_is_not_a_command(cwd, tmp_path, head):
+    (tmp_path / "ok.sh").write_text(head + "\necho hello\n")
+    d, shown = _seen_by_model(cwd, "bash ok.sh")
+    assert d["action"] == "allow" and "echo hello" in shown[0] and head.split("\n")[0] in shown[0], d
+
+
+def test_a_hash_inside_a_word_or_quotes_is_not_a_comment(cwd, tmp_path):
+    (tmp_path / "x.sh").write_text("echo a#b 'c # d' \"e # f\" $# ${#x}; rm -rf build # gone\n")
+    d, shown = _ask_rule(cwd, "bash x.sh")
+    assert d["why"] == "rule", d
+    (tmp_path / "y.sh").write_text("echo 'x\n# not a comment' ; rm -rf build\n")
+    assert _ask_rule(cwd, "bash y.sh")[0]["why"] == "rule"

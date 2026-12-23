@@ -1205,8 +1205,36 @@ def _segment(seen: _Seen, argv: list, depth: int) -> None:
         _tests(seen, name)
 
 
+def _strip_comments(text: str) -> str:
+    """`text` without its shell comments (a `#` that starts a word, outside quotes)."""
+    out, quote, i = [], "", 0
+    while i < len(text):
+        ch = text[i]
+        if quote:
+            if ch == "\\" and quote == '"' and i + 1 < len(text):
+                out.append(ch)
+                i += 1
+                ch = text[i]
+            elif ch == quote:
+                quote = ""
+        elif ch == "\\" and i + 1 < len(text):
+            out.append(ch)
+            i += 1
+            ch = text[i]
+        elif ch in "'\"":
+            quote = ch
+        elif ch == "#" and (not out or out[-1] in " \t\n;&|("):
+            while i < len(text) and text[i] != "\n":
+                i += 1
+            continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
 def _words(text: str) -> list:
     """The command split into one argv per simple command."""
+    text = _strip_comments(text)
     text = text.replace("$(MAKE)", "make").replace("${MAKE}", "make")
     text = text.replace("$(", " ; ").replace("`", " ; ").replace("\n", " ; ")
     try:
