@@ -73,8 +73,8 @@ test("only a picker's own types are laid over the page, and a select is cut to s
 });
 
 test("a link and a copy are taken only in the shape they should have", () => {
-  expect(pointedOf({ href: "javascript:alert(1)", sel: 5, edit: "yes" })).toEqual({ href: null, sel: "", edit: false });
-  expect(pointedOf({ href: "https://example.com/", sel: "a", edit: true })).toEqual({ href: "https://example.com/", sel: "a", edit: true });
+  expect(pointedOf({ href: "javascript:alert(1)", sel: 5, edit: "yes" })).toEqual({ href: null, sel: "", edit: false, long: false });
+  expect(pointedOf({ href: "https://example.com/", sel: "a", edit: true })).toEqual({ href: "https://example.com/", sel: "a", edit: true, long: false });
   expect(copiedOf({ n: 2, text: "hi" })).toEqual({ n: 2, text: "hi", long: false });
   expect(copiedOf({ n: "2", text: "hi" })).toBeNull();
 });
@@ -84,4 +84,8 @@ test("a selection is known whole, too long, or not known", () => {
   expect(selectionOf({ long: true, t: "" })?.long).toBe(true);
   expect(selectionOf({ long: false, t: "x".repeat(MAX_COPY + 1) })?.long).toBe(true);
   for (const lost of [null, undefined, "text", { long: false }]) expect(selectionOf(lost)).toBeNull();
+});
+
+test("a right-click's selection too long to copy is said to be, never cut short", () => {
+  expect(pointedOf({ href: null, sel: "", edit: false, long: true })).toEqual({ href: null, sel: "", edit: false, long: true });
 });

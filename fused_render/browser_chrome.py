@@ -31,6 +31,14 @@ THE SHAPE. Nothing of the protocol is new; only who enacts it is:
   menus sit above it by ordinary stacking and the native hosts' holes, dim
   and block do nothing here.
 
+A PAGE WITH NO WINDOW. A reload of the window, or its socket dropping, leaves
+its pages for the window that comes in its place: `PARK_S`, and for tabs not
+drawn there yet `LEFT_S`, both counted once from when the page first lost its
+window. Until it is drawn again such a page is FROZEN (`Page.freeze`): no
+sound, no script, no timer; what it had already asked the network for, and a
+shared or service worker of its site, may still run. A tab closed before it was
+drawn ends its page at once (`ChromeTabs._drop`).
+
 THREADS. Everything but frames runs on ONE thread (`Loop`), as the controller
 expects. Each Chrome has a reader thread; it hands every event to the loop,
 and a screencast frame straight to the viewers.
@@ -120,8 +128,8 @@ MAX_ASKS = 8
 #: A window that went (its page was reloaded, its socket dropped) leaves its
 #: tabs' pages alive this long for the one that comes in its place…
 PARK_S = 10.0
-#: …and those of tabs not shown there yet, which are drawn when they are, this
-#: long after it came.
+#: …and those of tabs not shown there yet this long. Never again from the start:
+#: a second reload adds nothing.
 LEFT_S = 600.0
 #: How long the end of one Chrome is waited for: asked, asked again, ended.
 STOP_WAIT_S = 30.0
@@ -288,7 +296,9 @@ def _command_lines() -> list[tuple[int, str]] | None:
                 continue
         return out
     if sys.platform == "win32":
-        cmd = ["powershell", "-NoProfile", "-NonInteractive", "-Command",
+        # Never by its bare name: Windows looks in the current folder first.
+        cmd = [os.path.join(os.environ.get("SystemRoot") or r"C:\Windows", "System32", "WindowsPowerShell", "v1.0",
+                            "powershell.exe"), "-NoProfile", "-NonInteractive", "-Command",
                "[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-CimInstance Win32_Process -Filter "
                "\"CommandLine LIKE '%--user-data-dir=%'\" -ErrorAction Stop | "
                "ForEach-Object { \"$($_.ProcessId) $($_.CommandLine)\" }"]
@@ -296,7 +306,10 @@ def _command_lines() -> list[tuple[int, str]] | None:
         cmd = ["/bin/ps", "-axww", "-o", "pid=,command="]
     try:
         got = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=15,
-                             close_fds=False)
+                             close_fds=False,
+                             # An app started from Finder has no locale, and `ps` then spells an accented
+                             # folder in escapes.
+                             env={**os.environ, "LC_ALL": "en_US.UTF-8"})
     except (OSError, subprocess.SubprocessError):
         return None
     if got.returncode:
@@ -313,7 +326,29 @@ def holders(profile: str) -> list[int] | None:
         return None
     # `launch_args` always puts another switch after it; Windows quotes one with a space in it.
     mine = re.compile(r'(^|[\s"])--user-data-dir=' + re.escape(profile) + r'"?(\s+--|\s*$)')
-    return [pid for pid, line in rows if pid != os.getpid() and " --type=" not in line and mine.search(line)]
+    return [pid for pid, line in rows
+            if pid != os.getpid() and " --type=" not in line and mine.search(line) and _is_browser(line)]
+
+
+def _is_browser(line: str) -> bool:
+    """Is the program of this command line a browser, not something that only
+    names one (a shell, a `grep`)? What stands before its first switch."""
+    program = line.split(" --", 1)[0].strip().strip('"')
+    ours = bots_browser.found_chrome()
+    if ours and re.match(r'"?' + re.escape(ours) + r'"?(\s|$)', line):
+        return True
+    name = re.split(r"[/\\]", program)[-1]
+    return bool(re.search(r"chrome|chromium|edge|brave", name, re.I)) and (os.path.isfile(program) or " /" not in program)
+
+
+def _gone(pid: int) -> bool:
+    try:
+        _platform.probe_pid(pid)
+        return False
+    except ProcessLookupError:
+        return True
+    except OSError:
+        return False
 
 
 def _end(pid: int) -> None:
@@ -414,6 +449,15 @@ class TabsProcess(bots_browser.BrowserProcess):
         except Exception:  # noqa: BLE001 — nobody answers there
             return False
 
+    def _recorded(self) -> list[int]:
+        out = [(self.session() or {}).get("pid")]
+        try:
+            with open(self.pid_path, encoding="utf-8") as fh:
+                out.append(int(fh.read()))
+        except (OSError, ValueError):
+            pass
+        return [p for p in out if isinstance(p, int) and p > 0]
+
     def left_traces(self) -> bool:
         return os.path.exists(self.session_path) or os.path.exists(self.pid_path)
 
@@ -424,11 +468,18 @@ class TabsProcess(bots_browser.BrowserProcess):
         where nothing says one was started."""
         with self.lock:
             named = self.left_traces()
+            own = self._proc  # forgotten by `stop`
+            pids = self._recorded()
             if self.answers() or (self._proc is not None and self._proc.poll() is None):
                 self.stop(seal=False)
             if not named and not sure:
                 return True
             held = holders(self.profile)
+            if held is None and ((own is not None and own.poll() is not None) or all(_gone(p) for p in pids)):
+                # The system will not list its processes (PowerShell can be
+                # forbidden): this server saw its own end, or every process
+                # ever recorded here is gone.
+                held = []
             for pid in held or ():
                 logger.info("browser tabs: a Chrome left on %s is ended (pid %d)", os.path.basename(self.data_dir), pid)
                 _end(pid)
@@ -676,6 +727,14 @@ PAGE_SCRIPT = r"""(() => {
 })()"""
 
 
+# Freezing a page pauses what it plays for good: what was playing is remembered,
+# and goes on with the page.
+PLAYING = """(() => { const k = Symbol.for("fused.playing");
+  window[k] = [...document.querySelectorAll("video,audio")].filter((m) => !m.paused); })()"""
+PLAY_AGAIN = """(() => { const k = Symbol.for("fused.playing"), was = window[k] || [];
+  delete window[k]; for (const m of was) if (m.paused) m.play().catch(() => {}); })()"""
+
+
 # ---- one tab ---------------------------------------------------------------------------
 
 class Page:
@@ -703,6 +762,8 @@ class Page:
         self.gone = False
         self.shown = False
         self.casting = False
+        self.frozen = False
+        self.lone_since: float | None = None  # when it first lost its window, while it has none
         self.size: tuple[int, int] | None = None
         self.applied: tuple | None = None
         self.resizing = False
@@ -937,6 +998,28 @@ class Page:
         self.call("Page.startScreencast", {"format": "jpeg", "quality": JPEG_QUALITY, "maxWidth": 2 * MAX_SLOT,
                                            "maxHeight": 2 * MAX_SLOT, "everyNthFrame": 1})
 
+    def freeze(self) -> None:
+        """No window draws this page now: nothing of it is heard or runs until
+        one does again (`thaw`). A page is only ever frozen hidden, and the
+        focus emulation is what keeps it visible (measured, Chrome 159)."""
+        self.hide()
+        if self.frozen or self.session is None:
+            return
+        self.frozen = True
+        for sid in (self.session, *self.children):
+            self.call("Runtime.evaluate", {"expression": PLAYING}, session=sid)
+        self.call("Emulation.setFocusEmulationEnabled", {"enabled": False})
+        self.call("Page.setWebLifecycleState", {"state": "frozen"})
+
+    def thaw(self) -> None:
+        if not self.frozen:
+            return
+        self.frozen = False
+        self.call("Page.setWebLifecycleState", {"state": "active"})
+        self.call("Emulation.setFocusEmulationEnabled", {"enabled": True})
+        for sid in (self.session, *self.children):
+            self.call("Runtime.evaluate", {"expression": PLAY_AGAIN}, session=sid)
+
     @property
     def key(self) -> tuple[str, str]:
         return (self.tabs.token, self.vid)
@@ -1151,7 +1234,8 @@ class Page:
         # renderer is told again.
         if self.shown:
             self.call("Page.bringToFront")
-        self.call("Emulation.setFocusEmulationEnabled", {"enabled": True})
+        if not self.frozen:
+            self.call("Emulation.setFocusEmulationEnabled", {"enabled": True})
         self._moved()
 
     def _within(self, p: dict, session: str) -> None:
@@ -1582,8 +1666,8 @@ class ChromeTabs(BrowserTabs):
     the window's socket."""
 
     def __init__(self, host: "Host", token: str, send) -> None:
-        super().__init__(ChromeBackend(host, self), port=host.port, allowed=available)
         self.host = host
+        super().__init__(ChromeBackend(host, self), port=host.port, allowed=available)
         self.token, self.send, self.dpr = token, send, 1.0
         self._fresh = False
         self._counted: dict[str, tuple[int, str]] = {}
@@ -1591,12 +1675,26 @@ class ChromeTabs(BrowserTabs):
         #: there, waiting for their tab to be drawn here (`_adopt`).
         self.left: dict[str, object] = {}
 
+    @property
+    def _popup_seq(self) -> int:
+        """The controller's count of popups, which names them (`p<n>`): ONE for
+        every window of this server (`Host.popups`), so that no two pages alive
+        anywhere, shown, parked or left, ever bear one name."""
+        return self.host.popups
+
+    @_popup_seq.setter
+    def _popup_seq(self, n: int) -> None:
+        if n > self.host.popups:
+            self.host.popups = n
+
     # -- a reload of the window (BT-38): the pages are kept, and drawn again
 
     def park(self) -> None:
         for entry in self._views.values():
             entry.shown = False
-            entry.handle.hide()
+            entry.handle.freeze()
+            if entry.handle.lone_since is None:
+                entry.handle.lone_since = self._now()
 
     def _adopt(self, msg: dict) -> None:
         """``from``: the token of the window this one replaces, whose pages are
@@ -1606,12 +1704,14 @@ class ChromeTabs(BrowserTabs):
         old = msg.get("from")
         gone = self.host.parked.pop(old, None) if isinstance(old, str) else None
         if gone is not None and gone is not self:
-            self.left.update(gone.left)
-            self.left.update(gone._views)
-            gone.left, gone._views = {}, {}
-            for entry in self.left.values():
+            for was, entry in (*gone.left.items(), *gone._views.items()):
+                twice = self.left.pop(was, None)
+                if twice is not None:  # never two of one name; were there, neither is lost sight of
+                    twice.handle.close()
                 entry.handle.tabs = self
-            self.host.loop.after(LEFT_S, self.drop_left)
+                self.left[was] = entry
+            gone.left, gone._views = {}, {}
+            self._expire_left()
         views = msg.get("views")
         for vid, was in list(views.items())[:bp.MAX_VIEWS] if isinstance(views, dict) else ():
             if not bp._ID.match(vid) or vid in self._views or not isinstance(was, str):
@@ -1620,12 +1720,29 @@ class ChromeTabs(BrowserTabs):
             if entry is None:
                 continue
             page = entry.handle
+            page.thaw()
+            page.lone_since = None
             entry.id = page.vid = vid
             entry.deadline = self._now() + ADOPT_TTL_S  # the next sync shows it, and is told all about it
             self._views[vid] = entry
             self._counted[vid] = (page.docs, page.url)
             if bp.is_native_id(vid):
                 self._popup_seq = max(self._popup_seq, int(vid[1:]))
+
+    def _drop(self, msg: dict) -> None:
+        """``views``: pages left whose tab was closed before it was drawn."""
+        views = msg.get("views")
+        for was in views if isinstance(views, list) else ():
+            entry = self.left.pop(was, None) if isinstance(was, str) else None
+            if entry is not None:
+                entry.handle.close()
+
+    def _expire_left(self) -> None:
+        now = self._now()
+        ends = {was: (e.handle.lone_since if e.handle.lone_since is not None else now) + LEFT_S for was, e in self.left.items()}
+        self._drop({"views": [was for was, end in ends.items() if end <= now]})
+        if self.left:
+            self.host.loop.after(max(0.5, min(end for was, end in ends.items() if was in self.left) - now), self._expire_left)
 
     def drop_left(self) -> None:
         left, self.left = self.left, {}
@@ -1673,6 +1790,9 @@ class ChromeTabs(BrowserTabs):
         if isinstance(body, str) and body.startswith('{"op":"adopt"') and len(body) <= bp.MAX_BODY:
             if self.enabled:
                 self._adopt(json.loads(body))
+            return
+        if isinstance(body, str) and body.startswith('{"op":"drop"') and len(body) <= bp.MAX_BODY:
+            self._drop(json.loads(body))
             return
         super().message(body)
         if isinstance(body, str) and '"hello"' in body[:40]:
@@ -1819,6 +1939,10 @@ class Host:
         self.windows: dict[str, ChromeTabs] = {}
         self.closers: dict[str, object] = {}
         self.parked: dict[str, ChromeTabs] = {}  # windows just gone (`PARK_S`)
+        #: The last popup's number, for every window (`ChromeTabs._popup_seq`).
+        #: From the clock, so that a new server does not start on the names a
+        #: window kept from the last one.
+        self.popups = int(time.time())
         self.viewers: dict[tuple[str, str], tuple[Viewer, ...]] = {}
         self.chromes: dict[str, ProfileChrome] = {}
         self._procs: dict[str, TabsProcess] = {}
@@ -2000,6 +2124,12 @@ class Host:
             return False
         shutil.rmtree(store_dir(pid), ignore_errors=True)
         return not os.path.exists(store_dir(pid))
+
+    def end_profile(self, pid: str) -> bool:
+        """Its Chrome quits; its store stays. True when nothing runs on it."""
+        if not self.may_forget(pid):
+            return False
+        return not os.path.isdir(store_dir(pid)) or self.stop_chrome(pid, wait=True, sure=True)
 
     def may_forget(self, pid: str) -> bool:
         return not os.path.isdir(store_dir(pid)) or _owner()

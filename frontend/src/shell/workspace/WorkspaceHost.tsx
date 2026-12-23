@@ -1114,6 +1114,8 @@ export default function WorkspaceHost({
   // keeps the window's native web views in step with these tabs. Made and
   // dropped with the bridge below.
   const browserCtl = useRef<BrowserHostController | null>(null);
+  // A web tab closed before it was drawn after a reload: its page ends too.
+  useEffect(() => browserCtl.current?.tabsStand());
   const appendTab = (url: string) => activate(addTab(url).id, "push");
 
   // Navigate a tab. When the tab's current page is one of this SPA's (it has a

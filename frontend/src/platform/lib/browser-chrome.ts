@@ -89,6 +89,35 @@ export function claimLeft(views: { id: string; url: string | null; profile?: str
   return { claims, rest };
 }
 
+/** Which of `pages` no tab waits for any more: one page for each waiting tab
+ *  (not drawn in this window yet) of its profile and address. */
+export function pagesNobodyWaitsFor(pages: readonly LeftPage[], waiting: readonly { url: string | null; profile: string | null }[]): LeftPage[] {
+  const views = waiting.map((w, i) => ({ id: "?" + i, url: w.url, profile: w.profile ?? undefined }));
+  return claimLeft(views, pages).rest;
+}
+
+let waiting: readonly { url: string | null; profile: string | null }[] | null = null;
+
+/** Are there pages left for tabs this window has not drawn yet? */
+export function chromePagesLeft(): boolean {
+  return left.length > 0;
+}
+
+/** The browser tabs not drawn yet, as they are now (the host, when its tabs
+ *  change): a page left for one that was closed ends at once. */
+export function keepLeftFor(tabs: readonly { url: string | null; profile: string | null }[]): void {
+  waiting = tabs;
+  prune();
+}
+
+function prune(): void {
+  if (!waiting || !left.length || ws?.readyState !== 1) return;
+  const gone = pagesNobodyWaitsFor(left, waiting);
+  if (!gone.length) return;
+  left = left.filter((p) => !gone.includes(p));
+  ws.send(JSON.stringify({ op: "drop", views: gone.map((p) => p.id) }));
+}
+
 /** This connection is over: its pages are left for the next. */
 function leave(): void {
   if (!told.size) return;
@@ -128,6 +157,7 @@ function connect(): void {
     if (hello) mine.send(hello);
     if (from) mine.send(JSON.stringify({ op: "adopt", from }));
     if (sync) sendSync(mine, sync);
+    prune();
   };
   mine.onmessage = (e) => {
     if (ws !== mine) return;
