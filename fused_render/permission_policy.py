@@ -211,6 +211,8 @@ def _peel(argv: list) -> tuple:
         elif argv[0] in _KEYWORDS:
             argv.pop(0)
         elif os.path.basename(argv[0]) in _WRAPPERS:
+            if "/" in argv[0] and not argv[0].startswith(_SYSTEM_DIRS):
+                raise _Unseen("%s is a program at a path, not the system wrapper of that name" % argv[0][:40])
             name = os.path.basename(argv.pop(0))
             argv, given = _opts(argv, _WRAPPERS[name], name)
             folders += [given[k] for k in ("C", "chdir") if k in given]
@@ -1135,6 +1137,10 @@ def _segment(seen: _Seen, argv: list, depth: int) -> None:
     name, args = os.path.basename(argv[0]), argv[1:]
     if name in _OPAQUE:
         raise _Unseen("%s starts another command that is not read" % name)
+    if ("/" in argv[0] and not argv[0].startswith(_SYSTEM_DIRS) and not _PY_RE.match(name)
+            and name not in _SHELLS and name not in _INTERPRETERS):
+        # A program at a path shares only its name with the builtin or tool of that name.
+        return seen.file(argv[0], "script", depth=depth)
     if name == "eval":
         return _command(seen, " ".join(args), depth + 1)
     if name == "watch":
@@ -1197,8 +1203,6 @@ def _segment(seen: _Seen, argv: list, depth: int) -> None:
         _tests(seen, "pytest" if name == "py.test" else name)
     elif name in ("cargo", "go") and args[:1] == ["test"]:
         _tests(seen, name)
-    elif "/" in argv[0] and not argv[0].startswith(_SYSTEM_DIRS):
-        seen.file(argv[0], "script", depth=depth)
 
 
 def _words(text: str) -> list:

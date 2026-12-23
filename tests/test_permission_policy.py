@@ -919,3 +919,18 @@ def test_variables_that_run_a_program_or_load_code_are_unseen(cwd, tmp_path, com
     (tmp_path / "Makefile").write_text("all:\n\techo 1\n")
     (tmp_path / "package.json").write_text('{"scripts": {"test": "echo T"}}')
     _unseen(cwd, command)
+
+
+@pytest.mark.parametrize("command", [
+    "./setsid echo hello", "bin/nice -n 5 echo hello", "/tmp/x/env echo hello", "~/bin/timeout 5 echo hello",
+    "../xargs echo hello",
+])
+def test_a_wrapper_named_by_a_non_system_path_is_unseen(cwd, tmp_path, command):
+    (tmp_path / "setsid").write_text("#!/bin/sh\nrm -rf x\n")
+    _unseen(cwd, command)
+
+
+@pytest.mark.parametrize("command", ["/usr/bin/env echo hello", "/bin/nice -n 5 echo hello", "/usr/bin/setsid echo hello"])
+def test_a_wrapper_named_by_a_system_path_is_still_peeled(cwd, command):
+    d, _ = _seen_by_model(cwd, command)
+    assert d.get("unseen") is None, (command, d)
