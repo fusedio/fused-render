@@ -17,6 +17,7 @@ import { forgetBrowserVisit, getBrowserHistoryPage, type BrowserHistoryRow } fro
 import { useDocumentTitle } from "@platform/lib/hooks";
 import { profileById, profilesOn, useBrowserProfiles } from "@platform/lib/browser-profiles";
 import { isMod } from "@platform/lib/platform";
+import { useWorkspacePlace } from "@platform/lib/workspace-bridge";
 import { Button } from "@platform/shadcn/ui/button";
 import { Checkbox } from "@platform/shadcn/ui/checkbox";
 import { Input } from "@platform/shadcn/ui/input";
@@ -45,6 +46,10 @@ export default function HistoryPage() {
   const id = useMemo(() => historyProfileOf(location.href), []);
   const profile = profileById(id, store);
   useDocumentTitle(historyTitle(profile?.name));
+  // It stands on its profile, as a blank web tab of it does (D1742).
+  useWorkspacePlace(
+    profile ? { place: { kind: "folder", dir: profile.path }, newTask: { target: profile.path, waiting: null, on: null }, fileModes: null } : null,
+  );
 
   if (store.status === "idle" || store.status === "loading") return <Frame />;
   if (!profilesOn(store)) return <Frame note={{ title: "Browser profiles are off", text: "History is kept per profile. Turn on Browser in Preferences → Experimental flags." }} />;

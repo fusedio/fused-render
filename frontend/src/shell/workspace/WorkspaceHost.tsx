@@ -108,6 +108,7 @@ import { noteSiteOpened } from "@apps/explorer/lib/browser-rows";
 import { attachBrowserChat } from "@platform/lib/api";
 import { stagePillFollowUp } from "@platform/lib/pill-run";
 import { browserPageUrl, chatOf, isStartPage, keptOf, profileOf, runningChats, webUrlOf } from "./browser/browser-lib";
+import { historyProfileOf } from "./browser/history-lib";
 import { BrowserHostController } from "./browser/browser-host";
 import { useListenOffered } from "./browser/ListenControl";
 import type { PanelListen } from "./browser/ListenLive";
@@ -3245,11 +3246,13 @@ export default function WorkspaceHost({
     const t = st.tabs.get(id);
     if (!t || !browserCtl.current || !profilesOn()) return null;
     const href = readFrameLoc(frames.get(id)) ?? t.url;
-    if (!isBrowserUrl(href)) return null;
+    // A profile's History page counts as a blank web tab of that profile.
+    const history = historyProfileOf(href);
+    if (!isBrowserUrl(href) && !history) return null;
     const said = liveInfo(R.places.get(id), frames.get(id))?.place as RailPlace | undefined;
     const placeNow = said ?? t.place;
     if (!placeNow || placeNow.kind !== "folder") return null;
-    const profile = profileOf(href) ?? defaultProfileId();
+    const profile = history ?? profileOf(href) ?? defaultProfileId();
     const row = profileById(profile);
     if (!row) return null;
     const web = webUrlOf(href);
@@ -3259,7 +3262,7 @@ export default function WorkspaceHost({
       name: row.name,
       site: siteOfPath(placeNow.file ?? null),
       url: web,
-      start: isStartPage(href),
+      start: !!history || isStartPage(href),
       attach: (sid) => attachWebChat(id, sid, profile, web),
     };
   };
