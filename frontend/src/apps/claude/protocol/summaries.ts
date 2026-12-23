@@ -45,7 +45,7 @@ export const WHOLE_TOOL_GRANTABLE: ReadonlySet<string> = new Set([
 ]);
 
 /** T:13756 — modes a card may switch the RUNNING session into. */
-export const SWITCHABLE_MODES: ReadonlySet<string> = new Set<SwitchableMode>(["acceptEdits", "auto"]);
+export const SWITCHABLE_MODES: ReadonlySet<string> = new Set<SwitchableMode>(["acceptEdits", "auto", "risky"]);
 
 /** T:11845 — the picker's words for a mode, reused by a resolved perm card. */
 export { PERMISSION_LABELS } from "@platform/lib/permission-modes";
@@ -313,6 +313,21 @@ export function permChoices(
     });
   }
   choices.push({ text: "Deny", decision: "deny", scope: "once", mode: "", primary: false });
+  // Only Claude's own cards can move a live session into Ask when risky: the
+  // other agents' hosts take the mode from the picker.
+  if (agent === "Claude" && (liveMode || DEFAULT_PERMISSION) === "prompt") {
+    choices.push({
+      text: "Allow, and ask only when risky",
+      decision: "allow",
+      scope: "once",
+      mode: "risky",
+      primary: false,
+      secondary: true,
+      title:
+        "Runs safe and low-risk actions on its own from here and holds the rest, " +
+        "and anything dangerous, for you.",
+    });
+  }
   // Never mid-plan: this button's whole job is to loosen a strict mode, and
   // doing that from a side-door tool card would leave plan mode through a door
   // that is not the plan card.

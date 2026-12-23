@@ -759,3 +759,28 @@ def test_normalize_diff_repairs_cursors_new_file_shape(host_mod):
     assert fixed["oldText"] == "" and fixed["newText"] == "line1\nline2"
     plain = {"type": "diff", "path": "a", "oldText": "hello", "newText": "bye"}
     assert host_mod._normalize_diff(plain) is plain
+
+
+def _risky_gate(s):
+    with open(os.path.join(s.run_dir, "risky.json"), "w") as fh:
+        json.dump({"cwd": s.cwd}, fh)
+
+
+def test_ask_when_risky_answers_an_in_project_edit_without_a_card(start):
+    s = start(fake_args=["--perm-edit", "a.txt"])
+    _risky_gate(s)
+    s.say("edit")
+    s.wait_results(1)
+    assert [r for r in s.perm_requests() if not r.get("auto")] == []
+    assert [r["auto"] for r in s.perm_requests()]
+    assert _permission_answers(s) == [{"outcome": "selected", "optionId": "allow-once"}]
+
+
+def test_ask_when_risky_still_raises_a_card_for_a_hard_rule(start):
+    s = start(fake_args=["--perm"])
+    _risky_gate(s)
+    s.say("clean")
+    card = _card(s)
+    assert card["tool"] == "Bash"
+    s.decide(card["id"], decision="deny")
+    s.wait_results(1)

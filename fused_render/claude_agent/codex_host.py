@@ -85,6 +85,20 @@ import time
 import uuid
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def _load_policy():
+    """`permission_policy.py` (Ask when risky), loaded by path: this directory
+    is never a package on sys.path."""
+    path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                        "permission_policy.py")
+    spec = importlib.util.spec_from_file_location("fused_render_permission_policy", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+_POLICY = _load_policy()
 _SHARED = os.path.join(os.path.dirname(HERE), "templates", "shared")
 if _SHARED not in sys.path:
     sys.path.insert(0, _SHARED)
@@ -613,6 +627,10 @@ def _map_item(item: dict, cwd: str = "") -> tuple:
     else:
         return "", {}
     inp["_codex"] = {"type": kind, "itemId": item_id}
+    if kind == "fileChange":
+        # Every path the patch touches (the card names the first): the Ask-when-
+        # risky policy judges the whole patch, not just its first file.
+        inp["_codex"]["paths"] = [p for p in paths if p]
     return name, inp
 
 
@@ -1644,6 +1662,33 @@ class _Host:
         name, inp, item_id = self._card_tool(kind, params)
         perm_id = self._perm_id()
         _private_dirs(self.perm_dir)
+        # ASK WHEN RISKY: the host runs in its ask setting (`untrusted`), and
+        # this is where the policy answers for the calls it will not ask about.
+        # An allow is filed like a card nobody had to answer (`auto` is the
+        # chip's note); everything else gets the card below.
+        if name == "Bash":
+            verdict = _POLICY.host_verdict(self.run_dir, name, inp)
+        elif name in ("Edit", "Write"):
+            paths = (inp.get("_codex") or {}).get("paths") or [inp.get("file_path")]
+            verdict = _POLICY.host_verdict_many(
+                self.run_dir, [_POLICY.edit_call(p, name) for p in paths])
+        else:
+            verdict = _POLICY.host_verdict(self.run_dir, name, inp)
+        if verdict.get("action") == "allow":
+            with self.lock:
+                if entry["done"].is_set():
+                    return  # answered while this was being built (a cancel, close)
+                try:
+                    _POLICY.record_auto(self.perm_dir, perm_id, name, inp, item_id, verdict)
+                    filed = True
+                except OSError as exc:
+                    sys.stderr.write("codex_host: cannot file auto-approval: %r\n" % (exc,))
+                    filed = False
+            if filed:
+                self._answer_perm(rid, "accept")
+                return
+        elif verdict:
+            _POLICY.note_severity(self.perm_dir, perm_id, verdict)
         # The card goes up UNDER THE LOCK, and only if nothing answered this
         # request first — copilot_host's M1 / PR #1695 reasoning verbatim:
         # either the card parked first and a cancel finds its id (deny on

@@ -1,6 +1,6 @@
 // The decisions stage: show what a typed-decision model does, in one click.
 //
-// Laya (`laya-mlx`) is not a generator. It takes a STATE — a piece of text —
+// Laya (`laya-mlx`, `laya-onnx`) is not a generator. It takes a STATE — a piece of text —
 // and typed QUESTIONS, and answers each with a calibrated probability
 // distribution: which of these labels (`choice`), how far along this rubric
 // (`score`), is this true (`noul`). So the demonstration is not a reply to

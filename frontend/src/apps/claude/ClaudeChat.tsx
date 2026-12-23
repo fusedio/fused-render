@@ -238,7 +238,7 @@ import { CallQuestions } from "./ui/CallQuestionBlock";
 import { hasBrowserTools, pillTargetOf } from "./ui/pills-lib";
 import { PILL_RUN_EVENT, takePillFollowUp } from "@platform/lib/pill-run";
 import { taskInPane } from "./ui/list-rows";
-import { AgentPeekContext, AllowDeniedContext, TasksChip, TasksContext, tasksPanelScope, useTasksOpen } from "./ui";
+import { AgentPeekContext, AllowDeniedContext, AutoApprovedContext, ChatBusyContext, DeniedRiskContext, TasksChip, TasksContext, tasksPanelScope, useTasksOpen } from "./ui";
 import { FilePreviewProvider } from "./ui/filePreview";
 import { QueuedStrip } from "./ui/QueuedStrip";
 import { TaskStuckBanner } from "./ui/TaskStuckBanner";
@@ -2304,6 +2304,11 @@ function ChatBody(props: ChatBodyProps) {
   const allowDenied = useMemo(
     () =>
       !props.preview && (state.backend || "claude") === "claude" && state.sessionId ? controller.allowDenied : null,
+    [props.preview, state.backend, state.sessionId, controller],
+  );
+
+  const deniedRisk = useMemo(
+    () => (!props.preview && (state.backend || "claude") === "claude" && state.sessionId ? controller.deniedRisk : null),
     [props.preview, state.backend, state.sessionId, controller],
   );
 
@@ -8404,6 +8409,9 @@ function ChatBody(props: ChatBodyProps) {
             <TasksContext.Provider value={tasksById}>
             <AgentPeekContext.Provider value={peekAgent}>
             <AllowDeniedContext.Provider value={allowDenied}>
+            <DeniedRiskContext.Provider value={deniedRisk}>
+            <ChatBusyContext.Provider value={state.status !== "idle"}>
+            <AutoApprovedContext.Provider value={state.autoApproved}>
             <CallHandoff.Provider value={props.breakout ? null : callHandoff}>
             <Transcript
               showLineStop={compact}
@@ -8496,6 +8504,9 @@ function ChatBody(props: ChatBodyProps) {
               }
             />
             </CallHandoff.Provider>
+            </AutoApprovedContext.Provider>
+            </ChatBusyContext.Provider>
+            </DeniedRiskContext.Provider>
             </AllowDeniedContext.Provider>
             </AgentPeekContext.Provider>
             </TasksContext.Provider>

@@ -84,6 +84,11 @@
 .gate-sum {
   margin: 0;
 }
+.gate-sum.is-pending {
+  color: var(--gate-muted);
+  font-size: 12px;
+  opacity: 0.8;
+}
 .gate-sub {
   margin: 2px 0 0;
   font-size: 12px;

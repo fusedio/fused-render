@@ -48,7 +48,7 @@ EFFORTS: tuple[str, ...] = ()
 #: No plan mode in v1 (D5). The three offered are the host's answer policy
 #: for permission cards: prompt = forward every card, acceptEdits = allow
 #: edit/delete cards itself, auto = allow every card itself.
-MODES = ("prompt", "acceptEdits", "auto")
+MODES = ("prompt", "risky", "acceptEdits", "auto")
 
 
 def _terminal_resume(cwd: str, session_id: str) -> str:

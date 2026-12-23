@@ -1803,6 +1803,20 @@ def test_a_card_records_only_a_mode_the_host_really_moves(agent, tmp_path, send_
             assert json.load(fh)["mode"] == "default", backend
 
 
+def test_a_card_that_moves_nothing_keeps_the_risk_gate(agent, tmp_path, send_env, monkeypatch):
+    """Codex only moves for `auto`, OpenCode never: "Allow, and accept edits"
+    there leaves the host in its ask-every-time mode, so a chat in Ask when
+    risky keeps the gate its pill still names. Claude's move re-points it."""
+    for backend, mode, kept in (("codex", "acceptEdits", True), ("opencode", "auto", True),
+                                ("claude", "acceptEdits", False)):
+        shutil.rmtree(os.path.join(agent.RUNS, "run-1"), ignore_errors=True)
+        run_dir = _live_run(agent, tmp_path, backend=backend, mode="default")
+        agent._write_risk_gate(run_dir, "risky", str(tmp_path))
+        req = _parked_card(agent, run_dir, monkeypatch)
+        agent._decide("run-1", req, "allow", "once", mode=mode)
+        assert os.path.exists(os.path.join(run_dir, agent.RISK_GATE_FILE)) is kept, backend
+
+
 # ================================================== Codex (CODEX_BACKEND.md)
 
 SID_CODEX = "01a15f4b-da04-7b11-8b21-41c96595aa15"    # uuid7-shaped, as verified

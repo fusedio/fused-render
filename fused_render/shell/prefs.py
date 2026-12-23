@@ -826,14 +826,15 @@ def claude_strict_mcp_enabled() -> bool:
     return read_prefs().get("claude_strict_mcp_enabled") is True
 
 
-VALID_CLAUDE_PERMISSIONS = ("plan", "prompt", "acceptEdits", "auto")
+VALID_CLAUDE_PERMISSIONS = ("plan", "prompt", "risky", "acceptEdits", "auto")
 
 
 def claude_default_permission() -> str:
     """Approvals mode a new Claude chat starts in (`claude_default_permission`
     pref): plan | prompt | acceptEdits | auto, `"auto"` when unset or junk.
     `claude_agent/agent.py::_default_permission_pref` reads the same key."""
-    value = read_prefs().get("claude_default_permission")
+    from fused_render.agent_backends import roots
+    value = roots.canonical_permission_mode(read_prefs().get("claude_default_permission"))
     return value if value in VALID_CLAUDE_PERMISSIONS else "auto"
 
 
@@ -1985,7 +1986,8 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
             prefs["claude_strict_mcp_enabled"] = value
             changed = True
         if "claude_default_permission" in body:
-            value = body.get("claude_default_permission")
+            from fused_render.agent_backends import roots
+            value = roots.canonical_permission_mode(body.get("claude_default_permission"))
             if value not in VALID_CLAUDE_PERMISSIONS:
                 return JSONResponse(
                     {"error": "'claude_default_permission' must be one of: "

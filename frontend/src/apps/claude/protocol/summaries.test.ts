@@ -210,6 +210,7 @@ describe("permChoices", () => {
       "Approve",
       "Always approve",
       "Deny",
+      "Allow, and ask only when risky",
       "Allow, and let Claude decide from here",
     ]);
     expect(permChoices({ tool: "Edit" }, "prompt")[1]).toMatchObject({ scope: "session" });
@@ -220,6 +221,7 @@ describe("permChoices", () => {
     expect(permChoices({ tool: "WebFetch" }, "prompt").map((c) => c.text)).toEqual([
       "Approve",
       "Deny",
+      "Allow, and ask only when risky",
       "Allow, and let Claude decide from here",
     ]);
   });

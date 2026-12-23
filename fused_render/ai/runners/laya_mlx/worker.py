@@ -41,6 +41,7 @@ import threading  # noqa: E402
 import time  # noqa: E402
 import warnings  # noqa: E402
 
+import decide_common  # noqa: E402 - request check + truncation warning, shared with laya_onnx
 import formats  # noqa: E402 - the shared download scopes; see formats.py
 import worker_base  # noqa: E402 - the path insert above is what makes it importable
 
@@ -48,12 +49,6 @@ log = logging.getLogger("fused_render.ai.laya")
 
 #: The loaded agent and the id it came from. One per process.
 _loaded = {}
-
-#: The three question types Laya answers, verbatim from `laya_mlx.agent`.
-#: `choice` and `score` need `criteria` (the options / the rubric levels);
-#: `noul` — "No / Unknown / Yes-ish", P(true) for a proposition — takes none.
-QUESTION_TYPES = ("choice", "score", "noul")
-_CRITERIA_TYPES = ("choice", "score")
 
 #: The dtype every published checkpoint ships in, and the one the port
 #: validated — see the module docstring.
@@ -207,71 +202,6 @@ def release():
 # ---------------------------------------------------------------- predicting
 
 
-def validate_request(body):
-    """The `(state, questions)` pair out of a request body, or a `ValueError`
-    that names the question at fault.
-
-    Mirrors what `laya_mlx.agent.Agent._to_internal` will accept, checked
-    here first so the caller reads a sentence about THEIR request rather than
-    a `KeyError` three frames inside the library. The route validates the
-    same shape before the request reaches this process (D633's closed
-    envelope); this is the second half of that pair, for a caller reaching
-    `/generate` directly.
-    """
-    if not isinstance(body, dict):
-        raise ValueError("the request body must be an object")
-    state = body.get("state")
-    if not isinstance(state, (str, dict, list)):
-        raise ValueError(
-            "'state' must be a string, an object, or a list of messages")
-    if isinstance(state, str) and not state.strip():
-        raise ValueError("'state' must not be empty")
-    questions = body.get("questions")
-    if not isinstance(questions, dict) or not questions:
-        raise ValueError(
-            "'questions' must be a non-empty object keyed by question id")
-    for qid, q in questions.items():
-        if not isinstance(q, dict):
-            raise ValueError(f"question {qid!r} must be an object")
-        qtype = q.get("type")
-        if qtype not in QUESTION_TYPES:
-            raise ValueError(
-                f"question {qid!r}: 'type' must be one of "
-                f"{', '.join(QUESTION_TYPES)}")
-        instructions = q.get("instructions")
-        if not isinstance(instructions, str) or not instructions.strip():
-            raise ValueError(
-                f"question {qid!r}: 'instructions' must be a non-empty string")
-        criteria = q.get("criteria")
-        if qtype in _CRITERIA_TYPES:
-            # Same rule the route enforces (`ai_runtime._validate_questions`):
-            # a choice takes labels or label: description; a score is an
-            # ORDERED rubric, so only a list says which level is worst.
-            if isinstance(criteria, dict) and qtype == "choice":
-                labels = list(criteria)
-            elif isinstance(criteria, list):
-                labels = criteria
-            else:
-                raise ValueError(
-                    f"question {qid!r}: a {qtype!r} question needs 'criteria' — "
-                    + ("a list of labels or an object of label: description"
-                       if qtype == "choice" else "an ordered list of levels, worst first"))
-            if len(labels) < 2:
-                raise ValueError(
-                    f"question {qid!r}: 'criteria' needs at least two entries")
-            if not all(isinstance(label, str) and label.strip() for label in labels):
-                raise ValueError(
-                    f"question {qid!r}: every criteria label must be a "
-                    f"non-empty string")
-            if len(set(labels)) != len(labels):
-                raise ValueError(
-                    f"question {qid!r}: criteria labels must be unique")
-        elif criteria not in (None, [], {}):
-            raise ValueError(
-                f"question {qid!r}: a 'noul' question takes no 'criteria'")
-    return state, questions
-
-
 def generate(body):
     """One prediction. Returns `{answers, usage}` — Laya's own reply minus its
     fixed `"model": "laya-rl-agent"` string, which `response.modelId` in the
@@ -282,7 +212,7 @@ def generate(body):
     if agent is None:
         raise RuntimeError("no model is loaded")
 
-    state, questions = validate_request(body)
+    state, questions = decide_common.validate_request(body)
     started = time.monotonic()
     try:
         result = agent.predict(state, questions)
@@ -300,42 +230,12 @@ def generate(body):
     return {
         "answers": result.get("answers") or {},
         "usage": result.get("usage") or {"input_tokens": 0, "output_tokens": 0},
-        "warnings": _truncation_warnings(agent, state, questions),
+        "warnings": decide_common.truncation_warnings(agent, state, questions),
         # Model time only (tokenise + forward passes), the same `seconds` the
         # text runner reports, so the page can say how long the model took
         # apart from the request's own round trip.
         "seconds": round(time.monotonic() - started, 4),
     }
-
-
-def _truncation_warnings(agent, state, questions):
-    """Say so when the STATE did not fit.
-
-    Laya's `build_sequence` fits instructions and options first and then keeps
-    only as much of the state as is left — cut from the TAIL, silently, no
-    error (`laya_mlx/common.py`). Only too many options raises. A page that
-    sends a long conversation would otherwise lose its newest turns and read
-    a confident answer about the wrong text, so this re-runs the CPU-side
-    `prepare` (tokenisation only, milliseconds) and reports every question
-    whose sequence hit the ceiling as a D633 warning in the frame's
-    `warnings[]`, the slot that already means "we dropped part of your input".
-    """
-    try:
-        items, _ = agent.prepare(state, questions)
-    except Exception:  # noqa: BLE001 — the prediction already succeeded; never fail on the check
-        return []
-    max_len = int(agent.cfg.get("max_len", 512))
-    cut = [qid for qid, item in zip(questions, items) if len(item["ids"]) >= max_len]
-    if not cut:
-        return []
-    return [{
-        "type": "other",
-        "message": (
-            f"The state was cut to fit this model's {max_len}-token window for "
-            f"question(s) {', '.join(repr(q) for q in cut)}; the end of the "
-            f"text was not read. Shorten the state or the options, or use a "
-            f"checkpoint with a longer window."),
-    }]
 
 
 def main():

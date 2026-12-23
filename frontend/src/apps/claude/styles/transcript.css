@@ -345,10 +345,108 @@
   background: none;
   color: inherit;
   padding: 0;
+  font-size: inherit;
 }
 .chat-root .turn.user .bubble .user-md a {
   color: inherit;
   text-decoration: underline;
+}
+/* A BUBBLE'S OWN TYPE SCALE. A pasted report brings headings, lists, fences
+   and tables into a box that is 80% of the column; without these rules they
+   wear UA defaults (a 2em h1, a 40px list indent, an unboxed fence). Headings
+   step from the body size by small amounts only, since a message has little
+   structure to skim, and h4–h6 become dim sub-labels. Sizes are em of the
+   bubble's own text, so they follow chat zoom and compact mode. */
+.chat-root .turn.user .bubble .user-md :is(h1, h2, h3, h4, h5, h6) {
+  color: var(--c-fg-strong);
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: 0;
+  margin: 14px 0 4px;
+}
+.chat-root .turn.user .bubble .user-md h1 {
+  font-size: 1.1em;
+}
+.chat-root .turn.user .bubble .user-md h2 {
+  font-size: 1.04em;
+}
+.chat-root .turn.user .bubble .user-md h3 {
+  font-size: 1em;
+}
+.chat-root .turn.user .bubble .user-md :is(h4, h5, h6) {
+  font-size: 0.93em;
+  color: var(--c-dim);
+}
+.chat-root .turn.user .bubble .user-md :is(ul, ol) {
+  margin: 6px 0;
+  padding-inline-start: 1.25rem;
+}
+.chat-root .turn.user .bubble .user-md li > :is(ul, ol) {
+  margin: 2px 0;
+}
+.chat-root .turn.user .bubble .user-md li + li {
+  margin-top: 2px;
+}
+.chat-root .turn.user .bubble .user-md li::marker {
+  color: var(--c-faint);
+}
+.chat-root .turn.user .bubble .user-md li:has(> input[type="checkbox"]) {
+  list-style: none;
+  margin-left: -18px;
+}
+.chat-root .turn.user .bubble .user-md :is(b, strong) {
+  color: var(--c-fg-strong);
+  font-weight: 600;
+}
+.chat-root .turn.user .bubble .user-md blockquote {
+  margin: 6px 0;
+  padding: 0 0 0 10px;
+  border-left: 3px solid var(--c-border-strong);
+  color: var(--c-dim);
+}
+.chat-root .turn.user .bubble .user-md hr {
+  height: 0;
+  margin: 12px 0;
+  border: 0;
+  border-top: 1px solid var(--c-border);
+}
+.chat-root .turn.user .bubble .user-md pre {
+  margin: 6px 0;
+  padding: 8px 10px;
+  border: 1px solid var(--c-border);
+  border-radius: 8px;
+  background: var(--c-pre-bg);
+  color: var(--c-pre-fg);
+  white-space: pre;
+  font-size: 0.9em;
+  line-height: 1.5;
+}
+.chat-root .turn.user .bubble .user-md code {
+  font-size: 0.9em;
+}
+.chat-root .turn.user .bubble .user-md img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 6px 0;
+  border-radius: 6px;
+}
+.chat-root .turn.user .bubble .user-md table {
+  border-collapse: collapse;
+  margin: 0;
+  font-size: 0.9em;
+}
+.chat-root .turn.user .bubble .user-md :is(th, td) {
+  border: 1px solid var(--c-border);
+  padding: 4px 8px;
+  text-align: left;
+  vertical-align: top;
+  word-break: normal;
+  overflow-wrap: normal;
+}
+.chat-root .turn.user .bubble .user-md th {
+  color: var(--c-fg-strong);
+  font-weight: 600;
 }
 /* AN ANNOTATED SEND (Turn.tsx, UserBubbleBody): the typed words, then one block
    per comment. The letter prefix shows only when there are two or more, and is
@@ -2023,9 +2121,28 @@
   color: var(--c-dim);
   font-size: calc(12px * var(--c-zoom, 1));
 }
+/* The note on a call Ask when risky ran without asking. */
+.chat-root .toolchip .chip-auto {
+  margin: 2px 0 2px var(--c-chip-gutter);
+  color: var(--c-dim);
+  font-size: calc(12px * var(--c-zoom, 1));
+}
 .chat-root .toolchip .chip-denied-why {
   min-width: 0;
   overflow-wrap: anywhere;
+}
+/* The risk read reuses the card's pill and summary; the pill's colours come
+   from the same --gate-* variables, pointed at the chat's palette here. */
+.chat-root .toolchip .chip-denied-risk {
+  --gate-ok: var(--c-ok);
+  --gate-warn: var(--warning, #d29922);
+  --gate-err: var(--c-error);
+  --gate-muted: var(--c-dim);
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-width: 0;
 }
 .chat-root .toolchip .chip-denied-btn {
   font: inherit;
