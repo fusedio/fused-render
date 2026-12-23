@@ -456,10 +456,13 @@ function WorkspaceCard({
       )}
       {/* Why the card matched, when its title does not say so (D1608): the
           conversation's best message, or a field it does not print. */}
-      <SearchSnippet task={task} title={task.title || ""} className="ws-why" also={WS_PRINTS} more={[preview, ask]} />
+      <SearchSnippet task={task} title={task.title || ""} className="ws-why" also={WS_PRINTS} more={[preview, ask]} hidden={showChip ? undefined : HIDDEN_SITE} />
     </li>
   );
 }
+
+/** No place pill, so a web chat's site is not printed (D1816). */
+const HIDDEN_SITE = ["site"] as const;
 
 export function TaskWorkspace({
   tasks: tasksIn,

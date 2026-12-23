@@ -459,8 +459,13 @@ export const OPEN_DOOR_LABEL = (
     Open
   </>
 );
-/** A card whose draft the peek holds prints no Draft chip (`draftHeldByPeek`). */
-const HIDDEN_DRAFT_CHIP: readonly SearchField[] = ["draftchip"];
+/** What a row or card usually prints but not now: the Draft chip while the
+ *  peek holds the draft (`draftHeldByPeek`), a web chat's site while its place
+ *  pill is not drawn (D1816). */
+const hiddenFields = (draft: boolean, pill: boolean): SearchField[] => [
+  ...(draft ? (["draftchip"] as const) : []),
+  ...(pill ? (["site"] as const) : []),
+];
 
 /** The peeked row's own close, beside `ICON_OPEN` because the two swap. */
 const ICON_CLOSE = icon(<path d="M6 6l12 12M18 6L6 18" />, 12);
@@ -4310,10 +4315,11 @@ function TaskNode({
         ? matchReason(task, searchQ, hit, [label, task.last_reply ?? ""], {
             ...(prRef ? { also: ["pr"] as const } : {}),
             // The Draft chip steps aside while the peek holds the draft.
-            ...(draftHeldByPeek(task, peeked) ? { hidden: ["draftchip"] as const } : {}),
+            // …and a web chat's site is printed only where its pill is (D1816).
+            hidden: hiddenFields(draftHeldByPeek(task, peeked), !showProject),
           })
         : { hit: null, field: null },
-    [searching, task, searchQ, hit, label, prRef, peeked],
+    [searching, task, searchQ, hit, label, prRef, peeked, showProject],
   );
   // Whether this row's work is still ahead of it, which is the one thing that
   // greys its title. tasks-lib.isUpcomingTask owns both halves of the question
@@ -4326,8 +4332,11 @@ function TaskNode({
   const ahead = isUpcomingTask(task) || isDraftTask(task);
   // The file this task is about, or "" for a task about its folder — the mark
   // after the title. tasks-lib.taskFile owns the test.
-  // A web chat's site is in its pill already (D1816): no file mark.
-  const taskFile_ = chipSite(task) ? null : taskFile(task);
+  // A web chat's site is in its pill already (D1816): no file mark beside it.
+  // Where the pill is not drawn the mark stays, named as the pill would be.
+  const site = chipSite(task);
+  const taskFile_ = site && showProject ? null : taskFile(task);
+  const fileHint = taskFile_ ? (site ? projectName(taskFile_) : tildePath(taskFile_, home)) : "";
   // The scheduled run a ONE-MESSAGE UPCOMING row's press edits when it has no
   // conversation to open instead, because the instruction that has not run yet is
   // the only content such a row has. tasks-lib.upcomingEditEntry owns all three conditions — the
@@ -5394,8 +5403,8 @@ function TaskNode({
         {taskFile_ ? (
           <span
             className="tasks-row-file"
-            data-hint={tildePath(taskFile_, home)}
-            aria-label={`This task is about ${basename(taskFile_)}`}
+            data-hint={fileHint}
+            aria-label={`This task is about ${site ? fileHint : basename(taskFile_)}`}
             // A PRESS HERE IS A PRESS ON THE ROW (Akshil, 2026-08-27: "when I
             // click on the whole task list item anywhere ... it opens the task
             // for me, but when I click on the file icon, it does not"). The
@@ -5568,7 +5577,7 @@ function TaskNode({
           {marksUnderStrip && taskFile_ ? (
             <span
               className="tasks-row-file"
-              data-hint={tildePath(taskFile_, home)}
+              data-hint={fileHint}
               aria-hidden
             >
               {ICON_FILE}
@@ -7710,7 +7719,7 @@ function TaskCard({
           task={task}
           title={line.text || ""}
           className="tasks-card-why"
-          hidden={heldInPeek ? HIDDEN_DRAFT_CHIP : undefined}
+          hidden={hiddenFields(!!heldInPeek, !showProject)}
         />
         {/* The foot is the folder and the run ahead, so when neither says
             anything (spansProjects — every card in a board filtered to one

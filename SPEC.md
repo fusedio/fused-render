@@ -15989,6 +15989,21 @@ nothing of this section is drawn.
   the file. A failed turn stays pending (Summarise now). Shorter calls get
   "Too short to summarise". Every chat's prompt names the calls folders; the
   read-only `calls_list` tool lists them (D1792, D1794).
+- **BT-41 Assisted calls and suggested actions.** Settings › Experimental flags, under
+  Browser and drawn only while it is on; off by default, also for whoever had
+  Browser on before (`browser_assist_enabled`). It carries BT-20 learning,
+  BT-21 and BT-25 pills (BT-29 on the page), and every call feature (BT-26 to
+  BT-28, BT-33 to BT-35). Off, with Browser on, they are ABSENT: no ear, live
+  view, card, pill, breakout window or mark on a tab; their routes answer 409
+  with one sentence, but the saved voices' list and Forget (BT-33); a chat is offered no `browser_listen`,
+  `browser_transcript` or `calls_list` and its prompt says nothing of calls;
+  nothing of them runs. Tabs, profiles, history, sign-in copy, the driving
+  tools, permissions and screen sharing (BT-30, BT-31) and the Browser expert
+  with the notes chats send it stay. Switched off in use, listening tabs stop
+  at once and what is on screen goes; switched on, it comes back; neither
+  reloads the window or touches a web tab. Files stay on disk; an old chat's
+  call line keeps its file links and loses Open (D1815).
+
 - **BT-42 A site is a folder on the rail.** A browser tab's place on the
   rail (WS-27) is its site, not its profile's folder: the chats whose origin
   site file (BT-16) is the tab's, plus the chat attached to the tab,
@@ -16008,7 +16023,6 @@ nothing of this section is drawn.
   typeface, on every Tasks view and in every chat head; on the List and Cards
   its press toggles that site in the filter, and it is lit while the site or
   its whole profile is chosen (D1816).
-
 - **BT-44 Holding, closing and the first tab** (D1818). The drive mark is the
   tab's top edge in the accent. It stays while the chat is in its turn,
   waiting on an approval card included, and goes the moment the turn ends
@@ -16024,17 +16038,3 @@ nothing of this section is drawn.
   Deleting a site file asks first and says what goes. Hints, ⌘K (section
   "Sites") and file lists name a site "Personal / reddit.com", never by its
   path or `.fusedsite`.
-- **BT-41 Assisted calls and suggested actions.** Settings › Experimental flags, under
-  Browser and drawn only while it is on; off by default, also for whoever had
-  Browser on before (`browser_assist_enabled`). It carries BT-20 learning,
-  BT-21 and BT-25 pills (BT-29 on the page), and every call feature (BT-26 to
-  BT-28, BT-33 to BT-35). Off, with Browser on, they are ABSENT: no ear, live
-  view, card, pill, breakout window or mark on a tab; their routes answer 409
-  with one sentence, but the saved voices' list and Forget (BT-33); a chat is offered no `browser_listen`,
-  `browser_transcript` or `calls_list` and its prompt says nothing of calls;
-  nothing of them runs. Tabs, profiles, history, sign-in copy, the driving
-  tools, permissions and screen sharing (BT-30, BT-31) and the Browser expert
-  with the notes chats send it stay. Switched off in use, listening tabs stop
-  at once and what is on screen goes; switched on, it comes back; neither
-  reloads the window or touches a web tab. Files stay on disk; an old chat's
-  call line keeps its file links and loses Open (D1815).

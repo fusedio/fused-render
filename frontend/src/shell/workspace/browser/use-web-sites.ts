@@ -5,7 +5,7 @@
 import { useEffect, useRef, useState } from "react";
 import { getBrowserSite } from "@platform/lib/api";
 import { browserFeatureOn } from "@platform/lib/browser-flag";
-import { profilesOn, useBrowserProfilesWhile } from "@platform/lib/browser-profiles";
+import { profileById, profilesOn, useBrowserProfilesWhile } from "@platform/lib/browser-profiles";
 import { blankLike, profileOf, webUrlOf } from "./browser-lib";
 
 /** Tab address → its site's file, for each of `urls` (`/browser` addresses)
@@ -31,8 +31,11 @@ export function useWebSites(urls: readonly string[]): ReadonlyMap<string, string
     for (const url of JSON.parse(key) as string[]) {
       const web = webUrlOf(url);
       if (!web || blankLike(url) || mine.has(url)) continue;
+      // A deleted profile's tab: the server would answer with the default's.
+      const profile = profileOf(url);
+      if (profile && !profileById(profile, store)) continue;
       mine.add(url);
-      getBrowserSite(profileOf(url), web).then(
+      getBrowserSite(profile, web).then(
         ({ path }) => {
           if (path && mine === asked.current) setSites((m) => new Map(m).set(url, path));
         },
