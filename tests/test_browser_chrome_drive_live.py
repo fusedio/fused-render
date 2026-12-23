@@ -1,0 +1,163 @@
+"""Claude's side of Chrome-backed tabs (SPEC §58 BT-39, D1813) FOR REAL: the
+chat's tool route, listening and a page's camera question, on this machine's
+Chrome, over the harness of `test_browser_chrome_live` (and skipped with it).
+
+Not a real recogniser: the server's is a stand-in that writes a line when the
+sound it is given is loud, so what is proved is everything up to it (the tap in
+the page, the pull, the person's PCM on the window's socket, the transcript).
+The camera is Chrome's fake one."""
+from __future__ import annotations
+
+import http.server
+import threading
+import time
+
+import pytest
+
+live = pytest.importorskip("test_browser_chrome_live")
+
+pytestmark = live.pytestmark
+
+SERVER = """
+import os
+os.environ["FUSED_RENDER_BROWSER_FAKE_MEDIA"] = "1"
+from fused_render import browser_listen as bl
+class Loud:
+    problem = staticmethod(lambda: None)
+    def __init__(self, on_segment, on_state, locale=None):
+        self.on_segment, self.on_state, self.at, self.said = on_segment, on_state, 0.0, False
+    def start(self): self.on_state("ready", None)
+    def write(self, pcm):
+        self.at += len(pcm) / 32000
+        if not self.said and bl.rms(pcm) > 0.05:
+            self.said = True
+            self.on_segment(max(0.0, self.at - 0.2), self.at, "something loud", True)
+    def close(self): pass
+    kill = close
+bl.FACTORIES["recognizer"] = Loud
+""" + live.SERVER
+
+PAGE = b"""<!doctype html><title>Drive me</title>
+<button onclick="document.title='pressed:'+event.isTrusted">Press</button><input placeholder="Name" oninput="document.title='name:'+this.value">
+<input type="password" placeholder="Secret"><a href="/next">Next</a>
+<button onclick="const c=new AudioContext(),o=c.createOscillator();o.connect(c.destination);o.start();document.title='playing'">Play</button>
+<button onclick="navigator.mediaDevices.getUserMedia({audio:true,video:true}).then(s=>document.title='got '+s.getTracks().length,e=>document.title=e.name)">Camera</button>
+"""
+
+
+class _Site(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):  # noqa: N802
+        body = b"<!doctype html><title>Next page</title>next" if self.path.startswith("/next") else PAGE
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *_a):
+        pass
+
+
+@pytest.fixture(scope="module")
+def site():
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Site)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{srv.server_port}"
+    srv.shutdown()
+    srv.server_close()
+
+
+@pytest.fixture(scope="module")
+def server(tmp_path_factory):
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(live, "SERVER", SERVER)
+        s = live.Server(tmp_path_factory.mktemp("drive"))
+    yield s
+    s.clean()
+
+
+@pytest.fixture
+def window(server):
+    w = server.window()
+    yield w
+    w.close()
+    print(server.tail())
+
+
+def drive(server, op, chat="live", **args) -> dict:
+    return server.request("POST", "/api/browser/drive", json={"op": op, "chat": chat, **args}).json()
+
+
+def ref(snapshot: dict, text: str) -> str:
+    return next(line.split()[0] for line in snapshot["elements"] if text in line)
+
+
+def test_a_chat_opens_reads_clicks_types_and_looks(server, window, site):
+    caps = server.get("/api/config")["browser_caps"]
+    assert caps == {"drive": True, "listen": True, "perm": True, "media": True, "share": False}
+    got: list = []
+    t = threading.Thread(target=lambda: got.append(drive(server, "open", url=site + "/")))
+    t.start()
+    asked = window.wait("the chat's own tab is asked for", lambda e: e["type"] == "open")
+    window.show("w1", asked["url"])
+    t.join(60)
+    page = got[0]
+    assert (page.get("title"), page.get("tab")) == ("Drive me", "new"), page
+    window.wait("the driven mark", lambda e: e["type"] == "drive" and e["on"])
+    assert drive(server, "click", ref=ref(page, "Press"))["title"] == "pressed:true"
+    assert drive(server, "type", ref=ref(page, "Name"), text="ad\u00e9")["title"] == "name:ad\u00e9"
+    assert "password" in drive(server, "type", ref=ref(page, "Secret"), text="x")["error"]
+    shot = drive(server, "screenshot")
+    assert shot["image"].startswith("/9j/") and "800" in shot["image_note"], shot.get("error")
+    window.send(op="sync", dpr=1, views=[{**v, "rect": None} for v in window.views])   # off screen now
+    assert drive(server, "click", text="Press")["title"] == "pressed:true"
+    assert drive(server, "click", text="Next")["title"] == "Next page"
+    assert drive(server, "back")["url"] == site + "/"
+    window.shut("w1")
+    live.until("its tab is gone", lambda: "gone" in drive(server, "read").get("error", ""))
+
+
+def test_both_sides_of_a_call_are_heard_until_stop(server, window, site):
+    window.show("w1", site + "/")
+    window.titled("w1", "Drive me")
+    assert drive(server, "click", chat="ear", text="Play")["title"] == "playing"
+    window.send(op="listen", id="w1", on=True)
+    window.wait("the shell is asked for the microphone", lambda e: e["type"] == "mic" and e["on"])
+    window.send(op="mic", on=True)
+    loud = (b"\x00\x40" * 40 + b"\x00\xc0" * 40) * 20
+
+    def lines() -> set:
+        window.ws.send(loud)
+        said = server.request("POST", "/api/browser/listen", json={"op": "transcript", "chat": "ear"}).json()
+        return {row["who"] for row in said.get("lines", [])}
+
+    live.until("both sides", lambda: lines() >= {"Others", "You"})
+    window.send(op="listen", id="w1", on=False)
+    window.wait("the microphone is let go", lambda e: e["type"] == "mic" and not e["on"])
+    said = server.request("POST", "/api/browser/listen", json={"op": "transcript", "chat": "ear"}).json()
+    assert "Listening is off" in said["error"]
+
+
+def test_a_page_has_the_camera_only_after_a_yes(server, window, site):
+    window.show("w1", site + "/next")
+    window.titled("w1", "Next page")
+    assert drive(server, "open", chat="cam", url=site + "/")["title"] == "Drive me"   # a second document
+    view = live.View(window, "w1")
+    drive(server, "click", chat="cam", text="Camera", accept=True)
+
+    def ask(m) -> bool:
+        return isinstance(m, dict) and m["t"] == "ask"
+
+    question = view.wait("the question", ask)
+    assert question["kind"] == "permission" and "camera and microphone" in question["title"]
+    time.sleep(0.5)
+    assert drive(server, "read", chat="cam")["title"] == "Drive me"   # the page waits
+    view.send(t="answer", key=question["key"], ok=True)
+    seen: set = set()
+
+    def told(e) -> bool:   # the mark and the title come in either order
+        seen.add(e["type"] if e["type"] != "state" else e["title"])
+        return {"capture", "got 2"} <= seen
+
+    window.wait("the camera on, and its mark", told)
+    live.until("the mark is right", lambda: [e for e in window.seen if isinstance(e, dict) and e["type"] == "capture"][-1]["camera"])
