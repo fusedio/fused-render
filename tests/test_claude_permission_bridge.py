@@ -48,6 +48,7 @@ import inspect
 import io
 import json
 import os
+import pathlib
 import subprocess
 import stat
 import sys
@@ -3188,7 +3189,7 @@ def _risky_server(tmp_path, monkeypatch, threshold="medium", severity=None):
     monkeypatch.setattr(srv, "BREAKOUT_HANDOFF_DIR", "")
     calls = []
 
-    def sev(tool, tool_input):
+    def sev(tool, tool_input, **kw):
         calls.append(tool)
         return severity
 
@@ -3213,12 +3214,14 @@ def test_risky_mode_lets_a_safe_command_through_with_a_note(tmp_path, monkeypatc
 
 def test_risky_mode_low_score_goes_through_and_high_parks_a_card_with_its_severity(tmp_path, monkeypatch):
     srv, perm_dir, cwd, calls = _risky_server(tmp_path, monkeypatch, severity="low")
+    (pathlib.Path(cwd) / "run.py").write_text("print('hi')\n")
     assert _risky_approve(srv, "Bash", {"command": "python run.py"})["behavior"] == "allow"
     (req,) = [json.loads(p.read_text()) for p in perm_dir.glob("*.req.json")]
     assert req["auto"] == "Auto-approved · low risk"
 
     srv, perm_dir, cwd, calls = _risky_server(tmp_path / "b", monkeypatch, severity="high") \
         if (tmp_path / "b").mkdir() is None else None
+    (pathlib.Path(cwd) / "wipe.py").write_text("print('hi')\n")
     payload = _risky_approve(srv, "Bash", {"command": "python wipe.py"})
     assert payload["behavior"] == "deny"        # nobody answered: the card parked and timed out
     (req,) = [json.loads(p.read_text()) for p in perm_dir.glob("*.req.json")]

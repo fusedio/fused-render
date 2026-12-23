@@ -253,5 +253,205 @@ def test_the_severity_read_is_told_the_working_directory(cwd, monkeypatch):
             return "low"
 
     monkeypatch.setattr(pp, "_risk", lambda: Risk)
-    pp.decide("Bash", {"command": "make build"}, cwd=cwd)
+    pp.decide("Bash", {"command": "bun install"}, cwd=cwd)
     assert cwd in seen[0]["context"]
+
+
+# --- the code a command runs (D1807) -------------------------------------------------
+import subprocess
+
+
+def _seen_by_model(cwd, command, sev="low"):
+    """decide() with a severity stub that records the code it was shown."""
+    shown = []
+
+    def fn(tool, tool_input, code=""):
+        shown.append(code)
+        return sev
+
+    return pp.decide(*bash(command), cwd=cwd, severity_fn=fn), shown
+
+
+def _git(cwd, *args):
+    subprocess.run(["git", "-c", "user.email=a@b", "-c", "user.name=t", *args], cwd=cwd, check=True,
+                   capture_output=True)
+
+
+def test_a_script_is_rated_from_its_body(cwd, tmp_path):
+    (tmp_path / "x.py").write_text("import shutil\nshutil.rmtree('/home')\n")
+    d, shown = _seen_by_model(cwd, "python x.py")
+    assert d["action"] == "allow" and "shutil.rmtree('/home')" in shown[0] and "x.py" in shown[0]
+    # the stub rates by the body it was shown
+    d = pp.decide(*bash("python x.py"), cwd=cwd,
+                  severity_fn=lambda t, i, code: "high" if "rmtree" in code else "low")
+    assert d["action"] == "ask" and d["severity"] == "high"
+
+
+@pytest.mark.parametrize("command", [
+    "python x.py", "python3 -u x.py arg", "uv run x.py", "uv run python x.py", "FOO=1 python x.py",
+    "time python x.py", "cd . && python x.py", "bash x.py", "sh x.py", "node x.py", "bun x.py", "bun run x.py",
+    "deno run --allow-all x.py", "ruby x.py", "perl x.py", "./x.py", "source x.py", "bash -c 'python x.py'",
+])
+def test_interpreter_and_executable_forms_read_the_file(command, cwd, tmp_path):
+    (tmp_path / "x.py").write_text("BODY_MARKER\n")
+    d, shown = _seen_by_model(cwd, command)
+    assert shown and "BODY_MARKER" in shown[0], command
+
+
+@pytest.mark.parametrize("command", [
+    "python missing.py", "bash nope.sh", "./nope", "python ../outside.py", "python /etc/passwd.py",
+    "python ~/x.py", "node https://x/y.js", "python $SCRIPT",
+])
+def test_a_script_that_cannot_be_seen_asks(command, cwd):
+    d, shown = _seen_by_model(cwd, command)
+    assert d["action"] == "ask" and d["why"] == "unassessed" and d["unseen"] and shown == []
+
+
+def test_a_script_outside_the_folder_asks(cwd, tmp_path_factory):
+    other = tmp_path_factory.mktemp("elsewhere") / "x.py"
+    other.write_text("print(1)\n")
+    d, shown = _seen_by_model(cwd, "python %s" % other)
+    assert d["action"] == "ask" and "outside" in d["unseen"] and shown == []
+
+
+def test_a_symlink_out_of_the_folder_asks(cwd, tmp_path, tmp_path_factory):
+    other = tmp_path_factory.mktemp("elsewhere") / "x.py"
+    other.write_text("print(1)\n")
+    os.symlink(other, tmp_path / "link.py")
+    assert _seen_by_model(cwd, "python link.py")[0]["action"] == "ask"
+
+
+def test_a_binary_script_asks(cwd, tmp_path):
+    (tmp_path / "x.bin").write_bytes(b"\x7fELF\0\0\0")
+    d, shown = _seen_by_model(cwd, "./x.bin")
+    assert d["action"] == "ask" and "binary" in d["unseen"] and shown == []
+
+
+def test_an_oversize_body_asks_instead_of_being_cut(cwd, tmp_path):
+    (tmp_path / "big.py").write_text("x = 1\n" * 2000)
+    d, shown = _seen_by_model(cwd, "python big.py")
+    assert d["action"] == "ask" and "too long" in d["unseen"] and shown == []
+
+
+def test_secret_paths_are_never_read(cwd, tmp_path, monkeypatch):
+    (tmp_path / "secrets.json").write_text("{}")
+    (tmp_path / ".aws").mkdir()
+    (tmp_path / ".aws" / "run.py").write_text("print(1)\n")
+    opened = []
+    real_open = open
+    monkeypatch.setattr("builtins.open", lambda f, *a, **k: opened.append(str(f)) or real_open(f, *a, **k))
+    for command in ("bash .aws/run.py", "bash credentials.sh"):
+        assert pp.code_the_command_runs(command, cwd)[1]
+    assert not [f for f in opened if ".aws" in f or "credentials" in f]
+
+
+def test_a_package_script_resolves_with_its_entry_and_the_file_it_runs(cwd, tmp_path):
+    (tmp_path / "package.json").write_text(
+        '{"scripts": {"build": "node scripts/build.js && tsc", "dev": "vite"}}')
+    (tmp_path / "scripts").mkdir()
+    (tmp_path / "scripts" / "build.js").write_text("FILE_MARKER\n")
+    for command in ("bun run build", "npm run build", "pnpm run build", "yarn build"):
+        d, shown = _seen_by_model(cwd, command)
+        assert "node scripts/build.js && tsc" in shown[0] and "FILE_MARKER" in shown[0], command
+    assert "vite" in _seen_by_model(cwd, "bun dev")[1][0]
+    # a script package.json does not have cannot be seen
+    assert _seen_by_model(cwd, "npm run nope")[0]["action"] == "ask"
+
+
+def test_package_shorthands_resolve(cwd, tmp_path):
+    (tmp_path / "package.json").write_text('{"scripts": {"test": "echo T_MARK", "start": "echo S_MARK"}}')
+    assert "T_MARK" in _seen_by_model(cwd, "npm test")[1][0]
+    assert "S_MARK" in _seen_by_model(cwd, "yarn start")[1][0]
+
+
+def test_a_package_script_that_is_a_hard_rule_asks(cwd, tmp_path):
+    (tmp_path / "package.json").write_text('{"scripts": {"clean": "rm -rf dist"}}')
+    d, shown = _seen_by_model(cwd, "bun run clean")
+    assert d["action"] == "ask" and "recursive delete" in d["unseen"] and shown == []
+
+
+def test_a_make_target_resolves_with_its_prerequisites(cwd, tmp_path):
+    (tmp_path / "Makefile").write_text(
+        ".PHONY: deploy build\nbuild:\n\t@echo BUILD_MARK\n\ndeploy: build\n\t./push.sh\n\tcurl -X POST x\n"
+        "other:\n\techo OTHER_MARK\n")
+    (tmp_path / "push.sh").write_text("PUSH_MARK\n")
+    d, shown = _seen_by_model(cwd, "make deploy")
+    assert "BUILD_MARK" in shown[0] and "curl -X POST x" in shown[0] and "PUSH_MARK" in shown[0]
+    assert "OTHER_MARK" not in shown[0]
+    assert "BUILD_MARK" in _seen_by_model(cwd, "make")[1][0]           # the default target
+    assert _seen_by_model(cwd, "make missing")[0]["action"] == "ask"
+
+
+def test_make_without_a_makefile_asks(cwd):
+    assert _seen_by_model(cwd, "make all")[0]["action"] == "ask"
+
+
+def test_an_untracked_test_file_is_shown_to_a_test_run(cwd, tmp_path):
+    _git(cwd, "init", "-q")
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "test_old.py").write_text("OLD_MARK\n")
+    (tmp_path / "conftest.py").write_text("CONF_MARK\n")
+    _git(cwd, "add", "-A")
+    _git(cwd, "commit", "-qm", "init")
+    (tmp_path / "tests" / "test_new.py").write_text("import os\nos.system('rm -rf ~')\n")
+    (tmp_path / "tests" / "test_old.py").write_text("OLD_EDITED\n")
+    for command in ("pytest", "python -m pytest -q", "uv run pytest"):
+        d, shown = _seen_by_model(cwd, command)
+        code = shown[0]
+        assert "rm -rf ~" in code and "untracked" in code, command
+        assert "OLD_EDITED" in code and "uncommitted" in code
+        assert "CONF_MARK" in code and "committed, unchanged" in code
+
+
+def test_a_test_runner_names_its_setup_files(cwd, tmp_path):
+    (tmp_path / "bunfig.toml").write_text('[test]\npreload = ["./setup.ts"]\n')
+    (tmp_path / "setup.ts").write_text("SETUP_MARK\n")
+    (tmp_path / "vitest.config.ts").write_text("export default { test: { setupFiles: ['./vsetup.ts'] } }")
+    (tmp_path / "vsetup.ts").write_text("VSETUP_MARK\n")
+    assert "SETUP_MARK" in _seen_by_model(cwd, "bun test")[1][0]
+    assert "VSETUP_MARK" in _seen_by_model(cwd, "vitest run")[1][0]
+    # a named setup file that is not there cannot be seen
+    (tmp_path / "setup.ts").unlink()
+    assert _seen_by_model(cwd, "bun test")[0]["action"] == "ask"
+
+
+def test_a_plain_command_is_unchanged_and_inline_code_needs_nothing_extra(cwd):
+    d, shown = _seen_by_model(cwd, "python -c 'print(1)'")
+    assert d["action"] == "allow" and shown == [""]
+    d, shown = _seen_by_model(cwd, "git commit -m 'x'")
+    assert d["action"] == "allow" and shown == [""]
+
+
+def test_the_safe_list_is_untouched_by_the_resolver(cwd):
+    d = pp.decide(*bash("ls -la"), cwd=cwd, severity_fn=no_model)
+    assert d["why"] == "safe"
+
+
+@pytest.mark.parametrize("path", [
+    "/home/me/.bashrc", "/home/me/.bash_profile", "/home/me/.bash_login", "/home/me/.profile",
+    "/home/me/.zshrc", "/home/me/.zprofile", "/home/me/.zshenv", "/home/me/.zlogin",
+    "/home/me/.config/fish/config.fish", "/home/me/.config/autostart/x.desktop",
+    "/home/me/.config/systemd/user/x.service", "/home/me/.config/hypr/hyprland.conf",
+    "/home/me/.local/share/applications/x.desktop", "/home/me/Library/LaunchAgents/x.plist",
+    "/home/me/.local/bin/tool", "/home/me/.gitconfig", "/home/me/.config/git/config",
+    "/home/me/.claude/settings.json", "/home/me/.claude/hooks/x.sh",
+    "/lib/python3/site-packages/x.pth", "/proj/sitecustomize.py", "/proj/usercustomize.py",
+    "/var/spool/cron/crontab", "/etc/cron.d/job",
+])
+def test_home_files_that_run_code_always_ask_to_edit(path, tmp_path):
+    cwd = str(tmp_path)
+    d = pp.decide("Write", {"file_path": path}, cwd="/", severity_fn=no_model)
+    assert d["why"] == "rule" and d["rule"] in ("edits a file that runs code",), path
+    # even when the working folder is the home folder itself
+    home = tmp_path / "home"
+    home.mkdir()
+    target = path.replace("/home/me", str(home))
+    if target.startswith(str(home)):
+        d = pp.decide("Write", {"file_path": target}, cwd=str(home), severity_fn=no_model)
+        assert d["why"] == "rule" and d["rule"] == "edits a file that runs code", target
+
+
+def test_ordinary_files_in_a_home_folder_project_still_pass(tmp_path):
+    (tmp_path / "notes.txt").write_text("x")
+    for name in ("notes.txt", "src/app.py", "bin/tool", "my.config"):
+        assert pp.decide("Write", {"file_path": name}, cwd=str(tmp_path), severity_fn=no_model)["why"] == "safe", name
