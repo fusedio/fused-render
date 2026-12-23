@@ -3885,6 +3885,48 @@ def _risk_module():
     return _RISK_MOD
 
 
+_POLICY_MOD = None
+
+
+def _policy_module():
+    global _POLICY_MOD
+    if _POLICY_MOD is None:
+        import importlib.util
+        path = os.path.join(os.path.dirname(HERE), "permission_policy.py")
+        spec = importlib.util.spec_from_file_location("fused_render_permission_policy", path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        _POLICY_MOD = mod
+    return _POLICY_MOD
+
+
+def _run_cwd(run_dir: str) -> str:
+    """The working directory a run's tools act in ("" when the run has none on file)."""
+    try:
+        with open(os.path.join(run_dir, "meta.json"), encoding="utf-8") as fh:
+            return _workdir(str(json.load(fh).get("file") or ""))
+    except (OSError, ValueError, AttributeError):
+        return ""
+
+
+def _risk_kwargs(run_dir: str, tool: str, tool_input: dict) -> dict:
+    """The `context` and `code` `permission_policy.decide` hands the severity
+    read, so a card's badge and summary and a blocked line describe the same
+    thing the policy rated (D1807). `code` is left out when the command runs
+    none or it cannot be shown whole."""
+    cwd = _run_cwd(run_dir) if run_dir else ""
+    kwargs = {"context": "working directory: %s" % cwd} if cwd else {}
+    if tool == "Bash" and cwd and isinstance(tool_input, dict):
+        try:
+            code, unseen = _policy_module().code_the_command_runs(
+                str(tool_input.get("command") or ""), cwd)
+        except Exception:  # noqa: BLE001 — no code is the documented fallback
+            return kwargs
+        if code and not unseen:
+            kwargs["code"] = code
+    return kwargs
+
+
 def _risk_path(perm_dir: str, request_id: str) -> str:
     return os.path.join(perm_dir, request_id + ".risk.json")
 
@@ -3906,10 +3948,11 @@ def _risk_worker(perm_dir: str, request_id: str, tool: str, tool_input: dict) ->
         risk = _risk_module()
         path = _risk_path(perm_dir, request_id)
         data = _read_risk(perm_dir, request_id)
+        kwargs = _risk_kwargs(os.path.dirname(perm_dir), tool, tool_input)
         try:
             if data.get("severity") not in ("low", "medium", "high"):
                 try:
-                    sev = risk.severity(tool, tool_input)
+                    sev = risk.severity(tool, tool_input, **kwargs)
                 except Exception:  # noqa: BLE001 — no score is the documented failure mode
                     sev = None
                 if not sev:
@@ -3918,7 +3961,7 @@ def _risk_worker(perm_dir: str, request_id: str, tool: str, tool_input: dict) ->
                 data = {"severity": sev}
                 _write_json_atomic(path, data)
             try:
-                why = risk.summary(tool, tool_input)
+                why = risk.summary(tool, tool_input, **kwargs)
             except Exception:  # noqa: BLE001
                 why = None
             data = dict(data, summary=why) if why else dict(data, summary_failed=True)
@@ -4421,9 +4464,10 @@ def _denied_call(run_dir: str, tool_use_id: str):
     return call if call and refused else None
 
 
-def _chat_denied_call(chat_id: str, tool_use_id: str):
-    """`_denied_call` across the runs of one chat, newest first: a refusal from
-    an earlier reply is as allowable as the latest one."""
+def _chat_denied_run(chat_id: str, tool_use_id: str):
+    """`(run dir, (tool name, input))` of the refused call across the runs of one
+    chat, newest first: a refusal from an earlier reply is as allowable as the
+    latest one. None when no run holds it."""
     try:
         names = sorted(os.listdir(RUNS), reverse=True)
     except OSError:
@@ -4434,8 +4478,14 @@ def _chat_denied_call(chat_id: str, tool_use_id: str):
             continue
         call = _denied_call(run_dir, tool_use_id)
         if call is not None:
-            return call
+            return run_dir, call
     return None
+
+
+def _chat_denied_call(chat_id: str, tool_use_id: str):
+    """`_denied_call` across the runs of one chat (see `_chat_denied_run`)."""
+    found = _chat_denied_run(chat_id, tool_use_id)
+    return found[1] if found else None
 
 
 def _allow_denied(session_id: str, tool_use_id: str) -> dict:
@@ -4492,7 +4542,7 @@ _DENIED_RISK: dict = {}
 _DENIED_RISK_RETRY_S = 10.0
 
 
-def _denied_risk_worker(got: dict, tool: str, tool_input: dict) -> None:
+def _denied_risk_worker(got: dict, tool: str, tool_input: dict, run_dir: str = "") -> None:
     # The blocked-by-auto line shows the same risk read as a card (D1806).
     """Fills `got` (the entry itself, so an eviction from `_DENIED_RISK` while
     the model call is out costs nothing)."""
@@ -4502,8 +4552,9 @@ def _denied_risk_worker(got: dict, tool: str, tool_input: dict) -> None:
 
     try:
         risk = _risk_module()
+        kwargs = _risk_kwargs(run_dir, tool, tool_input)
         try:
-            sev = risk.severity(tool, tool_input)
+            sev = risk.severity(tool, tool_input, **kwargs)
         except Exception:  # noqa: BLE001 — no score is the documented failure mode
             sev = None
         if not sev:
@@ -4512,7 +4563,7 @@ def _denied_risk_worker(got: dict, tool: str, tool_input: dict) -> None:
         got["severity"] = sev
         got["state"] = "severity"
         try:
-            why = risk.summary(tool, tool_input)
+            why = risk.summary(tool, tool_input, **kwargs)
         except Exception:  # noqa: BLE001
             why = None
         if why:
@@ -4527,9 +4578,10 @@ def _denied_risk(session_id: str, tool_use_id: str) -> dict:
     same read a permission card carries. `state`: "pending" (severity in
     flight), "severity" (summary in flight), "ready" or "failed"; the page asks
     again while it is not final."""
-    call = _chat_denied_call(session_id, tool_use_id) if session_id and tool_use_id else None
-    if call is None:
+    found = _chat_denied_run(session_id, tool_use_id) if session_id and tool_use_id else None
+    if found is None:
         return {"error": "that call was not refused by auto mode in this chat"}
+    run_dir, call = found
     key = (session_id, tool_use_id)
     with _RISK_LOCK:
         got = _DENIED_RISK.get(key)
@@ -4541,7 +4593,7 @@ def _denied_risk(session_id: str, tool_use_id: str) -> dict:
                 _DENIED_RISK.pop(next(iter(_DENIED_RISK)))
     if fresh:
         try:
-            threading.Thread(target=_denied_risk_worker, args=(got, call[0], call[1]),
+            threading.Thread(target=_denied_risk_worker, args=(got, call[0], call[1], run_dir),
                              daemon=True, name="denied-risk").start()
         except RuntimeError:
             got["state"] = "failed"
@@ -10201,12 +10253,7 @@ def _write_risk_gate(run_dir: str, page_mode: str, cwd: str = "") -> None:
         except OSError:
             pass
         return
-    if not cwd:
-        try:
-            with open(os.path.join(run_dir, "meta.json"), encoding="utf-8") as fh:
-                cwd = _workdir(str(json.load(fh).get("file") or ""))
-        except (OSError, ValueError, AttributeError):
-            cwd = ""
+    cwd = cwd or _run_cwd(run_dir)
     if not cwd:
         # Without a working directory nothing can be judged "inside" it: no
         # gate, so every call cards, which is the strict side.
