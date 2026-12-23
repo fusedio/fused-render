@@ -10369,6 +10369,19 @@ an AI Models page that could say what was on disk but not what was *running*.
   worker reports every question whose sequence hit the ceiling as a D633-style
   entry in the reply's `warnings[]` (`{type: "other", message: "…state was cut to
   N tokens…"}`) — `usage.inputTokens` sitting at the ceiling is the other tell.
+- **AI-31a** **Typed decisions off Apple Silicon (D1804).** One more
+  runner serves `DECISIONS`: `laya-onnx` (ONNX Runtime on CPU), registered
+  after `laya-mlx` and implemented in `runners/laya_onnx.py` (folder
+  `laya_onnx/`, a worker shell plus a `pyproject.toml`; no PyTorch). The agent is `laya_mlx.agent.Agent` minus the
+  MLX model with `forward` answered by an `InferenceSession`, so answers match
+  the MLX runner's; `laya-mlx>=0.12,<0.13` is pinned for that reason. Weights are
+  `onnx-community/laya-ONNX` (English, 512 tokens, `recommended`) and
+  `onnx-community/laya-multilingual-ONNX` (1024 tokens), fp16 graph only;
+  `formats.is_laya_onnx_snapshot` (a `laya` config section plus an `onnx/`
+  folder) claims them for `laya-onnx` and not for `onnx-embed`. The
+  Hub gate is tag `laya` with library `transformers.js`. The `metadata.runner`
+  of a decide reply names the runner that answered. No GPU row (CUDA, ROCm,
+  WebGPU/Vulkan).
 - **AI-32** **`text-to-speech` capability and `fused.ai.speech({text, ...})` verb,
   Qwen3-TTS through `mlx-audio` (D1306).** One LOCAL runner, `mlx-audio-tts`
   (Apple Silicon, own venv). The Hub tag is format-gated like AI-31: a snapshot

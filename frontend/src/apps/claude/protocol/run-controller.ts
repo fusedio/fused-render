@@ -373,6 +373,7 @@ function emptyState(file: string | null): ChatState {
     fork: null,
     forkClamped: false,
     permissions: [],
+    autoApproved: {},
     appState: [],
     skills: [],
     working: null,
@@ -623,6 +624,8 @@ export function createChatController(deps: ControllerDeps): ChatController {
    *  and re-emits the whole list on each change, so an uncapped map is a list
    *  that grows for the life of the session. */
   const permCards = new Map<string, PermissionRow>();
+  /** tool_use_id -> chip note of a call the Ask-when-risky policy let through. */
+  const autoNotes = new Map<string, string>();
   /** The live turn's key, or null between turns — T:15852 activeSegBody. The one
    *  thing outside the loop that has to put something INTO the streaming turn. */
   let activeTurnKey: string | null = null;
@@ -1739,8 +1742,17 @@ export function createChatController(deps: ControllerDeps): ChatController {
     // the run is in, so it outranks whatever the start seeded (T:16325).
     setPermissionMode(liveMode);
     let changed = false;
+    let notesChanged = false;
     for (const p of list || []) {
       if (!p || !p.id) continue;
+      // A call Ask when risky ran on its own is a note on its chip, never a card.
+      if (p.auto) {
+        if (p.tool_use_id && autoNotes.get(p.tool_use_id) !== p.auto) {
+          autoNotes.set(p.tool_use_id, p.auto);
+          notesChanged = true;
+        }
+        continue;
+      }
       const prev = permCards.get(p.id);
       // A CARD IS NEVER UN-RESOLVED. `resolveLocally` writes the verdict the
       // decide POST came back with, and the poll that started before it landed
@@ -1782,6 +1794,7 @@ export function createChatController(deps: ControllerDeps): ChatController {
       // else: KEEP `prev`. Nothing the card draws has moved, and replacing the
       // row would re-emit the whole list for a replay of the same request.
     }
+    if (notesChanged) emit({ autoApproved: Object.fromEntries(autoNotes) });
     if (changed && publish) publishPermissions();
     return changed;
   };
@@ -2999,6 +3012,57 @@ export function createChatController(deps: ControllerDeps): ChatController {
         t.role === "assistant" && t.segments ? { ...t, segments: stamp(t.segments) } : t,
       ),
     });
+  }
+  /** The risk read on a refused call. One poll loop per tool_use_id feeds every
+   *  watcher, and the last read stays for the next one (a line that scrolls
+   *  out and back, a second chip). The server answers "pending"/"severity" while
+   *  the model is still working, so the loop asks again until it is final. */
+  const deniedReads = new Map<string, { read: { severity: string; summary: string; failed?: boolean }; final: boolean; watchers: Set<(r: { severity: string; summary: string; failed?: boolean }) => void> }>();
+  function deniedRisk(toolUseId: string, onRead: (read: { severity: string; summary: string; failed?: boolean }) => void): () => void {
+    let entry = deniedReads.get(toolUseId);
+    if (entry) {
+      if (entry.read.severity || entry.read.failed) onRead(entry.read);
+      entry.watchers.add(onRead);
+    } else {
+      const sessionId = state.sessionId;
+      const fresh: NonNullable<ReturnType<typeof deniedReads.get>> = { read: { severity: "", summary: "" } as { severity: string; summary: string; failed?: boolean }, final: false, watchers: new Set([onRead]) };
+      entry = fresh;
+      deniedReads.set(toolUseId, fresh);
+      // A thrown poll is a blip and is asked again a few times; an answer that
+      // says the read failed is final, and the entry is dropped afterwards so
+      // the next line to render asks afresh.
+      let blips = 0;
+      const poll = async (left: number): Promise<void> => {
+        if (disposed || !sessionId) return void deniedReads.delete(toolUseId);
+        let res;
+        try {
+          res = await run("denied_risk", { session_id: sessionId, tool_use_id: toolUseId });
+        } catch {
+          res = undefined;
+        }
+        if (disposed) return;
+        if (res === undefined && ++blips < 3 && left > 0) {
+          setTimeout(() => void poll(left - 1), 700);
+          return;
+        }
+        if (!res || "error" in res || res.state === "failed") {
+          fresh.read = { severity: "", summary: "", failed: true };
+          fresh.final = true;
+        } else {
+          fresh.read = { severity: res.severity, summary: res.summary };
+          fresh.final = res.state === "ready";
+        }
+        if (fresh.read.severity || fresh.read.failed) for (const w of [...fresh.watchers]) w(fresh.read);
+        if (!fresh.final && left > 0) setTimeout(() => void poll(left - 1), 700);
+        else {
+          fresh.final = true;
+          if (fresh.read.failed) deniedReads.delete(toolUseId);
+        }
+      };
+      void poll(30);
+    }
+    const mine = entry;
+    return () => void mine.watchers.delete(onRead);
   }
   /** `"1"` / `"0"` / `""` — see `ChatControllerDeps.hasPane`. The empty string
    *  is not a missing field: agent.py's `main` reads `has_pane == ""` as "the
@@ -4399,6 +4463,7 @@ export function createChatController(deps: ControllerDeps): ChatController {
       // not show the last chat's fill under an empty log.
       context: null,
       permissions: [],
+      autoApproved: {},
       appState: [],
       skills: [],
       trouble: null,
@@ -5623,6 +5688,7 @@ export function createChatController(deps: ControllerDeps): ChatController {
     unqueueNewest,
     applyPermission,
     allowDenied,
+    deniedRisk,
     decidePermission,
     answerQuestion,
     answerSecret,

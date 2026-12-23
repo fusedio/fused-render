@@ -14,6 +14,7 @@ export type Action =
   | "poll"
   | "decide"
   | "allow_denied"
+  | "denied_risk"
   | "app_state"
   | "canvas_shot"
   | "canvas_shot_inbox"
@@ -43,16 +44,16 @@ export type Action =
   | "cards";
 
 /** A permission mode as the CLI spells it (PERMISSION_MODES, agent.py). */
-export type PermissionMode = "plan" | "prompt" | "acceptEdits" | "auto";
-/** The two modes a card may switch INTO (SWITCHABLE_MODES, T:13756). */
-export type SwitchableMode = "acceptEdits" | "auto";
+export type PermissionMode = "plan" | "prompt" | "risky" | "acceptEdits" | "auto";
+/** The modes a card may switch INTO (SWITCHABLE_MODES, T:13756). */
+export type SwitchableMode = "acceptEdits" | "auto" | "risky";
 export type Decision = "allow" | "deny";
 /** "session": every call of this tool for the rest of the chat (file tools only).
  *  "exact": this exact call (Bash: the command string) for the rest of the chat. */
 export type DecisionScope = "once" | "session" | "exact";
 /** The model-written read of a pending call (agent.py `_risk_fields`). */
 export type RiskSeverity = "low" | "medium" | "high";
-export type RiskState = "" | "pending" | "ready" | "failed";
+export type RiskState = "" | "pending" | "severity" | "ready" | "failed";
 /** What lands on disk for a permission row: "" = still open. */
 export type LandedDecision = "" | "allow" | "deny" | "expired" | "secret_save";
 
@@ -285,6 +286,8 @@ export interface AgentRequests {
   decide: DecideRequest;
   /** Approve the one tool call auto mode refused (agent.py `_allow_denied`). */
   allow_denied: { session_id: string; tool_use_id: string };
+  /** The risk read on a call auto mode refused (agent.py `_denied_risk`). */
+  denied_risk: { session_id: string; tool_use_id: string };
   app_state: AppStateRequest;
   canvas_shot: CanvasShotRequest;
   canvas_shot_inbox: CanvasShotInboxRequest;
@@ -452,11 +455,14 @@ export interface PermissionRow {
   decision: LandedDecision;
   scope: "" | DecisionScope;
   mode: "" | SwitchableMode;
-  /** The model's severity for this call, "" until `risk_state` is "ready". Optional: an older server sends none. */
+  /** Set on a call the Ask-when-risky policy let through without a card: the
+   *  note its chip shows ("Auto-approved · low risk"). Such a row is never a card. */
+  auto?: string;
+  /** The model's severity for this call, "" until `risk_state` is "severity" or "ready". Optional: an older server sends none. */
   severity?: "" | RiskSeverity;
   /** One plain-English sentence on what the call does; "" until ready. */
   risk_summary?: string;
-  /** "pending" while the assessment runs (the card shows a placeholder), "failed" or "" shows nothing extra. */
+  /** "pending" while the assessment runs (the card shows a placeholder), "severity" once the severity is known and the summary is still being written, "failed" or "" shows nothing extra. */
   risk_state?: RiskState;
   /** WHY a deny nobody clicked: "abandoned" (the CLI walked away from the
    *  asking call — a subagent told to carry on; agent.py `_close_abandoned`),
@@ -839,6 +845,12 @@ export type StartResponse =
 /** `allow_denied`'s answer: the grant is recorded, and `message` is what asks
  *  the agent to run the call again — the page sends it like any other line. */
 export type AllowDeniedResponse = { allowed: string; message: string } | ErrorOnly;
+
+/** `denied_risk`'s answer: the severity as soon as it is known, then the
+ *  one-sentence summary. `state` is final at "ready" or "failed". */
+export type DeniedRiskResponse =
+  | { state: "pending" | "severity" | "ready" | "failed"; severity: string; summary: string }
+  | ErrorOnly;
 
 /** agent.py:2971-3038 — exactly one of the three. */
 export type SendResponse = { sent: true } | { respawn: true } | ErrorOnly;
@@ -1241,6 +1253,7 @@ export interface AgentResponses {
   poll: PollResponse | PollRefused;
   decide: DecideResponse;
   allow_denied: AllowDeniedResponse;
+  denied_risk: DeniedRiskResponse;
   app_state: AppStateResponse;
   canvas_shot: AppStateResponse;
   canvas_shot_inbox: CanvasShotInboxResponse;

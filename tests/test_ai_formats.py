@@ -133,6 +133,12 @@ def test_every_registered_runner_appears_in_loaders():
     seen |= set(formats.loaders(
         repo_id="x/y", names={formats.LAYA_AGENT_CONFIG},
         dirnames={formats.LAYA_ENCODER_DIR}, config={}, torch_weights=False))
+    # Laya's ONNX export (`laya-onnx*`, D1804): a `laya` config section beside an
+    # `onnx/` folder; early return too.
+    seen |= set(formats.loaders(
+        repo_id="x/y", names={"config.json"}, dirnames={formats.LAYA_ONNX_DIR},
+        config={formats.LAYA_CONFIG_SECTION: {"max_len": 512}},
+        torch_weights=False, onnx_weights=True))
     seen |= set(formats.loaders(
         repo_id="x/y", names={"config.json", "model.safetensors"},
         dirnames={formats.QWEN3_TTS_TOKENIZER_DIR},
@@ -1713,3 +1719,37 @@ def test_speech_options_default_a_kokoro_voice_and_accept_either_language():
     chosen = formats.speech_options("org/kokoro", formats.kokoro_traits(),
                                     {"voice": "ZF_001", "language": "Chinese"})
     assert chosen == {"voice": "zf_001", "language": "chinese"}
+
+
+def test_laya_onnx_snapshot_maps_to_the_onnx_runner_only():
+    """The onnx-community Laya export is a ModernBERT config beside
+    `onnx/model.onnx` — what `onnx-embed` claims. It must not."""
+    config = {"model_type": "modernbert", formats.LAYA_CONFIG_SECTION: {"max_len": 512}}
+    found = formats.loaders(
+        repo_id="onnx-community/laya-ONNX", names={"config.json"},
+        dirnames={formats.LAYA_ONNX_DIR}, config=config,
+        torch_weights=False, onnx_weights=True)
+    assert set(found) == {"laya-onnx"}
+    assert not any(code.startswith("onnx-embed") for code in found)
+    assert "laya-mlx" not in found
+
+
+def test_laya_mlx_snapshot_maps_to_laya_mlx_only():
+    found = formats.loaders(
+        repo_id="x/y", names={formats.LAYA_AGENT_CONFIG},
+        dirnames={formats.LAYA_ENCODER_DIR}, config={}, torch_weights=False)
+    assert "laya-mlx" in found
+    assert "laya-onnx" not in found
+
+
+def test_a_plain_modernbert_onnx_repo_is_still_an_embedder_not_laya():
+    config = {"model_type": "siglip"}
+    assert not formats.is_laya_onnx_snapshot(config, {"onnx"})
+    assert not formats.is_laya_onnx_snapshot({}, {"onnx"})
+    assert not formats.is_laya_onnx_snapshot({formats.LAYA_CONFIG_SECTION: {}}, set())
+
+
+def test_laya_onnx_download_scope_is_the_fp16_pair_and_never_fp32():
+    assert formats.LAYA_ONNX_GRAPH in formats.LAYA_ONNX_FILES
+    assert formats.LAYA_ONNX_GRAPH + "_data" in formats.LAYA_ONNX_FILES
+    assert not any("conversion" in f or f.endswith("model.onnx") for f in formats.LAYA_ONNX_FILES)

@@ -4119,6 +4119,7 @@ Supersedes D741.
 - **Why.** S1-mini's MLX build needed `enable_thinking=False` with no way to ask, and the runners silently disagreed (MLX on by omission, GGUF hardcoded off). Owner chose ON for both, accepting that S1-mini GGUF needs explicit `false` and CPU machines get think tokens unless callers opt out. Rejected: the status quo (one setting meaning opposite things), unify OFF (no way to turn it on), and per-model catalog defaults (possible follow-up).
 
 ## D887: New `fused.ai.decide` verb backed by Laya as a local-tier runner (2026-09-22)
+Amended by D1804.
 - **Decision.** `fused.ai.decide({state, questions})` runs Laya via the local runner `laya-mlx` under `DECISIONS = "text-classification"` (constant equals the Hub tag). `laya-mlx` claims only snapshots with `rl_agent_config.json` plus `encoder/`. `POST /api/ai/decide` is embed-shaped: closed envelope, a cold model returns 409 `model_loading` with a job id, no job or stream. The worker passes `laya_mlx.load()` the snapshot directory, never the repo id. Onboarding excludes it.
 - **Why.** Laya returns calibrated probabilities with zero output tokens; no verb fit (owner: "we can add a new verb"). A tier is an engine family (D700), so local inherits slots, downloads and mirror. Equal constant and tag lets cached repos classify off their card. A repo id would make the library download behind the app's back. Rejected: a `laya` provider, verbs `classify`/`judge`, an invented tag, the bundle repo, a job/stream shape for a ~13ms call.
 
@@ -4951,6 +4952,7 @@ Superseded by D1415 (in part: the engine ships in the DMG and defaults on; on-de
 - **Why.** WKWebView performance on heavy apps (WebGL terminal, maps, three.js) is the owner's complaint, and the experience must stay in our NSWindow, Dock icon and menus. Rejected: Chrome `--app` over CDP (Chrome's window/Dock/menus; owner ruled out), Qt WebEngine (lags Chromium), Electron (moves the native layer out of Python), shutting CEF down when the pref flips off (cannot restart in-process). Apple silicon only (owner).
 
 ## D1409: Approval cards carry a model-written risk pill and summary; Always approve lasts the chat (2026-10-21)
+Amended by D1805, D1806.
 - **Decision.** Every approval card shows a low/medium/high pill and one sentence from `permission_risk.assess` (haiku, 8 s timeout), with no rule-based fallback: a failed read shows no pill. Field is `risk_summary`, never `summary`. Bots computes it inline in `_gate`; the Claude sidebar gets it via a sidecar thread so polls never wait. New Bash-only scope `exact` approves one literal command; commands with `*()\`, newlines or over 1000 chars get no rule. Always-approve grants persist in a per-chat allow store keyed by the chat's session id (`perm-allow/<session_id>.json`), read by `permission_server.py`.
 - **Why.** Tool input goes to the model fenced as untrusted data. `summary` is swapped by channels' `render()`. Patterns are never widened. The CLI `updatedPermissions` session rule died with each reply's new `claude -p --resume` process, so grants promised for "the rest of this chat" lapsed; the per-chat mode store could not hold per-call approvals.
 
@@ -6511,3 +6513,33 @@ Amends D1801.
 Amends D1742.
 - **Decision.** The app treats a site as a folder; on disk it stays one `.fusedsite` file in its profile. A browser tab lists only the chats whose origin is its site (in its profile), plus the chat attached to the tab; a blank tab or start page has no site. The tab on screen also lists the profile's rows no site claims (drafts, waiting tasks, New task form chats). Two tabs on one site are one place; an inactive tab adds only its own site's chats, faded. The site is the exact host's file, as the server names it. The profile folder's own page still lists the whole profile, and running, blocked or unread chats still show from anywhere (D1734). The Tasks Project filter lists each profile's sites under it.
 - **Why.** Owner, 2026-12-23: "my left rail get unusable and filled with many tasks, if i have even 1 browser tab open"; "consider each domain as folder". A web tab's place was its whole profile folder, so one tab listed every site's chats.
+
+## D1804: Typed decisions on Linux and Windows through ONNX Runtime, without PyTorch (2026-12-23)
+Amends D887.
+- **Decision.** `fused.ai.decide` also runs on `laya-onnx` (CPU), after `laya-mlx`. It reuses `laya_mlx`'s numpy host (installed without `mlx`, pinned `<0.13`) and swaps only `forward` for an ONNX session, so answers match. Weights: `onnx-community/laya-ONNX` and `laya-multilingual-ONNX`, fp16 graph.
+- **Why.** PyTorch is gigabytes of wheels for a 0.4B encoder; onnxruntime is tens of megabytes. CPU: ~0.15 s per three-question call. No AMD GPU row: on an RX 9060 XT, MIGraphX took 245 ms against 136 ms on CPU and used as much CPU; `onnxruntime-rocm` is stuck at 1.22. Owner left out CUDA and WebGPU/Vulkan. GLiNER2, GLiClass and zero-shot NLI lack choice/score/noul.
+## D1805: Ask when risky: an approval mode that cards only what the rules or the model call risky (2026-12-23)
+Amends D1409.
+Amended by D1808, D1809.
+- **Decision.** One mode, `risky`, offered on every backend: it cards only high-severity and hard-rule calls; low and medium run on their own (`permission_policy.AUTO_RUN_MAX`). The CLI runs in `default`, so every call reaches one shared policy (`permission_policy.decide`): hard always-ask rules, then a deterministic safe list, then the severity read. Anything unreadable, slow or unmapped parks a card, never an allow. Auto-approved calls are filed as an already-decided pair shown as a note on the tool chip, not a card. A stored `riskyStrict` (a retired stricter second mode) loads as `risky`.
+- **Why.** Owner brief: ask when risky, show how risky; later, one mode, no strict variant. A per-call gate file (not a spawn-time env var) because the session host outlives picker changes.
+
+## D1806: The risk read is severity first, then summary, and rates by consequence (2026-12-23)
+Amends D1409.
+Amended by D1808.
+- **Decision.** Severity and summary are two model calls with separate caches, so the card shows severity as soon as it is known. Low is reversible and project-local; medium is a new dependency, arbitrary download, background process or outside write; high is unchanged. A call too long to read whole is refused (asks).
+- **Why.** The pill gated on the slower summary, and an unread tail of a long input could hold the dangerous part.
+
+## D1807: The "Blocked by auto mode" line carries the same risk read (2026-12-23)
+- **Decision.** The blocked line in Auto fetches the severity and summary lazily and shows the pill as a card does; Allow retries the call itself.
+- **Why.** Owner brief: make the auto-mode refusal as informative as the approval card.
+
+## D1808: Ask when risky rates the code a command runs; startup files always ask (2026-12-23)
+Amends D1805, D1806.
+- **Decision.** A shell command that starts a script (`python x.py`, `./x`), a package script, a make target or a test run is rated with the code it starts, shown to the model in its own untrusted block that is part of the cache key. Test runs show setup files and untracked or uncommitted test files; every file is marked with its git state. Only files inside the folder are read, never credentials. A file that is missing, outside, binary or over 6000 characters asks; so does a script entry that trips a hard rule. Low means the code shown is reversible and project-local. Editing shell startup, autostart, `.local/bin`, git config, `.pth` and cron files always asks (`permission_policy.code_the_command_runs`). A card's badge and summary and the blocked-by-auto line are read with the same code and working folder (`agent._risk_kwargs`).
+- **Why.** Owner: rate what code runs, not the command name. The permission server runs from the host code copy so its policy loads.
+
+## D1809: A plain `rm` of clean, git-tracked project files is on the safe list (2026-12-23)
+Amends D1805.
+- **Decision.** `rm` with only `-f`, `-v` or `--` and no other flag skips the model when every operand is a literal path (no glob, `$` or `~`), a regular non-link file inside the folder that git tracks with no staged or unstaged change (`permission_policy._safe_rm`). It must be the whole command, not a chain stage. Recursive `rm` and credential paths still ask by rule; untracked, modified, outside, missing or any git error or timeout falls to the model.
+- **Why.** Deleting a clean tracked file is one `git checkout` from undone, so a model read for it only adds latency.

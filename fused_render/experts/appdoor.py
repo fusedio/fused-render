@@ -123,6 +123,7 @@ def _mode(agent, session: str) -> str:
     try:
         with open(agent._state_file(*agent.SESSION_SETTINGS), encoding="utf-8") as fh:
             got = (json.load(fh).get(session) or {}).get("permission")
+        got = agent._agent_roots.canonical_permission_mode(got)
         if got in agent.PERMISSION_MODES:
             return got
     except (OSError, ValueError, AttributeError, TypeError):

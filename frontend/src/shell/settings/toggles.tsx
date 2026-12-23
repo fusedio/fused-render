@@ -149,7 +149,7 @@ export function ClaudeStrictMcpControl({ prefs, onChange }: PrefControlProps) {
 // The Approvals mode a new chat opens on. A select, not a switch; published so
 // a composer already on screen (and the next send) reads the new default.
 // "auto" when unset (an older server has no field).
-const PERMISSION_CHOICES = ["plan", "prompt", "acceptEdits", "auto"] as const;
+export const PERMISSION_CHOICES = ["plan", "prompt", "risky", "acceptEdits", "auto"] as const;
 export function ClaudeDefaultPermissionControl({ prefs, onChange }: PrefControlProps) {
   const { busy, error, run } = usePrefWrite(onChange);
   const current = prefs.claude_default_permission ?? "auto";

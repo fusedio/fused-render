@@ -553,7 +553,9 @@ def test_item_mapping_table(host_mod, tmp_path):
                  "contextCompaction", "functionCallOutput"):
         assert m({"type": kind, "id": "x"}, cwd) == ("", {})
     for item in (add, upd):
-        assert m(item, cwd)[1]["_codex"] == {"type": "fileChange", "itemId": item["id"]}
+        meta = m(item, cwd)[1]["_codex"]
+        assert (meta["type"], meta["itemId"]) == ("fileChange", item["id"])
+        assert meta["paths"]
     r = host_mod._item_result
     assert r({"type": "commandExecution", "status": "completed", "exitCode": 2,
               "aggregatedOutput": "boom"}) == ("boom", True)
@@ -1480,3 +1482,26 @@ def test_codex_instructions_list_workbench_skills_on_a_canvas(agent, host_mod, t
 def test_codex_instructions_without_plugin_dirs_have_no_skills_text(agent, host_mod, tmp_path, monkeypatch):
     body, _ = _dev_instructions(agent, host_mod, tmp_path, monkeypatch, True, own=False, wb=False)
     assert " SKILLS:" not in body
+
+
+def _risky_gate(s):
+    with open(os.path.join(s.run_dir, "risky.json"), "w") as fh:
+        json.dump({"cwd": s.cwd}, fh)
+
+
+def test_ask_when_risky_accepts_a_safe_command_without_a_card(start):
+    s = start(fake_args=["--tool"])
+    _risky_gate(s)
+    s.say("list")
+    s.wait_results(1)
+    assert [r for r in s.perm_requests() if not r.get("auto")] == []
+    assert [r["auto"] for r in s.perm_requests()]
+    assert s.decisions() == [["accept"]]
+
+
+def test_ask_when_risky_without_a_gate_still_raises_the_card(start):
+    s = start(fake_args=["--tool"])
+    s.say("list")
+    assert _wait_for(lambda: s.perm_requests())
+    s.decide(s.perm_requests()[0]["id"], decision="allow", scope="once")
+    s.wait_results(1)

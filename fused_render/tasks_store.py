@@ -1598,7 +1598,8 @@ def session_permission(state: dict, session_id: str) -> str:
     and the global default."""
     rec = state.get(str(session_id or ""))
     value = rec.get("permission") if isinstance(rec, dict) else ""
-    return value if value in ("plan", "prompt", "acceptEdits", "auto") else ""
+    value = roots.canonical_permission_mode(value)
+    return value if value in ("plan", "prompt", "risky", "acceptEdits", "auto") else ""
 
 
 def session_backend(state: dict, session_id: str) -> str:
@@ -1639,8 +1640,8 @@ def record_settings(session_id: str, model: str = "", effort: str = "",
         backend = ""
     # The Approvals pill's value, one of the four page spellings; junk is
     # dropped rather than stored.
-    permission = str(permission or "").strip()
-    if permission not in ("plan", "prompt", "acceptEdits", "auto"):
+    permission = roots.canonical_permission_mode(str(permission or "").strip())
+    if permission not in ("plan", "prompt", "risky", "acceptEdits", "auto"):
         permission = ""
     if not session_id or not (model or effort or backend or permission):
         return {}

@@ -88,6 +88,7 @@ export const EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
 export const PERMISSION_MODES: readonly PermissionMode[] = [
   "plan",
   "prompt",
+  "risky",
   "acceptEdits",
   "auto",
 ];
@@ -97,6 +98,7 @@ export const PERMISSION_MODES: readonly PermissionMode[] = [
 export const PERMISSION_LABELS: Record<PermissionMode, string> = {
   plan: SHARED_PERMISSION_LABELS.plan,
   prompt: SHARED_PERMISSION_LABELS.prompt,
+  risky: SHARED_PERMISSION_LABELS.risky,
   acceptEdits: SHARED_PERMISSION_LABELS.acceptEdits,
   auto: SHARED_PERMISSION_LABELS.auto,
 };
@@ -112,6 +114,7 @@ export function permissionLabelsFor(_agent: string): Record<PermissionMode, stri
 export const PERMISSION_SHORT: Record<PermissionMode, string> = {
   plan: "Plan",
   prompt: "Ask",
+  risky: "Risky",
   acceptEdits: "Edits",
   auto: "Auto",
 };

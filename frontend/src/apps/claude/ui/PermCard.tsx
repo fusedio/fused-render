@@ -166,7 +166,7 @@ export function PermCard({ row, liveMode, onDecide }: PermCardProps) {
         ? { cls: "", text: "sending…" }
         : { cls: "", text: "" };
 
-  const ready = row.risk_state === "ready";
+  const ready = row.risk_state === "ready" || row.risk_state === "severity";
   return (
     // NO Enter SHORTCUT. `T` has none, and inventory 04 §D pins "no custom
     // Enter/Space handlers on cards except the Other textarea" (T:2121-2128) —
@@ -193,7 +193,7 @@ export function PermCard({ row, liveMode, onDecide }: PermCardProps) {
       // "failed" or absent draws nothing, and the card is exactly what it was.
       severity={ready && riskLabel ? row.severity : undefined}
       riskSummary={ready && riskLabel ? row.risk_summary : undefined}
-      riskPending={row.risk_state === "pending"}
+      riskPending={row.risk_state === "pending" || row.risk_state === "severity"}
       sub={sub || undefined}
       // Verbatim, and NEVER silently truncated: an Allow hands the tool its
       // input as it stands, so a card that showed a prefix would ask the user
