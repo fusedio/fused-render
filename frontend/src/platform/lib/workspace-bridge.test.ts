@@ -9,6 +9,7 @@ import { installDomShim } from "./testDomShim";
 installDomShim();
 
 const { hopHintOf, isNewTabShift, newTabHost, takeWorkspaceModeSwitch, workspaceHost } = await import("./workspace-bridge");
+const { isCloseTabChord, isMac } = await import("./platform");
 type WorkspaceHostApi = import("./workspace-bridge").WorkspaceHostApi;
 
 const NONE = { shiftKey: false, metaKey: false, ctrlKey: false, altKey: false };
@@ -149,4 +150,82 @@ describe("hopHintOf (what a frame's hop tells the host's in-page rule, §56 D158
     expect(hopHintOf({ fn: "navigateUrl", url: "/x", opts: { replace: false } })).toEqual({});
     expect(hopHintOf(undefined)).toEqual({});
   });
+});
+
+// ⌘W closes a tab, never the window while tabs stand (§56 WS-6, D1820).
+describe("⌘W", () => {
+  const cmd = isMac ? { metaKey: true, ctrlKey: false } : { metaKey: false, ctrlKey: true };
+  const W = { key: "w", code: "KeyW", altKey: false, shiftKey: false, ...cmd };
+
+  test("which presses are it", () => {
+    expect(isCloseTabChord(W)).toBe(true);
+    expect(isCloseTabChord({ ...W, key: "W" })).toBe(true); // Caps Lock
+    expect(isCloseTabChord({ ...W, code: "Comma" })).toBe(true); // Dvorak's W
+    expect(isCloseTabChord({ ...W, key: "," })).toBe(false); // Dvorak's comma
+    expect(isCloseTabChord({ ...W, key: "ц" })).toBe(true); // Cyrillic
+    expect(isCloseTabChord({ ...W, shiftKey: true })).toBe(false); // Close Window
+    expect(isCloseTabChord({ ...W, altKey: true })).toBe(false);
+    expect(isCloseTabChord({ ...W, metaKey: false, ctrlKey: false })).toBe(false);
+  });
+
+  /** The document's keydown listeners, fed by its own dispatch. */
+  async function withHost(took: boolean, run: (b: typeof import("./workspace-bridge"), asked: () => number) => void) {
+    const b = await import("./workspace-bridge");
+    const d = document as unknown as { addEventListener: unknown; dispatchEvent?: unknown };
+    const g = globalThis as { KeyboardEvent?: unknown };
+    const before = { add: d.addEventListener, dispatch: d.dispatchEvent, key: g.KeyboardEvent };
+    const heard: ((e: unknown) => void)[] = [];
+    let asked = 0;
+    d.addEventListener = (type: string, fn: (e: unknown) => void) => void (type === "keydown" && heard.push(fn));
+    d.dispatchEvent = (e: unknown) => heard.forEach((fn) => fn(e));
+    g.KeyboardEvent = class {
+      defaultPrevented = false;
+      constructor(_type: string, init: object) {
+        Object.assign(this, { altKey: false, shiftKey: false, metaKey: false, ctrlKey: false }, init);
+      }
+      preventDefault() {
+        this.defaultPrevented = true;
+      }
+      stopPropagation() {}
+    };
+    try {
+      bootStubbedHost(b, { openPage() {}, closeShownTab: () => (asked++, took) });
+      b.installWorkspaceCloseTabKey();
+      run(b, () => asked);
+    } finally {
+      d.addEventListener = before.add;
+      d.dispatchEvent = before.dispatch;
+      g.KeyboardEvent = before.key;
+      b.resetWorkspaceHostForTests();
+    }
+  }
+  const press = (init: object) => new (globalThis as unknown as { KeyboardEvent: new (t: string, i: object) => KeyboardEvent }).KeyboardEvent("keydown", init);
+  const native = () => {
+    const e = { taken: false, preventDefault: () => void (e.taken = true) };
+    return e;
+  };
+
+  test("a native Close Tab presses the host's own ⌘W, and is taken when it was", () =>
+    withHost(true, (b, asked) => {
+      const e = native();
+      b.onNativeWorkspaceClose(e as unknown as Event);
+      expect(asked()).toBe(1);
+      expect(e.taken).toBe(true);
+    }));
+
+  test("on Home alone it is left untaken: the window closes", () =>
+    withHost(false, (b, asked) => {
+      const e = native();
+      b.onNativeWorkspaceClose(e as unknown as Event);
+      expect(asked()).toBe(1);
+      expect(e.taken).toBe(false);
+    }));
+
+  test("a held ⌘W closes nothing more and never falls through to the window", () =>
+    withHost(true, (_b, asked) => {
+      const e = press({ ...W, repeat: true });
+      document.dispatchEvent(e);
+      expect(asked()).toBe(0);
+      expect(e.defaultPrevented).toBe(true);
+    }));
 });

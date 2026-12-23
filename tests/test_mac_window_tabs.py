@@ -539,3 +539,92 @@ def test_edit_whose_host_handoff_fails_loads_here_and_keeps_the_window():
     left = []
     m.load_here = lambda win, url: left.append(win) or win
     assert m.edit(app) is app and left == [app]
+
+
+# ---- File → Close Tab, ⌘W (SPEC §56 WS-6, D1820) ------------------------------
+
+
+def _close_manager(mw, key, *windows):
+    m = _manager(mw, *windows)
+    m.key = lambda: key
+    for name in ("close_shown_tab", "_perform_close", "_host_url"):
+        setattr(m, name, getattr(mw.WindowManager, name).__get__(m))
+    return m
+
+
+def _keyed_win(url, host=False, role_known=True, popup=False):
+    w = _win(host=host)
+    w.closed = 0
+    w.ns = types.SimpleNamespace(performClose_=lambda _s: setattr(w, "closed", w.closed + 1))
+    w.role_known, w._popup, w.current_url = role_known, popup, lambda: url
+    return w
+
+
+def test_close_tab_asks_the_host_and_never_closes_its_window_itself(monkeypatch):
+    mw = _mw()
+    from PyObjCTools import AppHelper
+
+    monkeypatch.setattr(AppHelper, "callAfter", lambda fn, *a: fn(*a))
+    w = _keyed_win(APP + "/home?_tabs=%2Fhome,.", host=True)
+    m = _close_manager(mw, w, w)
+    m.close_shown_tab()
+    assert len(w.scripts) == 1 and "fused:ws-native-close" in w.scripts[0]
+    assert w.closed == 0
+    # Home alone: its page hands the press back, and the window closes.
+    w.current_url = lambda: APP + "/home"
+    m.workspace_message(w, "close")
+    assert w.closed == 1
+
+
+def test_close_tab_never_closes_a_strip_still_booting(monkeypatch):
+    mw = _mw()
+    from PyObjCTools import AppHelper
+
+    monkeypatch.setattr(AppHelper, "callAfter", lambda fn, *a: fn(*a))
+    w = _keyed_win(None, role_known=False)  # no address yet: the one it was opened on
+    w.opened_url = APP + "/tasks?_tabs=%2Fhome,."
+    m = _close_manager(mw, w, w)
+    m.close_shown_tab()
+    assert len(w.scripts) == 1
+    m.workspace_message(w, "close")  # the blank document's answer
+    assert w.closed == 0
+
+
+def test_close_tab_closes_a_window_with_no_strip():
+    mw = _mw()
+    for w in (_keyed_win(APP + "/explorer/embed/Users/me/a.html"),  # an app's own window
+              _keyed_win(APP + "/explorer/embed/Users/me/a.html", role_known=False),
+              _keyed_win(APP + "/tasks", popup=True)):
+        _close_manager(mw, w, w).close_shown_tab()
+        assert w.scripts == [] and w.closed == 1
+
+
+def test_close_tab_with_a_panel_in_front_is_the_standard_close(monkeypatch):
+    mw = _mw()
+    sent = []
+    monkeypatch.setattr(mw, "NSApp", types.SimpleNamespace(
+        sendAction_to_from_=lambda *a: sent.append(a)))
+    host = _keyed_win(APP + "/home?_tabs=%2Fhome,.", host=True)
+    _close_manager(mw, None, host).close_shown_tab("item")
+    assert sent == [(b"performClose:", None, "item")]
+    assert host.scripts == [] and host.closed == 0
+
+
+def test_file_menu_close_tab_is_cmd_w_and_a_held_key_is_one_press(monkeypatch):
+    mw = _mw()
+    event = types.SimpleNamespace(type=lambda: mw.NSEventTypeKeyDown, isARepeat=lambda: event.held, held=False)
+    monkeypatch.setattr(mw, "NSApp", types.SimpleNamespace(
+        setWindowsMenu_=lambda m: None, setHelpMenu_=lambda m: None, currentEvent=lambda: event))
+    asked = []
+    target = mw._MenuTarget.alloc().initWithManager_(
+        types.SimpleNamespace(close_shown_tab=asked.append))
+    main = mw._build_main_menu(target)
+    keys = [(i.title(), i.action(), i.keyEquivalent(), i.keyEquivalentModifierMask())
+            for w in main.itemArray() for i in w.submenu().itemArray() if i.keyEquivalent().lower() == "w"]
+    cmd = mw.NSEventModifierFlagCommand
+    assert keys == [("Close Tab", "closeTab:", "w", cmd),
+                    ("Close Window", "performClose:", "W", cmd | mw._SHIFT)]
+    target.closeTab_("item")
+    event.held = True
+    target.closeTab_("item")
+    assert asked == ["item"]

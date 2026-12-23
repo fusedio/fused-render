@@ -374,6 +374,10 @@ WORKSPACE_OPEN_EVENT = "fused:ws-native-open"
 #: (File → Reopen Closed Tab, ⌘⇧T heard natively; SPEC §56 WS-61; frontend
 #: WS_NATIVE_REOPEN_EVENT).
 WORKSPACE_REOPEN_EVENT = "fused:ws-native-reopen"
+#: …and the one that asks a host to close its shown tab (File → Close Tab, a
+#: ⌘W no document of the page took; SPEC §56 WS-6; frontend
+#: WS_NATIVE_CLOSE_EVENT).
+WORKSPACE_CLOSE_EVENT = "fused:ws-native-close"
 
 #: The shell's own pages (frontend shell/workspace/workspace-lib.ts
 #: SHELL_ROUTES / SHELL_ROUTE_PREFIXES; tests/test_window_policy_tabs.py pins
@@ -512,6 +516,36 @@ def host_reopen_script() -> str:
     ) % (json.dumps(WORKSPACE_REOPEN_EVENT), WORKSPACE_HANDLER_NAME)
 
 
+def lists_tabs(url: str | None) -> bool:
+    """Does ``url`` (a window's own address) list more than one tab — a strip
+    a Close Window would take whole? ``_tabs`` is the strip, its separators
+    raw commas, each item encoded (SPEC §56 WS-8)."""
+    try:
+        query = urlsplit(url or "").query
+    except ValueError:
+        return False
+    return any(seg.startswith("_tabs=") and "," in seg for seg in query.split("&"))
+
+
+def host_close_script() -> str:
+    """The JavaScript the native side evaluates on a host window's TOP
+    document for File → Close Tab (⌘W): the host takes it as its own ⌘W. Not
+    taken — Home is the only tab, or no layout is up — it is handed back as
+    ``close`` and the native side closes the window (`workspace_message`),
+    but never while the address lists more than one tab (a strip still
+    booting, or one whose page failed): ⌘W must not take a strip of tabs with
+    it. The list's separators are raw commas, each item is encoded."""
+    return (
+        "(function(){"
+        "var e=new CustomEvent(%s,{cancelable:true});"
+        "if(!window.dispatchEvent(e))return;"
+        "var m=/[?&]_tabs=([^&]*)/.exec(location.search);"
+        "if(m&&m[1].indexOf(',')>=0)return;"
+        "try{window.webkit.messageHandlers.%s.postMessage('close');}catch(x){}"
+        "})();"
+    ) % (json.dumps(WORKSPACE_CLOSE_EVENT), WORKSPACE_HANDLER_NAME)
+
+
 def could_be_host(url: str | None, port: int) -> bool:
     """Could ``url`` be a workspace host's own address — a shell page a host
     may sit on (frontend workspace-lib `hostCanSit`): an in-app page
@@ -536,12 +570,13 @@ def workspace_message(body, port: int) -> tuple[str, str | None]:
     window loads it; ``("window", url)`` — a host reopening a closed WINDOW
     (SPEC §56 WS-61): a new window on ``url``, the asking window left as it
     is; ``("reopen", None)`` — a Reopen Closed Tab the host did not take: the
-    native side reopens the newest entry as a window; ``("ignore", None)``
+    native side reopens the newest entry as a window; ``("close", None)`` — a
+    Close Tab with no tab to close: the window closes; ``("ignore", None)``
     for anything else, an ``open:``, ``tab:`` or ``window:`` naming no path
     of this server's included."""
     if not isinstance(body, str):
         return ("ignore", None)
-    if body in ("host", "page", "reopen"):
+    if body in ("host", "page", "reopen", "close"):
         return (body, None)
     for verb in ("open", "tab", "window"):
         if not body.startswith(verb + ":"):

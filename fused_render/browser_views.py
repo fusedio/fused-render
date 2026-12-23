@@ -29,7 +29,7 @@ itself (the framework makes itself first responder on arrival): the
 responder from before is put back.
 
 KEYS THE SHELL OWNS. While a web page has the keyboard, ⌘T / ⌘W / ⌘K / ⌘L
-would go to that page and then to the menu (⌘W: Close Window). A local event
+would go to that page and then to the menu (⌘W: Close Tab). A local event
 monitor takes the combos the host named in its `hello`, hands each to the
 host as a `key` event and performs the menu's default only when the host
 says it did not use it.
@@ -2397,7 +2397,7 @@ class BrowserViews:
         """The host's answer to a forwarded key: it used it (nothing more to
         do), or it did not — then the menu's own item for it runs, as it
         would have had the web page let the press through (⌘W with one tab
-        left: Close Window). A host that never answers (busy for seconds)
+        left: Close Tab, which closes the window). A host that never answers (busy for seconds)
         gets no default: the press is let go — a late ⌘W must not close
         the window while the host also closes the tab."""
         event = self._pending_keys.pop(n, None)

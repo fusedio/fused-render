@@ -105,6 +105,7 @@ from AppKit import (
     NSDistributedNotificationCenter,
     NSDownloadsDirectory,
     NSEventModifierFlagCommand,
+    NSEventTypeKeyDown,
     NSMakePoint,
     NSMakeRect,
     NSMakeSize,
@@ -1459,6 +1460,15 @@ class _MenuTarget(NSObject):
     def quitApp_(self, _s):
         self._m.quit()
 
+    def closeTab_(self, sender):
+        # ⌘W no document of the page took (an app's own page inside a tab has
+        # the keyboard, or nothing has), or the item clicked. A held-down ⌘W
+        # is one press: its repeats close nothing more.
+        event = NSApp.currentEvent()
+        if event is not None and event.type() == NSEventTypeKeyDown and event.isARepeat():
+            return
+        self._m.close_shown_tab(sender)
+
     # ---- recently closed (SPEC §56 WS-61) ------------------------------------
 
     def reopenClosedTab_(self, _s):
@@ -1475,7 +1485,8 @@ class _MenuTarget(NSObject):
 
     @objc.typedSelector(b"Z@:@")
     def validateMenuItem_(self, item):
-        # Greyed with nothing to reopen, and Zoom In / Zoom Out with no web
+        # Greyed with nothing to reopen, Close Tab with no window to act on,
+        # and Zoom In / Zoom Out with no web
         # page of a browser tab holding the keyboard (an app page's ⌘+ is
         # its own: chat zoom). Every other item of ours is enabled, as it
         # was with no validation at all.
@@ -1484,6 +1495,8 @@ class _MenuTarget(NSObject):
             if action in ("zoomIn:", "zoomOut:"):
                 w = self._m.key()
                 return w is not None and w.zoom_page(1 if action == "zoomIn:" else -1, dry=True)
+            if action == "closeTab:":
+                return NSApp.keyWindow() is not None
             return self._m.can_reopen(action)
         except Exception:  # noqa: BLE001 — a menu must never fail to open
             return True
@@ -1680,6 +1693,41 @@ class WindowManager:
             from PyObjCTools import AppHelper
 
             AppHelper.callAfter(self.reopen_closed_as_window)
+        elif verdict == "close":
+            # A Close Tab on Home alone (WS-6): the window's own Close. Not a
+            # window whose page has not arrived yet, asked for a strip of tabs
+            # (the script read the blank document's address).
+            if window_policy.lists_tabs(self._host_url(win)):
+                return
+            from PyObjCTools import AppHelper
+
+            AppHelper.callAfter(self._perform_close, win)
+
+    # ---- File → Close Tab, ⌘W (SPEC §56 WS-6) --------------------------------
+
+    def close_shown_tab(self, sender=None) -> None:
+        """File → Close Tab: the key window's shown tab when that window is a
+        workspace host, or could be one still booting — its page decides, and
+        hands a press with no tab to close back as ``close``
+        (`window_policy.host_close_script`). Any other window (an app's own
+        run window, a popup) closes, and a key window that is not ours (a
+        panel, a sheet) gets the standard Close. Main thread."""
+        win = self.key()
+        if win is None:
+            NSApp.sendAction_to_from_(b"performClose:", None, sender)
+            return
+        if self._host_url(win) is None or win.webview is None:
+            self._perform_close(win)
+            return
+        try:
+            win.webview.evaluateJavaScript_completionHandler_(
+                window_policy.host_close_script(), None)
+        except Exception:  # noqa: BLE001 — never the whole window for one tab
+            logger.exception("could not hand Close Tab to the workspace host")
+
+    def _perform_close(self, win: "_Window") -> None:
+        if win.ns is not None:
+            win.ns.performClose_(None)
 
     # ---- browser tabs: web pages as tabs of a host (SPEC §58) -----------------
 
@@ -2410,7 +2458,10 @@ def _build_main_menu(target) -> NSMenu:
         item("Reopen Closed Tab", b"reopenClosedTab:", "T", CMD | _SHIFT),
         item("Reopen Closed Window", b"reopenClosedWindow:"),
         sep(),
-        item("Close Window", b"performClose:", "w", tgt=None),
+        # Chrome's pair: ⌘W is one tab (the window only when it has no tabs),
+        # ⌘⇧W the window (SPEC §56 WS-6, D1820).
+        item("Close Tab", b"closeTab:", "w"),
+        item("Close Window", b"performClose:", "W", CMD | _SHIFT, tgt=None),
         sep(),
         item("Print…", b"printDocument:", "p"),
     ], main)

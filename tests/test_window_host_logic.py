@@ -902,3 +902,83 @@ def test_external_links_open_a_browser_tab_when_tabs_are_on():
     assert not wh.GtkBackend._open_in_tab(_shell_win(BASE, _Tabs(opens=False)),
                                           "mailto:a@b.c", "open_external")
     assert not wh.GtkBackend._open_in_tab(_shell_win(BASE, None), "https://e.com/", "open_external")
+
+
+# ---- Ctrl+W: a tab, never a strip of them (SPEC §56 WS-6, D1820) ----------------
+
+_GDK = SimpleNamespace(KEY_w=119, KEY_W=87, KEY_r=114, KEY_F5=1, KEY_Left=2, KEY_Right=3,
+                       ModifierType=SimpleNamespace(SHIFT_MASK=1, CONTROL_MASK=4, MOD1_MASK=8))
+STRIP = "http://127.0.0.1:1777/home?_tabs=%2Fhome,."
+HOME = "http://127.0.0.1:1777/home"
+
+
+def _ctrl_w(time, keyval=119, code=25, state=4):
+    return SimpleNamespace(keyval=keyval, state=state, time=time, hardware_keycode=code)
+
+
+def _ctrl_w_win(url):
+    shell = object.__new__(wh.GtkBackend)
+    shell.tk = SimpleNamespace(Gdk=_GDK)
+    log = []
+    win = wh._Win(SimpleNamespace(close=lambda: log.append("window closed")),
+                  SimpleNamespace(get_uri=lambda: win.url), "f")
+    win.url = url
+    win.browser = SimpleNamespace(emit=lambda js: log.append("asked" if "fused:ws-native-close" in js else js))
+    return shell, win, log
+
+
+def _unused_press(shell, win, event):
+    """A press the page did not use: WebKitGTK hands the same event back."""
+    if not shell._on_key(win, event) and not shell._on_key(win, event):
+        shell._on_key_after(win, event)
+
+
+@pytest.mark.parametrize("keyval", [119, 87, 0x6C3])  # w, Caps Lock, Cyrillic
+def test_ctrl_w_an_app_page_did_not_use_closes_one_tab_however_long_held(keyval):
+    shell, win, log = _ctrl_w_win(STRIP)
+    for time in (10, 500, 530):
+        _unused_press(shell, win, _ctrl_w(time, keyval))
+    assert log == ["asked"]
+    # Still held once the last tab went: not the window's press…
+    win.url = HOME
+    _unused_press(shell, win, _ctrl_w(560, keyval))
+    assert log == ["asked"]
+    # …the next one is.
+    shell._on_key_up(win, _ctrl_w(570, keyval))
+    _unused_press(shell, win, _ctrl_w(900, keyval))
+    assert log == ["asked", "window closed"]
+
+
+def test_ctrl_w_goes_to_the_page_of_a_strip_first():
+    shell, win, log = _ctrl_w_win(STRIP)
+    assert shell._on_key(win, _ctrl_w(10)) is False and log == []
+
+
+def test_ctrl_shift_w_is_not_ctrl_w():
+    shell, win, log = _ctrl_w_win(HOME)
+    _unused_press(shell, win, _ctrl_w(10, 87, state=5))
+    assert log == []
+
+
+def test_ctrl_w_closes_a_window_with_no_strip():
+    shell, win, log = _ctrl_w_win("http://127.0.0.1:1777/explorer/embed/home/me/a.html")
+    assert shell._on_key(win, _ctrl_w(10)) is True and log == ["window closed"]
+
+
+def test_ctrl_w_with_browser_tabs_on():
+    shell, win, log = _ctrl_w_win(STRIP)
+    shell.tk.Gdk.keyval_name = lambda _v: "w"
+    repeats = []
+    win.tabs = SimpleNamespace(enabled=True, active=lambda: None,
+                               takes_key=lambda _c, repeat=False: repeats.append(repeat) or False)
+    wh.browser_gtk.combo_of_event, real = (lambda *_a: "ctrl+w"), wh.browser_gtk.combo_of_event
+    try:
+        _unused_press(shell, win, _ctrl_w(10))
+        shell._on_key(win, _ctrl_w(500))
+        shell._on_key_up(win)
+        win.url = HOME
+        _unused_press(shell, win, _ctrl_w(900))
+    finally:
+        wh.browser_gtk.combo_of_event = real
+    assert repeats == [False, False, True, False, False]
+    assert log == ["asked", "window closed"]

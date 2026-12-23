@@ -17,11 +17,13 @@ import {
   installWorkspaceSearchKey,
   onBrowserNativeEvent,
   onNativeWorkspaceOpen,
+  onNativeWorkspaceClose,
   onNativeWorkspaceReopen,
   onWorkspaceBookmarks,
   openPageWhenReady,
   shouldHostWorkspace,
   WS_NATIVE_OPEN_EVENT,
+  WS_NATIVE_CLOSE_EVENT,
   WS_NATIVE_REOPEN_EVENT,
 } from "@platform/lib/workspace-bridge";
 import { ONBOARDING_PATH } from "@shell/onboarding/state";
@@ -245,6 +247,8 @@ Promise.all([getConfig({ signal: AbortSignal.timeout(CONFIG_TIMEOUT_MS) }), uiSt
       if (browserTabs) window.addEventListener(BROWSER_NATIVE_EVENT, onBrowserNativeEvent);
       // …and File → Reopen Closed Tab (§56 WS-61), the same way.
       window.addEventListener(WS_NATIVE_REOPEN_EVENT, onNativeWorkspaceReopen);
+      // …and File → Close Tab, a ⌘W no document of the page took (§56 WS-6).
+      window.addEventListener(WS_NATIVE_CLOSE_EVENT, onNativeWorkspaceClose);
     }
     // The native window learns whether its top document is a host (§56 WS-52).
     announceWorkspaceRole(hosting);
