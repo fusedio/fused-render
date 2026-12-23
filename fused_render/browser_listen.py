@@ -120,6 +120,9 @@ OFF, STARTING, LISTENING, ERROR = "off", "starting", "listening", "error"
 
 OFF_NOTE = ("Listening is off for this tab. Ask the person to turn on Listen in the "
             "tab's bar, or call browser_listen with on: true (they approve it).")
+#: The tab in front is being listened to, but another chat drives it (D1814).
+OTHER_CHATS_CALL = ("The tab in front is being listened to, but it is another chat's tab: if the person means "
+                    "that call, call browser_use_tab with which: on_screen, then read the transcript again.")
 NOT_ENABLED = "Claude on calls is off (Settings → Experimental flags → Claude on calls)."
 NO_TAB = "No browser tab to listen to: open the call in a browser tab first."
 NO_PAGE = "The browser tab shows no page to listen to."
@@ -2506,16 +2509,24 @@ class Refused(Exception):
 def _candidate_tabs(main, chat: str) -> list:
     """The tabs a chat's listen call may mean, best first: the tab it is
     bound to or was started on (`browser_drive`'s rule, D1745), then the tab
-    on screen."""
+    on screen, never another chat's. A chat whose tab was closed or taken is
+    refused until it has one again, as for the drive tools (D1765)."""
     from fused_render import browser_drive as drive
 
+    try:
+        own = [drive._bound_tab(main, chat, "read"), drive._chat_tab(main, chat)]
+    except drive.Refused as exc:
+        raise Refused(str(exc), exc.status) from None
+    if not any(own) and chat in drive._LOST:
+        raise Refused(drive.GONE, 409)
+    try:
+        front = drive._find_tab(main)
+    except drive.Refused:
+        front = None
+    if front is not None and drive._another_chats(front, chat):
+        front = None
     out = []
-    for find in (lambda: drive._bound_tab(main, chat, "read"), lambda: drive._chat_tab(main, chat),
-                 lambda: drive._find_tab(main)):
-        try:
-            tab = find()
-        except drive.Refused:
-            tab = None
+    for tab in (*own, front):
         if tab is not None and all((t.owner, t.vid) != (tab.owner, tab.vid) for t in out):
             out.append(tab)
     return out
@@ -2541,6 +2552,13 @@ def tool(body: dict, main=None) -> dict:
         main = drive._engine_main()
     chat = body.get("chat")
     chat = chat if isinstance(chat, str) and drive._CHAT_RE.match(chat) else ""
+    if op == "off":
+        # What this chat started it can always stop, whoever has the tab now.
+        with _LOCK:
+            mine = [s for s in _SESSIONS.values() if chat and getattr(s, "chat", "") == chat]
+        if mine:
+            main(lambda: [stop(s.owner, s.vid, "off") for s in mine])
+            return {"listening": False, "state": OFF}
     tabs = _candidate_tabs(main, chat)
     if op == "transcript":
         since = body.get("since")
@@ -2551,6 +2569,12 @@ def tool(body: dict, main=None) -> dict:
                 if "error" in out:
                     raise Refused(out["error"], 409)
                 return out
+        try:
+            front = drive._find_tab(main)
+        except Exception:  # noqa: BLE001 — it only words the refusal
+            front = None
+        if front is not None and session_of(front.owner, front.vid) is not None:
+            raise Refused(OTHER_CHATS_CALL, 409)      # any other front tab was read above
         raise Refused(OFF_NOTE, 409)
     if not tabs:
         raise Refused(NO_TAB, 409)
@@ -2558,9 +2582,13 @@ def tool(body: dict, main=None) -> dict:
     if op == "off":
         main(lambda: stop(tab.owner, tab.vid, "off"))
         return {"listening": False, "state": OFF}
+    on_already = session_of(tab.owner, tab.vid) is not None
     out = main(lambda: start(tab.owner, tab.vid, by="chat"))
     if out.get("error"):
         raise Refused(out["error"], 409)
+    session = session_of(tab.owner, tab.vid)
+    if session is not None and not on_already:
+        session.chat = chat
     drive._bind(chat, tab)
     return {"listening": out["state"] == LISTENING, **out,
             "note": ("The person sees a live view of what you hear. Tell them in one short line "

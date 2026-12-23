@@ -26,6 +26,8 @@ import sys
 import time
 import uuid
 
+from types import SimpleNamespace
+
 import pytest
 
 from fused_render import session_liveness, tasks_store
@@ -95,12 +97,12 @@ class Session:
 
     def __init__(self, agent, tmp_path, resume=False, fake_args=(), env=None,
                  transcript_seed=None, cli_mode=None, messages=(),
-                 seed_bucket=None, host_cmd=None):
+                 seed_bucket=None, host_cmd=None, browser=False):
         import agent_roots  # importable once agent.py seeded the shared dir
         self.agent = agent
         # A resume names its thread; a fresh one learns it off the init row,
         # because Codex mints it (D2).
-        self._sid = str(uuid.uuid4()) if resume else ""
+        self._sid = resume if isinstance(resume, str) else str(uuid.uuid4()) if resume else ""
         self.cwd = str(tmp_path / "proj")
         os.makedirs(self.cwd, exist_ok=True)
         run_id = time.strftime("%Y%m%d-%H%M%S") + "-" + os.urandom(3).hex()
@@ -129,9 +131,17 @@ class Session:
             agent._write_inbox_entry(self.run_dir, text)
         # The argv `agent._codex_argv` builds starts `codex app-server`; the
         # host runs whatever it is handed, verbatim.
-        argv = [sys.executable, FAKE, "app-server", "--log", self.log,
+        # A stand-in on disk, so a test can take the binary away.
+        argv = [self._binary(), "app-server", "--log", self.log,
                 "--check-echo", os.path.join(self.run_dir, "out.jsonl"),
                 "--dump-env", self.env_dump] + list(fake_args)
+        if browser:
+            # As `_codex_argv` leaves a run offered the browser tools (D1814).
+            with open(os.path.join(self.run_dir, "mcp.json"), "w") as fh:
+                json.dump({"mcpServers": {agent.PERMISSION_SERVER: {
+                    "env": {"FUSED_RENDER_BROWSER_ORIGIN": "http://x"}}}}, fh)
+            if cli_mode == "auto":
+                argv += agent._codex_auto_grant()
         req = {"agent": AGENT, "run_dir": self.run_dir, "file": self.cwd,
                "cwd": self.cwd, "pane": False, "cli_mode": cli_mode,
                "session_id": self._sid, "model": MODEL,
@@ -148,6 +158,14 @@ class Session:
                                      stderr=self.err, env=host_env)
         self.proc.stdin.write(json.dumps(req).encode("utf-8"))
         self.proc.stdin.close()
+
+    def _binary(self):
+        path = os.path.join(self.run_dir, "codex")
+        with open(path, "w") as fh:
+            fh.write("#!/bin/sh\n[ -e '%s/no-binary' ] && exit 127\nexec '%s' '%s' \"$@\"\n"
+                     % (self.run_dir, sys.executable, FAKE))
+        os.chmod(path, 0o755)
+        return path
 
     # --- what the host wrote
     @property
@@ -1480,3 +1498,240 @@ def test_codex_instructions_list_workbench_skills_on_a_canvas(agent, host_mod, t
 def test_codex_instructions_without_plugin_dirs_have_no_skills_text(agent, host_mod, tmp_path, monkeypatch):
     body, _ = _dev_instructions(agent, host_mod, tmp_path, monkeypatch, True, own=False, wb=False)
     assert " SKILLS:" not in body
+
+
+def _elicited(s):
+    """Every elicitation the fake raised, with the host's answers."""
+    ids = [e["sent"]["id"] for e in s.fake()
+           if (e.get("sent") or {}).get("method") == "mcpServer/elicitation/request"]
+    return [s.answers(i) for i in ids]
+
+
+@pytest.mark.parametrize("card,answer", [
+    ({"decision": "allow"}, {"action": "accept", "content": None, "_meta": None}),
+    ({"decision": "allow", "scope": "session"},
+     {"action": "accept", "content": None, "_meta": {"persist": "session"}}),
+    ({"decision": "deny"}, {"action": "decline", "content": None, "_meta": None})])
+def test_a_browser_call_raises_a_card_and_its_answer_goes_back(start, card, answer):
+    """D1814: Codex asks approval for an MCP call as an elicitation; one for our own server is a card."""
+    s = start(fake_args=["--ask-mcp", "fused_render:browser_click"], browser=True)
+    s.say("click")
+    assert _wait_for(lambda: s.perm_requests()), s.host_err()
+    req = s.perm_requests()[0]
+    assert req["tool"] == "mcp__fused_render__browser_click" and req["input"]["ref"] == "sb1"
+    assert req["tool_use_id"].startswith("mcp-")
+    s.decide(req["id"], **card)
+    s.wait_results(1)
+    assert [[a["result"] for a in rows] for rows in _elicited(s)] == [[answer]]
+    assert len(s.perm_requests()) == 1
+
+
+@pytest.mark.parametrize("tool", ["weather:echo", "weather:browser_click", "fused_render:app_state",
+                                  "fused_render:terminal_send", "fused_render:terminal_read",
+                                  "fused_render:s3_read", "fused_render:canvas_screenshot"])
+def test_any_other_tools_elicitation_is_still_refused_unseen(start, tool):
+    """Another server's, and our own app tools that are not the browser's: no card, declined, as before D1814."""
+    s = start(fake_args=["--ask-mcp", tool], browser=True)
+    s.say("click")
+    s.wait_results(1)
+    assert s.perm_requests() == []
+    assert [[a["error"]["code"] for a in rows] for rows in _elicited(s)] == [[-32601]]
+
+
+def test_only_our_servers_tool_approval_is_ours_to_ask(host_mod):
+    ask = {"serverName": "fused_render", "message": 'Allow the fused_render MCP server to run tool "browser_open"?',
+           "_meta": {"codex_approval_kind": "mcp_tool_call"}}
+    assert host_mod._own_tool_asked(ask) == "browser_open"
+    for other in ({"serverName": "x"}, {"_meta": None}, {"_meta": {"codex_approval_kind": "browser_auth"}},
+                  {"message": "Name?"}):
+        assert host_mod._own_tool_asked({**ask, **other}) == ""
+
+
+def test_with_the_browser_off_our_browser_tools_are_refused_too(start):
+    """The switch off is main: every elicitation is declined unseen."""
+    s = start(fake_args=["--ask-mcp", "fused_render:browser_click"])
+    s.say("click")
+    s.wait_results(1)
+    assert s.perm_requests() == []
+    assert [[a["error"]["code"] for a in rows] for rows in _elicited(s)] == [[-32601]]
+
+
+def _mcp_calls(s):
+    """How each MCP call the fake made ended, in order."""
+    return [e["sent"]["params"]["item"]["status"] for e in s.fake()
+            if (e.get("sent") or {}).get("method") == "item/completed"
+            and e["sent"]["params"]["item"]["type"] == "mcpToolCall"]
+
+
+def _launches(s):
+    return len(s.sent_by_host("initialize"))
+
+
+CLICKS = ["--ask-mcp", "fused_render:browser_click"]
+
+
+def test_auto_runs_a_browser_call_unasked_on_its_grant(start):
+    s = start(fake_args=CLICKS, cli_mode="auto", browser=True)
+    s.say("click")
+    s.wait_results(1)
+    assert _mcp_calls(s) == ["completed"] and s.perm_requests() == [] and _elicited(s) == []
+    assert _launches(s) == 1
+
+
+@pytest.mark.parametrize("mode", [None, "acceptEdits", "auto"])
+def test_listen_reaches_our_server_unasked_which_refuses_every_start(start, mode):
+    """A card for a call that can only be refused would ask the person for nothing."""
+    s = start(fake_args=["--ask-mcp", "fused_render:browser_listen"], cli_mode=mode, browser=True)
+    s.say("listen")
+    s.wait_results(1)
+    assert _mcp_calls(s) == ["completed"] and s.perm_requests() == []
+
+
+def test_a_card_that_lets_codex_decide_gives_the_held_message_the_grant(start):
+    """The next message was sent mid-turn, naming no mode: Codex is relaunched between the turns, on the same
+    thread, before it goes."""
+    s = start(fake_args=CLICKS, browser=True)
+    s.say("one")
+    assert _wait_for(lambda: s.perm_requests())
+    s.say("two")                                              # held: a turn is open
+    s.decide(s.perm_requests()[0]["id"], decision="allow", mode="auto")
+    s.wait_results(2)
+    assert _mcp_calls(s) == ["completed", "completed"] and len(s.perm_requests()) == 1
+    assert [t["approvalPolicy"] for t in s.turn_starts()] == ["untrusted", "never"]
+    assert _launches(s) == 2
+    assert [m["msg"]["params"]["threadId"] for m in s.sent_by_host("thread/resume")] == [s.sid]
+    assert {r["session_id"] for r in s.out()} == {s.sid}
+    # Told once: no second init, no replayed history, and the pid on record is the one that is up.
+    assert [r["subtype"] for r in s.out() if r.get("subtype") == "init"] == ["init"]
+    assert [r["message"]["content"][0]["text"] for r in s.out() if r.get("type") == "user"
+            and r["message"]["content"][0].get("type") == "text"] == ["one", "two"]
+    os.kill(s.cli_pid(), 0)
+    left = subprocess.run(["pgrep", "-f", "--", s.log], capture_output=True, text=True).stdout.split()
+    assert left == [str(s.cli_pid())]                         # the one before is gone
+    s.say("three")                                            # and it stays up: no launch per turn
+    s.wait_results(3)
+    assert _launches(s) == 2
+
+
+def test_auto_picked_mid_turn_and_left_mid_turn_both_wait_for_the_turn(start):
+    s = start(fake_args=CLICKS + ["--block-until", "GATE"], browser=True)
+    # `--block-until` holds the FIRST turn open; the file is per session.
+    gate = os.path.join(s.cwd, "GATE")
+    s.say("one")
+    assert _wait_for(lambda: s.perm_requests())
+    s.decide(s.perm_requests()[0]["id"], decision="allow")
+    s.control("set_permission_mode", mode="auto")
+    s.say("two")
+    assert _wait_for(lambda: s.inbox_pending())
+    assert s.results() == []                                  # the running turn is not ended for it
+    open(gate, "w").close()
+    s.wait_results(2)
+    assert _mcp_calls(s) == ["completed", "completed"] and len(s.perm_requests()) == 1
+    s.control("set_permission_mode", mode="default")          # back to Ask: the grant goes before the next call
+    s.say("three")
+    assert _wait_for(lambda: len(s.perm_requests()) == 2), s.host_err()
+    s.decide(s.perm_requests()[1]["id"], decision="deny")
+    s.wait_results(3)
+    assert _mcp_calls(s)[-1] == "failed" and _launches(s) == 3
+    assert [t["approvalPolicy"] for t in s.turn_starts()] == ["untrusted", "never", "untrusted"]
+
+
+def test_with_the_browser_off_a_mode_switch_never_relaunches(start):
+    s = start()
+    s.say("one")
+    s.wait_results(1)
+    s.control("set_permission_mode", mode="auto")
+    s.say("two")
+    s.wait_results(2)
+    assert _launches(s) == 1 and [t["approvalPolicy"] for t in s.turn_starts()] == ["untrusted", "never"]
+
+
+def _said(rows):
+    return [r["message"]["content"][0]["text"] for r in rows if r.get("type") == "user"
+            and isinstance(r["message"]["content"], list) and r["message"]["content"][0].get("type") == "text"]
+
+
+@pytest.mark.parametrize("before,after,again", [(None, "auto", "never"), ("auto", "default", "untrusted"),
+                                                ("auto", "acceptEdits", "untrusted")])
+@pytest.mark.parametrize("how", ["refuse-start", "refuse-resume", "no-binary"])
+def test_a_relaunch_that_fails_runs_nothing_and_keeps_the_words(start, before, after, again, how):
+    """Never in another mode than the stored one. The message is in the chat with the reason under it, the
+    session is still up, and the next message tries again."""
+    s = start(cli_mode=before, browser=True)
+    s.say("one")
+    s.wait_results(1)
+    block = os.path.join(s.run_dir, how)
+    open(block, "w").close()
+    s.control("set_permission_mode", mode=after)
+    s.say("two")
+    rows = s.wait_results(2)
+    assert rows[-1]["is_error"] is True and "was not run. Send it again" in rows[-1]["result"]
+    assert "Auto" in rows[-1]["result"] if after == "auto" else "Auto" not in rows[-1]["result"]
+    assert _said(s.out()) == ["one", "two"] and "two" in _said(s.tx())
+    assert len(s.turn_starts()) == 1 and s.inbox_pending() == []       # nothing ran, in any mode
+    os.kill(s.cli_pid(), 0)
+    os.remove(block)
+    s.say("three")
+    rows = s.wait_results(3)
+    assert not rows[-1]["is_error"] and [t["approvalPolicy"] for t in s.turn_starts()][1:] == [again]
+
+
+def test_a_codex_that_cannot_be_spawned_fails_the_turn_in_both_directions(agent, host_mod, monkeypatch):
+    """`_spawn_cli` itself raising: the CLI that is up stays, and the turn is told not to go."""
+    def boom(*a):
+        raise OSError("gone")
+
+    monkeypatch.setattr(host_mod, "_spawn_cli", boom)
+    for mode, granted in (("auto", False), ("prompt", True), ("acceptEdits", True)):
+        cli, peer = object(), object()
+        host = SimpleNamespace(browser=True, granted=granted, mode=mode, agent=agent, req={}, argv=["codex"],
+                               cli=cli, peer=peer)
+        assert "was not run" in host_mod._Host._match_grant(host)
+        assert host.cli is cli and host.peer is peer and host.granted is granted and host.mode == mode
+
+
+@pytest.mark.parametrize("before,after,policy", [(None, "auto", "never"), ("auto", "default", "untrusted")])
+def test_a_mode_switch_before_the_first_turn_starts_the_thread_again(start, agent, before, after, policy):
+    """Nothing to resume yet: the new CLI starts a thread, under the session's own id for everyone but Codex."""
+    import agent_roots
+    s = start(cli_mode=before, browser=True)
+    assert _wait_for(lambda: s.sent_by_host("thread/start"))
+    assert _wait_for(lambda: s.sid)
+    s.control("set_permission_mode", mode=after)
+    s.say("one")
+    rows = s.wait_results(1)
+    assert not rows[0]["is_error"] and _launches(s) == 2 and s.sent_by_host("thread/resume") == []
+    turn = s.turn_starts()[0]
+    assert turn["approvalPolicy"] == policy and turn["threadId"] != s.sid
+    assert {r["session_id"] for r in s.out()} == {s.sid} and _said(s.out()) == ["one"]
+    assert "Hello world" in json.dumps(s.tx())                     # its replies are heard under the new id
+    # Written down, so the next host, the terminal and erase find it.
+    assert agent_roots.codex_thread(s.sid) == turn["threadId"]
+    # From its first turn on it is resumed, by that id.
+    s.control("set_permission_mode", mode="default" if after == "auto" else "auto")
+    s.say("two")
+    assert not s.wait_results(2)[-1]["is_error"]
+    assert [m["msg"]["params"]["threadId"] for m in s.sent_by_host("thread/resume")] == [turn["threadId"]]
+
+
+def test_a_later_host_and_the_terminal_use_a_renamed_threads_id(start, agent, tmp_path):
+    import agent_roots
+    own = str(uuid.uuid4())
+    sid, folder = str(uuid.uuid4()), os.path.join(agent_roots.codex_dir(), "threads")
+    os.makedirs(folder, exist_ok=True)
+    with open(os.path.join(folder, sid), "w") as fh:
+        fh.write(own)
+    s = start(resume=sid)
+    s.say("on")
+    s.wait_results(1)
+    assert [m["msg"]["params"]["threadId"] for m in s.sent_by_host("thread/resume")] == [own]
+    assert s.turn_starts()[0]["threadId"] == own and {r["session_id"] for r in s.out()} == {sid}
+    from fused_render.agent_backends.codex import _terminal_resume
+    assert _terminal_resume("/w", sid) == "cd /w && codex resume " + own
+    assert _terminal_resume("/w", "plain") == "cd /w && codex resume plain"
+    assert agent_roots.codex_thread("../x") == "../x"
+    for junk in ("", "--yolo", own[-12:], own + "\n" + sid, own + "/..", "\xff"):
+        with open(os.path.join(folder, sid), "w") as fh:
+            fh.write(junk)
+        assert agent_roots.codex_thread(sid) == sid, junk
+        assert _terminal_resume("/w", sid) == "cd /w && codex resume " + sid

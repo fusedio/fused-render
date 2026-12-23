@@ -1671,7 +1671,7 @@ def _browser_origin() -> str:
 
 def _browser_chat() -> str:
     """The chat these calls belong to: named by agent.py at the spawn or, for a
-    fresh chat of an agent that mints its own session id (Copilot, Cursor),
+    fresh chat of an agent that mints its own session id (every one but Claude),
     read off the head of the run's out.jsonl, where the host announces it
     before the first prompt goes. "" when neither says."""
     chat = os.environ.get("FUSED_RENDER_BROWSER_CHAT") or ""
@@ -1692,19 +1692,30 @@ def _browser_chat() -> str:
     return ""
 
 
-def _handle_browser(name: str, args: dict) -> dict:
-    if NO_APPROVE and os.environ.get("FUSED_EXPERT_UNATTENDED"):
-        # An expert's learning run is in Auto, where Copilot and Cursor ask
+def _refuse_no_approve(chat: str) -> "dict | None":
+    """Why a browser or listen call of an agent whose host answers permissions
+    itself (`--no-approve`) is not made, or None (D1765, D1814)."""
+    if not NO_APPROVE:
+        return None
+    if os.environ.get("FUSED_EXPERT_UNATTENDED"):
+        # An expert's learning run is in Auto, where these agents ask
         # nothing: with nobody there, a signed-in tab is not theirs to drive.
         return _error_result(EXPERT_UNATTENDED)
-    body = {"op": name[len("browser_"):]}
-    chat = _browser_chat()
-    if chat:
-        body["chat"] = chat
-    elif NO_APPROVE:
+    if not chat:
         # Without its name the call would act on whatever tab is on screen,
         # maybe another chat's, and in Auto no card shows it.
         return _error_result("This chat could not be matched to its browser tab, so nothing was done.")
+    return None
+
+
+def _handle_browser(name: str, args: dict) -> dict:
+    body = {"op": name[len("browser_"):]}
+    chat = _browser_chat()
+    refused = _refuse_no_approve(chat)
+    if refused:
+        return refused
+    if chat:
+        body["chat"] = chat
     for key in ("url", "ref", "text", "submit", "offset", "option", "key", "direction", "seconds", "label",
                 "accept", "pulse", "full_page", "x", "y", "which", "user_asked"):
         if key in args:
@@ -1946,6 +1957,29 @@ def _listen_offered() -> bool:
     return bool(_browser_origin()) and os.environ.get("FUSED_RENDER_BROWSER_LISTEN") == "1"
 
 
+#: Stamped by agent.py for Codex, Gemini and OpenCode (`_LISTEN_EAR_ENV`):
+#: there only the person starts listening, with the ear (D1814).
+LISTEN_EAR_ENV = "FUSED_RENDER_LISTEN_EAR_ONLY"
+LISTEN_EAR_ONLY = ("Listening was not started: only the person can start it, so ask them to press "
+                   "the ear in the tab's bar.")
+
+
+def _listen_by_ear() -> bool:
+    return os.environ.get(LISTEN_EAR_ENV) == "1"
+
+
+def _listen_schemas() -> list:
+    """The listen tools; where only the ear starts listening, the first one
+    says so and stops only."""
+    if not _listen_by_ear():
+        return LISTEN_SCHEMAS
+    return [{**LISTEN_SCHEMAS[0], "description": (
+        "Stop (on: false) listening to the call in this chat's browser tab. You cannot start listening (on: true "
+        "is refused): when the person asks you to join, sit in on or listen to a call, ask them to press the ear "
+        "in the tab's bar, then read what is said with browser_transcript. Never join a call yourself.")},
+        *LISTEN_SCHEMAS[1:]]
+
+
 def _handle_listen(name: str, args: dict) -> dict:
     """`browser_listen` / `browser_transcript` over `POST /api/browser/listen`.
     Text only: the model never receives audio (D1781)."""
@@ -1955,7 +1989,16 @@ def _handle_listen(name: str, args: dict) -> dict:
         body = {"op": "transcript"}
         if isinstance(args.get("since"), int):
             body["since"] = args["since"]
-    chat = os.environ.get("FUSED_RENDER_BROWSER_CHAT") or ""
+    # The chat's real id, as the browser tools name it: a fresh chat of an
+    # agent that mints its own has none in the env, and without it the call
+    # could not tell this chat's tab from another's.
+    chat = _browser_chat()
+    if _listen_by_ear():
+        if body["op"] == "on":
+            return _error_result(LISTEN_EAR_ONLY)
+        refused = _refuse_no_approve(chat)
+        if refused:
+            return refused
     if chat:
         body["chat"] = chat
     try:
@@ -3240,7 +3283,7 @@ def _dispatch(method: str, params: dict) -> dict:
         if _browser_origin():
             tools.extend(BROWSER_SCHEMAS)
         if _listen_offered():
-            tools.extend(LISTEN_SCHEMAS)
+            tools.extend(_listen_schemas())
         if _calls_origin():
             tools.append(CALLS_SCHEMA)
         return {"tools": tools}

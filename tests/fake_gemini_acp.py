@@ -67,7 +67,8 @@ BLOCK_UNTIL = _flag("--block-until")
 REPLAY = int(_flag("--replay", "1"))
 WITH_TOOL = "--tool" in ARGS
 PERM_EDIT = _flag("--perm-edit")   # the card is an edit of this (relative) path
-PERMS = int(_flag("--perms", "1" if ("--perm" in ARGS or PERM_EDIT) else "0"))
+PERM_MCP = _flag("--perm-mcp")     # the card is an MCP call of this title
+PERMS = int(_flag("--perms", "1" if ("--perm" in ARGS or PERM_EDIT or PERM_MCP) else "0"))
 WITH_ERROR = "--error" in ARGS
 WITH_THOUGHT = "--think" in ARGS
 DIE = "--die" in ARGS
@@ -330,6 +331,9 @@ def _ask(n):
                     "content": [{"type": "diff", "path": PERM_EDIT,
                                  "oldText": "one\ntwo\nthree\n",
                                  "newText": "one\n2\nthree\n"}]}
+        if PERM_MCP:
+            call = {"toolCallId": _flag("--perm-id", "call-perm"), "title": PERM_MCP, "kind": "other",
+                    "status": "pending", "locations": [], "content": []}
         _send({"jsonrpc": "2.0", "id": pid, "method": "session/request_permission",
                "params": {"sessionId": SESSION_ID,
                           "toolCall": call,

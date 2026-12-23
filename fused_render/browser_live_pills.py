@@ -370,6 +370,9 @@ def _sink():
 #: THE TRIAGE (D1800): what each turn needs, one call at a time, newest wins.
 TRIAGE_GAP_S = 1.0
 TRIAGE_PER_HOUR = 150
+#: The same for a helper other than Claude: each is a CLI run on the person's
+#: own quota (D1814). Kept low; the owner may raise it.
+CLI_TRIAGE_PER_HOUR = 30
 TRIAGE_TIMEOUT_S = 12.0
 #: "Wait one more turn" (the gray band), and a shown question's self-answer check.
 WAIT_S = 4.0
@@ -380,6 +383,17 @@ WORK_TTL_S = 600.0
 _COMMIT = re.compile(r"\b(?:i'?ll|i will|i can take|let me (?:take|send|check|look|follow)|i'?m going to)\b", re.I)
 _TASKISH = re.compile(r"\b(?:can you|could you|would you|please|will you|need you to|make sure|send|share|"
                       r"review|fix|check|update|follow up)\b", re.I)
+
+
+def triage_cap() -> int:
+    """Triage calls an hour on the agent that runs them; 0 with none."""
+    try:
+        from fused_render.agent_backends import registry
+
+        helper = registry.helper_id()
+    except Exception:  # noqa: BLE001 — unknown: as it always was
+        helper = "claude"
+    return TRIAGE_PER_HOUR if helper == "claude" else CLI_TRIAGE_PER_HOUR if helper else 0
 
 
 def worth_triage(who: str, text: str, names: list[str] | None = None) -> bool:
@@ -573,13 +587,14 @@ class Job:
             now = self.clock()
             while self.asked and now - self.asked[0] > 3600:
                 self.asked.popleft()
-            if len(self.asked) >= TRIAGE_PER_HOUR:
+            if len(self.asked) >= triage_cap():
                 for vid, t in self.tabs.items():
                     if t.get("want"):
                         local.append((vid, t["site"], t["want"], list(t["lines"])))
                         t["want"] = None
                 if not self.capped_logged:
-                    logger.info("call triage: hourly cap reached (the local triage decides)")
+                    logger.info("call triage: %s (the local triage decides)",
+                                "hourly cap reached" if triage_cap() else "no agent for it")
                     self.capped_logged = True
             elif self.last_call + TRIAGE_GAP_S - now > 0:
                 if not self.timer_set:

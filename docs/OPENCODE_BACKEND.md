@@ -102,6 +102,10 @@ agent.py:      _HOST_FILES["opencode"] = opencode_host.py; _SELF_MINTED_ID_BACKE
   | `auto` | `{"edit":"allow","bash":"allow","webfetch":"allow"}` | nothing asks |
   | `plan` | — | not offered (OpenCode's `plan` agent is a different concept; 400) |
 
+  With the browser tools offered, Ask and Edits also name each browser and
+  call tool but `browser_listen` as `"fused_render_<tool>": "ask"` (D1814; key shape from the
+  1.19.5 source, not run live). Auto adds nothing.
+
   `caps.live_mode_switch = False`: a mode change is a respawn (`_send` →
   `{respawn: True}`), Copilot's road. The ACP `mode` config option
   (`build`/`plan`) is OpenCode's AGENT selector and is left at `build`.

@@ -124,6 +124,11 @@ _CALL_ARG = re.compile(r"(?P<key>[A-Za-z_][A-Za-z0-9_]*): (?P<val>.*?)(?=, [A-Za
 _FUSED_TOOLS = frozenset({"app_state", "canvas_screenshot", "terminal_list",
                           "terminal_read", "terminal_send", "s3_search", "s3_read",
                           "workbench_envs"})
+#: The browser and call tools (`agent.BROWSER_ROSTER`), set by a host whose run
+#: was offered them: claimed only from a title that carries OUR server's name
+#: (`fused_render_browser_click`), since another server may have its own
+#: `browser_click` (D1814).
+_BROWSER_TOOLS: frozenset = frozenset()
 #: D3: `session/load` answers around its replay (the history streams as
 #: `user_message_chunk` / `agent_message_chunk` updates, Gemini's road), so
 #: the replay is over only once the updates have been quiet for a beat —
@@ -555,7 +560,7 @@ def _map_tool(kind: str, title: str, raw, locations=None, cwd: str = "",
             name = "mcp__%s__%s" % (_MCP_SERVER, m.group("tool"))
         elif m:
             name = "%s-%s" % (m.group("server"), m.group("tool"))
-        elif bare in _FUSED_TOOLS:
+        elif bare in _FUSED_TOOLS or (bare != title and bare in _BROWSER_TOOLS):
             # `app_state` or `fused_render_app_state`: fused's own tool.
             name = "mcp__%s__%s" % (_MCP_SERVER, bare)
         elif call and call.group("tool") in _FUSED_TOOLS:
@@ -649,6 +654,9 @@ class _Host:
         self.cli = cli
         self.peer = peer
         self.run_dir = req["run_dir"]
+        if agent._stamped_env(self.run_dir).get("FUSED_RENDER_BROWSER_ORIGIN"):
+            global _BROWSER_TOOLS
+            _BROWSER_TOOLS = frozenset(agent.BROWSER_ROSTER)
         self.cwd = req["cwd"]
         self.model = str(req.get("model") or "")
         # THE SESSION — the key of every file this host writes. A resume

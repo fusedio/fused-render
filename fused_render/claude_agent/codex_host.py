@@ -167,6 +167,16 @@ _REQUIREMENTS_SECONDS = 10.0
 # card `kind` each is. Every other server request is refused -32601.
 _APPROVAL_KINDS = {"item/commandExecution/requestApproval": "command",
                    "item/fileChange/requestApproval": "file"}
+# An MCP tool call Codex wants approved arrives as an elicitation (0.163.0
+# source: `build_mcp_tool_approval_elicitation_request`), answered with
+# `{action, content, _meta}` instead of a decision word. Only a browser or call
+# tool of OUR OWN server gets a card here (`agent.BROWSER_ROSTER`, D1814); any
+# other elicitation, our other tools' included, is refused by the book.
+_ELICITATION = "mcpServer/elicitation/request"
+_MCP_SERVER = "fused_render"
+_MCP_ASKED = re.compile(r'run tool "(?P<tool>[A-Za-z0-9_.-]+)"')
+_ELICITATION_ACTIONS = {"accept": "accept", "acceptForSession": "accept",
+                        "decline": "decline", "cancel": "cancel"}
 # Invariant 14: the ONLY words a permission answer may carry — the v2
 # CommandExecutionApprovalDecision / FileChangeApprovalDecision strings. The
 # v1 `applyPatchApproval` words (`approved`, `denied`, ...) read as a decline
@@ -672,6 +682,17 @@ def _item_result(item: dict, streamed: str = "") -> tuple:
     return "", False
 
 
+def _own_tool_asked(params: dict) -> str:
+    """The tool of our own server a Codex elicitation asks approval for, or
+    "" when it is anything else (another server's, a form, a login)."""
+    meta = params.get("_meta")
+    if params.get("serverName") != _MCP_SERVER or not isinstance(meta, dict) \
+            or meta.get("codex_approval_kind") != "mcp_tool_call":
+        return ""
+    asked = _MCP_ASKED.search(str(params.get("message") or ""))
+    return asked.group("tool") if asked else ""
+
+
 def _decision(card: dict, kind: str) -> str:
     """D4: the page's verdict as a v2 decision. allow + scope session →
     `acceptForSession`, allow → `accept`, everything else (deny, expired,
@@ -709,6 +730,15 @@ class _Host:
         self.model = str(req.get("model") or "")
         self.effort = str(req.get("effort") or "")
         self.mode = _fused_mode(req.get("cli_mode"))
+        # The browser tools (D1814): whether this run was offered them, and
+        # whether the CLI now up was launched with their Auto grant.
+        self.browser = bool(agent._stamped_env(self.run_dir).get("FUSED_RENDER_BROWSER_ORIGIN"))
+        grant = agent._codex_auto_grant()
+        self.argv = list(req["argv"])   # without the grant
+        self.granted = grant[1] in self.argv
+        if self.granted:
+            at = self.argv.index(grant[1])
+            del self.argv[at - 1:at + 1]
         # Managed requirements' allowed sets (None = unrestricted): from
         # `configRequirements/read` at handshake, or learned from a refusal.
         self.allowed_approvals = None
@@ -721,6 +751,13 @@ class _Host:
         # in `handshake` and nothing keyed on it is written before.
         self.sid = str(req.get("session_id") or "")
         self.resume = bool(self.sid)
+        # What Codex calls this session's thread: the same id, but for a
+        # thread started again before its first turn (`_match_grant`).
+        self.thread = agent_roots.codex_thread(self.sid) \
+            if self.sid and not agent._bad_id(self.sid) else self.sid
+        # Codex writes a thread down with its first turn: one without cannot
+        # be resumed.
+        self.turn_ran = self.resume
         self.lock = threading.RLock()
         self._out = _append_private(os.path.join(self.run_dir, "out.jsonl"))
         self.transcript_path = self._transcript_path()
@@ -769,9 +806,7 @@ class _Host:
         self.tool_output = {}         # itemId -> streamed outputDelta text
         self.tools_done = set()       # itemIds whose tool_result is written
         self._ids = itertools.count(1)
-        peer.on_notification = self._on_notification
-        peer.on_request = self._on_request
-        peer.on_eof = self._on_eof
+        self._attach()
         peer.start()
 
     # ------------------------------------------------------------ writers
@@ -869,6 +904,81 @@ class _Host:
         first row. The LIVE copy waits for the first echo (`send_prompt`)."""
         self._emit_tx(dict(self._notice_row(), isMeta=False, isSidechain=False))
         self.notice_pending = True
+
+    def _match_grant(self) -> str:
+        """Before a turn: the CLI relaunched, on the same thread, when the
+        mode crossed into or out of Auto since it was launched, so that the
+        browser tools' grant matches (D1814). Here, between turns, because
+        every road a message takes ends here (a card's "let Codex decide", a
+        held or scheduled message that names no mode). The new CLI takes the
+        thread up before the old one is let go; a thread no turn has run on
+        cannot be taken up (Codex has no record of it), so it is started
+        again there, under the session's own id. "" when the turn may go; else
+        why not, and the CLI that was up still is: the turn is failed then,
+        never run in another mode than the one stored, and the next message
+        tries again."""
+        if not self.browser or self.granted == (self.mode == "auto"):
+            return ""
+        name = "Auto" if self.mode == "auto" else "Edits" if self.mode == "acceptEdits" else "Ask"
+        failed = ("Codex could not be restarted to switch to %s, so this message was not run. "
+                  "Send it again." % name)
+        granted = self.mode == "auto"
+        try:
+            cli = _spawn_cli(self.agent, self.req, self.argv + (
+                self.agent._codex_auto_grant() if granted else []))
+        except Exception as exc:  # noqa: BLE001
+            sys.stderr.write("codex_host: cannot relaunch codex: %r\n" % (exc,))
+            return failed
+        old_cli, old_peer = self.cli, self.peer
+        # Reading, but not yet this host's: nothing it says is a turn's, and
+        # its end is not the session's.
+        self.peer = _Peer(cli)
+        self.peer.start()
+        old_thread = self.thread
+        if not self.handshake(again=True) or self.peer.dead.is_set() or not self._keep_thread(old_thread):
+            self.peer, self.thread = old_peer, old_thread
+            _end_cli(cli)
+            return failed
+        old_peer.on_notification = lambda method, params: None
+        old_peer.on_request = lambda rid, method, params: None
+        old_peer.on_eof = lambda: None
+        with self.lock:
+            # The new pid is on record before the old one ends: a reader never
+            # finds the session dead in between.
+            old_registry = self.registry_path
+            self.cli, self.granted = cli, granted
+            self.registry_path = os.path.join(os.path.dirname(old_registry), "%d.json" % cli.pid)
+            _write_pid(self.agent, self.run_dir, cli)
+            self._write_registry("busy")
+            self._attach()
+        try:
+            os.remove(old_registry)
+        except OSError:
+            pass
+        _end_cli(old_cli)
+        return ""
+
+    def _keep_thread(self, before: str) -> bool:
+        """Write down a thread that is not the session's own id, for the next
+        host, the terminal and erase (`agent_roots.codex_thread`)."""
+        if self.thread == before:
+            return True
+        path = os.path.join(agent_roots.codex_dir(), "threads", self.sid)
+        try:
+            _private_dirs(os.path.dirname(path))
+            tmp = path + ".tmp"
+            with self.agent._private_open(tmp) as fh:
+                fh.write(self.thread)
+            os.replace(tmp, path)
+            return True
+        except OSError as exc:
+            sys.stderr.write("codex_host: cannot keep the thread id: %r\n" % (exc,))
+            return False
+
+    def _attach(self) -> None:
+        self.peer.on_notification = self._on_notification
+        self.peer.on_request = self._on_request
+        self.peer.on_eof = self._on_eof
 
     def _policy(self) -> tuple:
         """(approvalPolicy, sandbox string) for the stored mode (D5), clamped
@@ -984,6 +1094,12 @@ class _Host:
             self._write_registry("busy")
             self.turn_text_sent = text
             self.turn_retried = False
+        # After the echo, so the words are on record whatever comes of it.
+        failed = self._match_grant()
+        if failed:
+            self._end_turn("failed", failed)
+            return
+        with self.lock:
             self._note_policy()
             params = self._turn_params()
         self.peer.request("turn/start", params, on_done=self._on_turn_started)
@@ -992,7 +1108,7 @@ class _Host:
         """`turn/start`'s params for this turn's prompt and the host's CURRENT
         model, effort and (clamped) policy pair. Caller holds the lock."""
         policy, sandbox = self._policy()
-        params = {"threadId": self.sid,
+        params = {"threadId": self.thread,
                   "input": [{"type": "text", "text": self.turn_text_sent}],
                   "approvalPolicy": policy,
                   "sandboxPolicy": dict(_SANDBOX_POLICY[sandbox])}
@@ -1037,13 +1153,14 @@ class _Host:
         turn = rpc.result.get("turn") if isinstance(rpc.result, dict) else None
         tid = str(turn.get("id") or "") if isinstance(turn, dict) else ""
         with self.lock:
+            self.turn_ran = True
             if not self.turn_open:
                 return
             self.turn_id = tid
             interrupt = self.interrupt_wanted and bool(tid)
         if interrupt:
             # A Stop that landed before the turn had an id (D6): sent now.
-            self.peer.request("turn/interrupt", {"threadId": self.sid, "turnId": tid})
+            self.peer.request("turn/interrupt", {"threadId": self.thread, "turnId": tid})
 
     def _announce_window(self) -> None:
         """`{type:system, subtype:status, context_window}` when the window
@@ -1408,7 +1525,7 @@ class _Host:
         with self.lock:
             # Another thread's traffic on this connection (a sub-agent Codex
             # spawned) is not this session's turn.
-            if isinstance(tid, str) and tid and self.sid and tid != self.sid:
+            if isinstance(tid, str) and tid and self.thread and tid != self.thread:
                 return
             if method == "item/agentMessage/delta":
                 self._delta("text", str(params.get("delta") or ""))
@@ -1541,12 +1658,21 @@ class _Host:
 
     def _on_request(self, rid, method: str, params: dict) -> None:
         kind = _APPROVAL_KINDS.get(method)
+        if method == _ELICITATION and self.browser \
+                and _own_tool_asked(params) in self.agent.BROWSER_ROSTER:
+            kind = "mcp"
+            if _own_tool_asked(params) == "browser_listen":
+                # Nothing to ask the person: our server refuses every start
+                # (`LISTEN_EAR_ONLY`), and stopping is always fine.
+                self.peer.respond(rid, {"action": "accept", "content": None, "_meta": None})
+                return
         if kind:
             threading.Thread(target=self._serve_permission,
                              args=(rid, kind, params), daemon=True).start()
             return
         # D4: `item/permissions/requestApproval`, `item/tool/requestUserInput`,
-        # `mcpServer/elicitation/request`, `item/tool/call`,
+        # any other `mcpServer/elicitation/request` (`app_state`,
+        # `terminal_*`, the S3 tools, a foreign server's), `item/tool/call`,
         # `account/chatgptAuthTokens/refresh`, the v1 `applyPatchApproval` /
         # `execCommandApproval` (answering those would need the v1 words —
         # invariant 14) and anything newer: refused by the book, which Codex
@@ -1584,7 +1710,12 @@ class _Host:
             # but never silently.
             sys.stderr.write("codex_host: answering %r, not among the offered %r\n"
                              % (decision, offered))
-        self.peer.respond(rid, {"decision": decision})
+        if entry.get("kind") == "mcp":
+            self.peer.respond(rid, {
+                "action": _ELICITATION_ACTIONS[decision], "content": None,
+                "_meta": {"persist": "session"} if decision == "acceptForSession" else None})
+        else:
+            self.peer.respond(rid, {"decision": decision})
         return True
 
     def _serve_permission(self, rid, kind: str, params: dict) -> None:
@@ -1620,6 +1751,8 @@ class _Host:
         file card's request carries no change at all, only `{itemId, reason,
         grantRoot}`. A request for an item this turn never announced is
         dressed from its own params."""
+        if kind == "mcp":
+            return self._mcp_card(params)
         item_id = str(params.get("itemId") or "")
         with self.lock:
             known = self.tools.get(item_id)
@@ -1639,6 +1772,21 @@ class _Host:
         if isinstance(reason, str) and reason:
             inp["reason"] = reason
         return name, inp, item_id
+
+    def _mcp_card(self, params: dict) -> tuple:
+        """The card of our own server's tool call. The request names no item,
+        so the call is the open one of that tool and input (`item/started`
+        comes first), else only what the request itself says."""
+        meta = params.get("_meta") or {}
+        name = "mcp__%s__%s" % (_MCP_SERVER, _own_tool_asked(params))
+        inp = meta.get("tool_params")
+        inp = dict(inp) if isinstance(inp, dict) else {}
+        with self.lock:
+            for item_id, (known, given) in self.tools.items():
+                if known == name and item_id not in self.tools_done \
+                        and {k: v for k, v in given.items() if k != "_codex"} == inp:
+                    return known, dict(given), item_id
+        return name, inp, ""
 
     def _park_permission(self, rid, kind: str, params: dict, entry: dict) -> None:
         name, inp, item_id = self._card_tool(kind, params)
@@ -1838,7 +1986,7 @@ class _Host:
                     # reply is not waited for: the completion is the answer
                     # that matters, and `_reap_cancel` covers its absence.
                     self.peer.request("turn/interrupt",
-                                      {"threadId": self.sid, "turnId": turn_id})
+                                      {"threadId": self.thread, "turnId": turn_id})
                 self.reject_pending("cancelled")
         elif subtype == "set_model":
             # D7 / invariant 15: stored, used by the next `turn/start`,
@@ -1877,15 +2025,19 @@ class _Host:
                 # What the spawn stamped into this run's mcp.json, so the S3
                 # note matches the server's roster (agent._s3_stamped).
                 s3=self.agent._s3_stamped(self.run_dir)) or "")
+            # The browser tools, on the same rule (D1814).
+            prompt += str(self.agent._stamped_browser_note(self.run_dir, BACKEND) or "")
             # Codex has no extra-skills-root option: list them by path.
             return prompt + self.agent._skills_note(target)
         except Exception as exc:  # noqa: BLE001
             sys.stderr.write("codex_host: no developer instructions: %r\n" % (exc,))
             return ""
 
-    def handshake(self) -> bool:
+    def handshake(self, again: bool = False) -> bool:
         """`initialize` → `initialized` → `thread/start` | `thread/resume`.
-        False (with the failure already written as a result row) when Codex
+        `again`: a relaunched CLI taking up this host's own thread
+        (`_match_grant`), whose rows are all written, failures its caller's
+        to tell. False (with the failure already written as a result row) when Codex
         never came up.
 
         `initialized` goes out after the `initialize` reply and BEFORE any
@@ -1895,32 +2047,40 @@ class _Host:
         it.)"""
         rpc = self.peer.request("initialize", {"clientInfo": dict(_CLIENT_INFO)})
         if not rpc.done.wait(_HANDSHAKE_SECONDS) or rpc.error is not None:
-            return self._handshake_failed("initialize", rpc)
+            return False if again else self._handshake_failed("initialize", rpc)
         self.peer.notify("initialized")
         self._read_requirements()
         instructions = self._developer_instructions()
-        step = "thread/resume" if self.resume else "thread/start"
+        resume = self.resume or (again and self.turn_ran)
+        step = "thread/resume" if resume else "thread/start"
         for attempt in (0, 1):
             policy, sandbox = self._policy()
             params = {"cwd": self.cwd, "approvalPolicy": policy, "sandbox": sandbox}
             if instructions:
                 params["developerInstructions"] = instructions
-            if self.resume:
-                params["threadId"] = self.sid
+            if resume:
+                params["threadId"] = self.thread
             elif self.model:
                 params["model"] = self.model
             rpc = self.peer.request(step, params)
             if not rpc.done.wait(_HANDSHAKE_SECONDS):
-                return self._handshake_failed(step, rpc)
+                return False if again else self._handshake_failed(step, rpc)
             if rpc.error is None:
                 break
             # A policy refusal the requirements read did not foresee: learn
             # the allowed set from the message and ask once more, clamped.
             if attempt or not self._learn_refusal(
                     str(rpc.error.get("message") or "")):
-                return self._handshake_failed(step, rpc)
+                return False if again else self._handshake_failed(step, rpc)
         reply = rpc.result if isinstance(rpc.result, dict) else {}
         thread = reply.get("thread") if isinstance(reply.get("thread"), dict) else {}
+        if again:
+            if not resume:
+                got = thread.get("id")
+                if not isinstance(got, str) or self.agent._bad_id(got):
+                    return False
+                self.thread = got
+            return True
         if not self.model:
             # An unnamed spawn (the scheduler, the apps API) lets Codex pick:
             # the init row, the D18 notice and every message then name the
@@ -1937,7 +2097,7 @@ class _Host:
                              "message": "no usable thread id in the reply: %r" % (got,)}
                 return self._handshake_failed(step, rpc)
             with self.lock:
-                self.sid = got
+                self.sid = self.thread = got
                 self.transcript_path = self._transcript_path()
             # The session-settings record (model, effort, backend — D2)
             # BEFORE anything names the id: copilot_host's order and reason.
@@ -2145,6 +2305,42 @@ class _Host:
                 pass
 
 
+def _spawn_cli(agent, req: dict, argv: list):
+    """`codex app-server`, with Codex's env, not Claude's (§3): the
+    `CLAUDE_CODE_*` switches stripped, `CODEX_HOME` left exactly as found (it
+    is where the credential lives), the fused CLI first on PATH. No chat id:
+    there is no shell-prefix mirror for Codex (D9)."""
+    env = agent._spawn_env("", backend=BACKEND)
+    err_fh = _append_private(os.path.join(req["run_dir"], "err.log"))
+    try:
+        return subprocess.Popen(
+            argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            stderr=err_fh, cwd=req["cwd"], env=env, **agent._DETACH)
+    except Exception as exc:  # noqa: BLE001
+        err_fh.write(str(exc).encode("utf-8", "replace"))
+        raise
+    finally:
+        err_fh.close()
+
+
+def _end_cli(cli) -> None:
+    """End an app-server this host is done with: EOF, then a kill."""
+    try:
+        cli.stdin.close()
+    except OSError:
+        pass
+    try:
+        cli.wait(timeout=_EXIT_WAIT_SECONDS)
+    except subprocess.TimeoutExpired:
+        cli.kill()
+        cli.wait()
+
+
+def _write_pid(agent, run_dir: str, cli) -> None:
+    with agent._private_open(os.path.join(run_dir, "pid")) as f:
+        f.write(str(cli.pid))
+
+
 def main() -> None:
     _enable_faulthandler()
     if hasattr(os, "setsid"):
@@ -2165,26 +2361,12 @@ def main() -> None:
         return
     agent = _load_agent(req["agent"])
     agent._APP_PYTHON = req.get("app_python", "")
-    argv = list(req["argv"])
-    # Codex's env, not Claude's (§3): the `CLAUDE_CODE_*` switches stripped,
-    # `CODEX_HOME` left exactly as found (it is where the credential lives),
-    # the fused CLI first on PATH. No chat id: there is no shell-prefix
-    # mirror for Codex (D9).
-    env = agent._spawn_env("", backend=BACKEND)
-
-    err_fh = _append_private(os.path.join(run_dir, "err.log"))
     try:
-        cli = subprocess.Popen(
-            argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-            stderr=err_fh, cwd=req["cwd"], env=env, **agent._DETACH)
-    except Exception as exc:  # noqa: BLE001
-        err_fh.write(str(exc).encode("utf-8", "replace"))
+        cli = _spawn_cli(agent, req, list(req["argv"]))
+    except Exception:  # noqa: BLE001 — said in err.log
         return
-    finally:
-        err_fh.close()
 
-    with agent._private_open(os.path.join(run_dir, "pid")) as f:
-        f.write(str(cli.pid))
+    _write_pid(agent, run_dir, cli)
     with agent._private_open(os.path.join(run_dir, "host.json")) as f:
         json.dump({
             "pid": os.getpid(),

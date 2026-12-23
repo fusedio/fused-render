@@ -728,10 +728,40 @@ _PENDING: set = set()
 _WORKER: dict = {"thread": None}
 
 
+#: A helper other than Claude is a CLI started for the one call (D1814), and
+#: killed when it takes longer than this: a call's suggestions go one at a
+#: time, so a hung one holds them this long and no more, and none is left
+#: running behind. One pills run and one triage run at a time, at most.
+CLI_CALL_TIMEOUT_S = 20.0
+#: The cheapest models the catalog names, best first; none of them on the
+#: account's own list: that agent's default model.
+HELPER_MODELS = {"copilot": ("gpt-5.4-mini",)}
+#: Refines an hour for a helper other than Claude, whose calls spend the
+#: person's own quota (Copilot premium requests). Kept low; the owner may
+#: raise it (the call triage's is `browser_live_pills.CLI_TRIAGE_PER_HOUR`).
+CLI_REFINE_PER_HOUR = 6
+
+
 def _default_call(prompt: str, system_prompt: str, timeout: float) -> str:
     # The app's own small-call client, as the tool-risk check uses it (D1780).
+    from fused_render.agent_backends import registry
     from fused_render.permission_risk import _fused_ai
 
+    backend = registry.helper_id()
+    if not backend:
+        raise RuntimeError("no agent for background calls")
+    if backend != "claude":
+        # No Claude: the person's own agent, tool-less and session-free, as
+        # the session recaps run it (`agent_oneshot`, D1433). Only one that
+        # is tool-less for certain (`registry.HELPER_AGENTS`, D1814), and
+        # with no `@` a CLI could read as "include this file".
+        from fused_render import agent_oneshot
+
+        ids = registry.get(backend).model_ids(discovered=True)
+        model = next((m for m in HELPER_MODELS.get(backend, ()) if m in ids), "")
+        spec = agent_oneshot.prepare(backend, model, system_prompt, prompt.replace("@", "\uff20"), effort="low",
+                                     private_dir=True)
+        return agent_oneshot.run_sync(spec, CLI_CALL_TIMEOUT_S, whole_tree=True)
     return _fused_ai().text(prompt, model="haiku", effort="low",
                             system_prompt=system_prompt, timeout=timeout)
 
@@ -744,9 +774,22 @@ def refine_enabled() -> bool:
     try:
         from fused_render.agent_backends import registry
 
-        return registry.is_enabled("claude")
+        return bool(registry.helper_id())
     except Exception:  # noqa: BLE001 — no agent registry, no refine
         return False
+
+
+def _on_claude() -> bool:
+    try:
+        from fused_render.agent_backends import registry
+
+        return registry.helper_id() == "claude"
+    except Exception:  # noqa: BLE001 — unknown: as it always was
+        return True
+
+
+#: (folder, site, kind) -> when a helper other than Claude last failed on it.
+_FAILED: dict = {}
 
 
 def queue_refine(folder: str, site: str, kind: str, inp: dict) -> bool:
@@ -756,6 +799,8 @@ def queue_refine(folder: str, site: str, kind: str, inp: dict) -> bool:
     with _Q_LOCK:
         if key in _PENDING:
             return True
+        if time.time() - _FAILED.get(key, 0.0) < REFINE_RETRY_S:
+            return False
         _PENDING.add(key)
         _QUEUE.insert(0, (key, inp))
         while len(_QUEUE) > REFINE_QUEUE:
@@ -771,6 +816,7 @@ def queue_refine(folder: str, site: str, kind: str, inp: dict) -> bool:
 
 def _work() -> None:
     while True:
+        cap = REFINE_PER_HOUR if _on_claude() else CLI_REFINE_PER_HOUR
         with _Q_LOCK:
             if not _QUEUE:
                 _WORKER["thread"] = None
@@ -778,7 +824,7 @@ def _work() -> None:
             now = time.time()
             while _ASKED and now - _ASKED[0] > 3600:
                 _ASKED.pop(0)
-            if len(_ASKED) >= REFINE_PER_HOUR:
+            if len(_ASKED) >= cap:
                 for key, _inp in _QUEUE:
                     _PENDING.discard(key)
                 _QUEUE.clear()
@@ -800,6 +846,11 @@ def refine_now(folder: str, site: str, kind: str, inp: dict) -> list[str]:
         labels = parse_labels(call_model(refine_prompt(inp), _SYSTEM, REFINE_TIMEOUT_S))
     except Exception:  # noqa: BLE001 — a failed refine leaves the local pills
         logger.debug("pill refine failed for %s", site, exc_info=True)
+    if not labels and not _on_claude():
+        # No answer is never kept as one (D1814): asked again after a while.
+        _FAILED[(folder, site, kind)] = time.time()
+        return labels
+    _FAILED.pop((folder, site, kind), None)
     if enabled():   # Browser went off meanwhile: nothing is written (D1803)
         store_labels(folder, site, kind, labels)
     return labels

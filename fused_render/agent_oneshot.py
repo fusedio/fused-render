@@ -62,6 +62,7 @@ import logging
 import os
 import re
 import shutil
+import signal
 import subprocess
 import tempfile
 import uuid
@@ -285,7 +286,7 @@ def _copilot_effort_ok(model: str) -> bool:
 
 def prepare(backend: str, model: str, system: str, prompt: str,
             effort: Optional[str] = None, agent=None,
-            tools_mcp: Optional[dict] = None) -> OneShot:
+            tools_mcp: Optional[dict] = None, private_dir: bool = False) -> OneShot:
     """Build the run. `model` empty means the backend's registry default.
     Raises OneShotError(ai_unavailable) when the binary cannot be resolved.
 
@@ -316,7 +317,7 @@ def prepare(backend: str, model: str, system: str, prompt: str,
     common = dict(backend=backend, model=model, stdin=text,
                   account_markers=account, limit_markers=limit)
     if backend == "copilot":
-        return _prepare_copilot(agent, model, effort, common, tools_mcp)
+        return _prepare_copilot(agent, model, effort, common, tools_mcp, private_dir)
     if backend == "codex":
         return _prepare_codex(agent, model, effort, common, tools_mcp)
     if backend == "opencode":
@@ -332,7 +333,7 @@ def _mcp_server_name() -> str:
 
 
 def _prepare_copilot(agent, model: str, effort: Optional[str], common: dict,
-                     tools_mcp: Optional[dict] = None) -> OneShot:
+                     tools_mcp: Optional[dict] = None, private_dir: bool = False) -> OneShot:
     """`-p` mode entered by a prompt on stdin, `-s` (the reply only, no
     stats), no tools, no repo instructions, no built-in MCP servers, nothing
     it could stop to ask. The session id is MINTED here (`--session-id`) and
@@ -340,12 +341,16 @@ def _prepare_copilot(agent, model: str, effort: Optional[str], common: dict,
     the outcome — verified live to leave nothing else there. (Copilot's own
     `session-store.db` index still gets a row; that file is Copilot's.) The
     CLI is pointed at the temp dir with `-C`: a folder it already trusts, so
-    no trust question can stall the run."""
+    no trust question can stall the run. `private_dir` (the browser's helper
+    calls, D1814): an empty folder of the run's own instead, removed after,
+    since others on the machine may write to the temp dir and plant a
+    workspace config there."""
     from fused_render import copilot_health
 
     sid = str(uuid.uuid4())
     state_dir = os.path.join(copilot_health.config_dir(), "session-state")
     argv = [_bin(agent, "copilot"), "-s", "--no-auto-update", "--model", model]
+    own_dir = tempfile.mkdtemp(prefix="fused-copilot-oneshot-") if private_dir else ""
     if tools_mcp is None:
         argv.append(f"--available-tools={COPILOT_NO_TOOLS}")
     else:
@@ -362,7 +367,7 @@ def _prepare_copilot(agent, model: str, effort: Optional[str], common: dict,
                      "tools": ["*"]}}})]
     argv += ["--no-custom-instructions", "--disable-builtin-mcps",
              "--no-ask-user", "--session-id", sid,
-             "-C", tempfile.gettempdir()]
+             "-C", own_dir or tempfile.gettempdir()]
     dropped = ""
     if effort:
         if effort not in COPILOT_EFFORTS:
@@ -382,6 +387,8 @@ def _prepare_copilot(agent, model: str, effort: Optional[str], common: dict,
     def cleanup() -> None:
         if COPILOT_SESSION_ID_RE.fullmatch(sid):
             shutil.rmtree(os.path.join(state_dir, sid), ignore_errors=True)
+        if own_dir:
+            shutil.rmtree(own_dir, ignore_errors=True)
 
     spec = OneShot(argv=argv, env=agent._spawn_env(backend="copilot"),
                    stdout=subprocess.PIPE, stderr=subprocess.PIPE,
@@ -720,8 +727,31 @@ def _decode(data) -> str:
     return str(data)
 
 
-def _reap_sync(proc) -> None:
-    proc.kill()
+def _kill_all(proc) -> None:
+    """Kill the CLI and everything under it: an npm install's `copilot` is a
+    node shim whose real CLI would live on. Not a process group: making one
+    forks (the spawn rule above). The tree is read before the root dies,
+    since its children cannot be found from it after."""
+    from fused_render import copilot_health
+    from fused_render.server.task_teardown import _descendants
+
+    under = _descendants(proc.pid)
+    try:
+        copilot_health.kill_tree(proc)      # Windows: the tree in one call
+    except OSError:
+        pass
+    for pid in under:
+        try:
+            os.kill(pid, getattr(signal, "SIGKILL", signal.SIGTERM))
+        except OSError:
+            pass
+
+
+def _reap_sync(proc, whole_tree: bool = False) -> None:
+    if whole_tree:
+        _kill_all(proc)
+    else:
+        proc.kill()
     try:
         proc.communicate(timeout=REAP_TIMEOUT_S)
     except subprocess.TimeoutExpired:
@@ -729,8 +759,10 @@ def _reap_sync(proc) -> None:
                        "one-shot", proc.pid, REAP_TIMEOUT_S)
 
 
-def run_sync(spec: OneShot, timeout: float) -> str:
-    """Blocking run (the recap's). Raises OneShotError; `cleanup` always runs."""
+def run_sync(spec: OneShot, timeout: float, whole_tree: bool = False) -> str:
+    """Blocking run (the recap's). Raises OneShotError; `cleanup` always runs.
+    `whole_tree`: a run out of time is ended with everything it started (the
+    browser's helper calls, D1814)."""
     try:
         try:
             proc = subprocess.Popen(
@@ -746,7 +778,7 @@ def run_sync(spec: OneShot, timeout: float) -> str:
         except subprocess.TimeoutExpired:
             # Killed rather than left to finish: the answer is already
             # unwanted, and an abandoned CLI would keep burning tokens.
-            _reap_sync(proc)
+            _reap_sync(proc, whole_tree)
             raise OneShotError(
                 "timeout", f"the {spec.backend} CLI did not answer within {timeout:.0f}s")
         return spec.parse(_decode(out), _decode(err), proc.returncode)

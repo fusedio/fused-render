@@ -573,8 +573,20 @@ class Notes:
                 return None
         return None
 
+    def _writer(self, rec: dict) -> str:
+        """The agent of the chat that will write it: the bound chat's, else
+        the one a new chat starts on (D1814)."""
+        try:
+            from fused_render.agent_backends import registry
+
+            sid = self.tab_chat(rec["vid"]) or rec.get("chat") or ""
+            row = self.chat.row(sid) if sid and hasattr(self.chat, "row") else None
+            return registry.get((row or {}).get("backend") or registry.default_id()).label
+        except Exception:  # noqa: BLE001 — a name only
+            return "Claude"
+
     def _summarise(self, rec: dict) -> bool:
-        write(rec["notes"], outline(rec, "Summary pending: Claude is writing it."))
+        write(rec["notes"], outline(rec, "Summary pending: %s is writing it." % self._writer(rec)))
         text = call_text(rec["file"], rec["first_t"], rec["last_t"], rec.get("ended"))
         parts = split_parts(text, rec["file"])
         if not parts or not self.on():

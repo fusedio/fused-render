@@ -87,10 +87,25 @@ agent.py:      _HOST_FILES["codex"] = codex_host.py
     enum; answering `approved` to the v2 request reads as a decline —
     verified the hard way.)
   * `item/permissions/requestApproval`, `item/tool/requestUserInput`,
-    `mcpServer/elicitation/request`, `item/tool/call`, `account/chatgptAuthTokens/refresh`,
+    any other `mcpServer/elicitation/request`, `item/tool/call`, `account/chatgptAuthTokens/refresh`,
     the v1 `applyPatchApproval`/`execCommandApproval` and anything else →
     JSON-RPC error `-32601` (assumed harmless: Codex treats a refused
     request as declined; `ask_user` stays False).
+  * `mcpServer/elicitation/request` for a browser or call tool of our OWN
+    server (`agent.BROWSER_ROSTER`; `serverName: fused_render`,
+    `_meta.codex_approval_kind: mcp_tool_call`)
+    → a card like any other, answered `{action: accept | decline | cancel}`,
+    `_meta.persist: "session"` for the session scope (D1814; read off the
+    0.163.0 source, not run live). Codex asks for every MCP tool without a
+    read-only annotation; our other tools' requests are still declined.
+    Under Auto (`never`) Codex refuses such a call instead of running it, so a
+    process for Auto is launched with those tools approved
+    (`agent._codex_auto_grant`). Crossing into or out of Auto is still live:
+    before the next turn the host brings up a CLI with or without the grant,
+    resumes its own thread on it and lets the old one go (`_match_grant`); a
+    failure fails that turn and keeps the old one. `browser_listen` is
+    answered without a card: our server refuses every start. With the
+    Browser switch off none of this applies.
   * The verified command request offered `availableDecisions: ["accept",
     {acceptWithExecpolicyAmendment}, "cancel"]` — neither `decline` nor
     `acceptForSession`. The host sends the contract's words regardless (the

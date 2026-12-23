@@ -124,6 +124,13 @@ _CALL_ARG = re.compile(r"(?P<key>[A-Za-z_][A-Za-z0-9_]*): (?P<val>.*?)(?=, [A-Za
 _FUSED_TOOLS = frozenset({"app_state", "canvas_screenshot", "terminal_list",
                           "terminal_read", "terminal_send", "s3_search", "s3_read",
                           "workbench_envs"})
+#: The browser and call tools (`agent.BROWSER_ROSTER`), set by a host whose run
+#: was offered them. Another server may have its own `browser_click`, and a
+#: title with arguments names no server, so one is claimed only by its call id,
+#: which Gemini opens with the tool's qualified name:
+#: `mcp_fused_render_browser_click__…` (0.65.0 source, `core/turn.ts`
+#: `handlePendingFunctionCall`; not seen live). No such id: drawn as it came.
+_BROWSER_TOOLS: frozenset = frozenset()
 #: The CLI's own mode notice (D4): on every approval-mode change it sends an
 #: `agent_message_chunk` whose text is `[MODE_UPDATE] <ApprovalMode id>`
 #: (`Session.handleApprovalModeChanged`, verified 0.65.0).
@@ -466,8 +473,12 @@ def _unified_diff(diffs: list) -> str:
     return "".join(out)
 
 
+def _own_browser_call(tool: str, call_id: str) -> bool:
+    return tool in _BROWSER_TOOLS and call_id.startswith("mcp_%s_%s__" % (_MCP_SERVER, tool))
+
+
 def _map_tool(kind: str, title: str, raw, locations=None, cwd: str = "",
-              content=None) -> tuple:
+              content=None, call_id: str = "") -> tuple:
     """`(name, input)` for one ACP tool call, per D14: the Claude tool name the
     chat already has a card and a chip for, with the fields that card reads,
     plus `_acp: {kind, title}` (and `raw`, the call's own input, only for a
@@ -523,7 +534,8 @@ def _map_tool(kind: str, title: str, raw, locations=None, cwd: str = "",
             name = "mcp__%s__%s" % (_MCP_SERVER, m.group("tool"))
         elif m:
             name = "%s-%s" % (m.group("server"), m.group("tool"))
-        elif call and call.group("tool") in _FUSED_TOOLS:
+        elif call and (call.group("tool") in _FUSED_TOOLS
+                       or _own_browser_call(call.group("tool"), call_id)):
             # `<tool>(key: value, …)`: fused's own tool with arguments. The
             # pairs are parsed best-effort into the input the card shows
             # (a quoted value as JSON, else the bare text).
@@ -610,6 +622,9 @@ class _Host:
         self.cli = cli
         self.peer = peer
         self.run_dir = req["run_dir"]
+        if agent._stamped_env(self.run_dir).get("FUSED_RENDER_BROWSER_ORIGIN"):
+            global _BROWSER_TOOLS
+            _BROWSER_TOOLS = frozenset(agent.BROWSER_ROSTER)
         self.cwd = req["cwd"]
         self.model = str(req.get("model") or "")
         # THE SESSION — the key of every file this host writes. A resume
@@ -892,7 +907,7 @@ class _Host:
         tid = str(update.get("toolCallId") or "")
         name, inp = _map_tool(update.get("kind"), update.get("title"),
                               update.get("rawInput"), update.get("locations"),
-                              self.cwd, update.get("content"))
+                              self.cwd, update.get("content"), tid)
         self.tools[tid] = (name, inp)
         block = {"type": "tool_use", "id": tid, "name": name, "input": inp}
         self._emit_out({"type": "stream_event", "event": {
@@ -1296,7 +1311,7 @@ class _Host:
             name, inp = _map_tool(call.get("kind") or seen.get("kind"),
                                   call.get("title") or seen.get("title"),
                                   call.get("rawInput"), call.get("locations"),
-                                  self.cwd, call.get("content"))
+                                  self.cwd, call.get("content"), tid)
         options = entry["options"]
         perm_id = self._perm_id()
         _private_dirs(self.perm_dir)

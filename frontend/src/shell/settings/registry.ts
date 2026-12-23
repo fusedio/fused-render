@@ -552,7 +552,8 @@ const ENTRIES = [
     parent: { id: "browser", on: browserOn },
   },
   // CALL LOOKUPS (D1800): the model a call question's breakout looks the
-  // answer up with. An ordinary setting under Browser (D1801).
+  // answer up with. An ordinary setting under Browser (D1801). Both are
+  // Claude's models: absent for a person without Claude (D1814).
   {
     id: "browser-call-lookup-model",
     group: "features",
@@ -561,7 +562,7 @@ const ENTRIES = [
     description: "The model a call question's breakout looks the answer up with. Fast (Haiku) answers sooner; Smarter (Sonnet) reads more carefully.",
     keywords: "call lookup model haiku sonnet fast smarter answer breakout",
     macOnly: true,
-    available: ({ prefs }) => !!prefs.chromium_windows?.available,
+    available: ({ prefs }) => !!prefs.chromium_windows?.available && prefs.agents?.claude !== false,
     child: true,
     parent: { id: "browser", on: browserOn },
   },

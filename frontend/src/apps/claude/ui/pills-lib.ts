@@ -25,9 +25,9 @@ export interface PillTarget {
   site: string | null;
 }
 
-/** The agents whose chats have the browser tools (D1765): only their chats
- *  draw pills, as only they could act on one. */
-const BROWSER_TOOL_AGENTS: ReadonlySet<string> = new Set(["claude", "copilot", "cursor"]);
+/** The agents whose chats have the browser tools (D1765, D1814): only their
+ *  chats draw pills, as only they could act on one. */
+const BROWSER_TOOL_AGENTS: ReadonlySet<string> = new Set(["claude", "copilot", "cursor", "codex", "gemini", "opencode"]);
 
 export function hasBrowserTools(backend: string): boolean {
   return BROWSER_TOOL_AGENTS.has(backend);

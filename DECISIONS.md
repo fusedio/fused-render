@@ -6398,6 +6398,7 @@ Amends D1708.
 
 ## D1765: Copilot and Cursor chats drive the browser tab too, asking as their mode asks (2026-12-22)
 Amends D1745.
+Amended by D1814.
 - **Decision.** Copilot and Cursor chats get the `browser_*` tools under Claude's switch, their instructions, and the web tab's chips. Each call asks on the agent's usual approval card in the modes that ask; in Auto nothing asks, as for their shell commands. An expert's unattended run is refused, as is a call whose chat is unknown. For every agent, Claude included: a chat whose tab was closed or taken is refused until it opens a new one or the person points it at another, never the tab the person has in front. Codex, Gemini and OpenCode do not get the tools yet.
 - **Why.** Owner, 2026-12-21: follow the precedent. In Auto these agents run `terminal_send` (D1326) with no card, and a bot set to "Never ask" drives its browser without one. Rejected: a card from the tool server in every mode (stricter than the terminal, and could be approved after the agent gave up). Accepted: neither agent has a safety check of its own in Auto, as Claude has.
 
@@ -6506,3 +6507,8 @@ Amends D1800.
 Amends D1801.
 - **Decision.** With `browser_enabled` off the app is as if the family were never built. One gate per layer: every `/api/browser/*` route answers 409 with one sentence (`server/browser_gate.py`); the shell asks `browserFeatureOn()` (`browser-flag.ts`, read once per document); native refuses a page's hello. What is left on disk stays and is plain: folders without avatars, `.fusedsite` as text, transcripts as markdown, still never shared. An old chat's call line keeps its file links and loses Open. Web tabs, pins and closed tabs are not shown. The shipped Browser expert is in no list and learns nothing until the switch is back. Settings search finds only the switch. Turning it off closes every window's web tabs, stops listening, pills and notes, and reloads the windows; no restart. New windows keep the engine `chromium_windows_enabled` says (D1801).
 - **Why.** Owner, 2026-12-23: "hide all the issues that happen when we turn off the browser flag". Each feature gated its own drawing, so reads, history writes, search and the expert leaked.
+
+## D1814: Every agent has the browser and call tools, and their helpers run without Claude (2026-12-23)
+Amends D1765.
+- **Decision.** Codex, Gemini and OpenCode chats get what Copilot's and Cursor's have. Outside Auto each browser or call tool asks on a card (these alone: Codex's other app tools stay declined); Auto asks nothing. On these three a chat never starts listening: only the person does, with the ear. Pills and call triage run on Claude while it is on, else on Copilot when it is the default agent, else not at all. A call lookup stays a Claude breakout; without Claude the question goes to the tab's chat.
+- **Why.** Owner, 2026-12-23: these "should work across harnesses"; hearing a call needs a person's yes (D1781). Rejected: a start on an approval card (the agent's own shell can write the card's files), approving Codex's whole server (frees the terminal), a helper on Codex, Gemini, OpenCode or Cursor (a call's words are untrusted, and their one-shot runs are not tool-less for certain), and a breakout on another CLI (its look-only rules are Claude's).
