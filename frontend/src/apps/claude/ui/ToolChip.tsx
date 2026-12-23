@@ -525,7 +525,7 @@ function ChipHeader({
         </span>
       ) : null}
       {stamp ? <span className="row-stamp">{stamp}</span> : null}
-      {plain ? null : <ChevronRight className="row-chev size-3" aria-hidden="true" />}
+      {plain ? <span className="row-chev-slot" aria-hidden="true" /> : <ChevronRight className="row-chev size-3" aria-hidden="true" />}
     </Row>
   );
 }

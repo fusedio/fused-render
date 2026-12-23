@@ -906,7 +906,7 @@
   gap: 6px;
   min-height: 24px;
   color: var(--c-dim);
-  font-size: calc(14px * var(--c-zoom, 1));
+  font-size: calc(var(--c-fs-read) * var(--c-zoom, 1));
   line-height: 1.5;
 }
 /* The mark fills the same 16px box a tool row's icon does. */
@@ -996,7 +996,7 @@
    the elastic part and ellipsizes first. */
 .chat-root .turn.working .meta {
   color: var(--c-faint);
-  font-size: calc(12px * var(--c-zoom, 1));
+  font-size: calc(var(--c-fs-meta) * var(--c-zoom, 1));
   flex: none;
   margin-inline-start: 4px;
   /* Tool rows reserve a chevron cell (12px icon + 6px gap) after the time; the
@@ -1012,7 +1012,7 @@
   border-radius: 5px;
   color: var(--c-dim);
   font: inherit;
-  font-size: calc(12px * var(--c-zoom, 1));
+  font-size: calc(var(--c-fs-meta) * var(--c-zoom, 1));
   padding: 1px 7px;
   cursor: pointer;
 }
@@ -1852,7 +1852,7 @@
   border-radius: 0;
   background: none;
   font: inherit;
-  font-size: calc(14px * var(--c-zoom, 1));
+  font-size: calc(var(--c-fs-read) * var(--c-zoom, 1));
   line-height: 1.5;
   text-align: left;
   color: var(--c-faint);
@@ -1909,7 +1909,7 @@
 .chat-root .row-meta,
 .chat-root .row-stamp {
   flex: none;
-  font-size: calc(12px * var(--c-zoom, 1));
+  font-size: calc(var(--c-fs-meta) * var(--c-zoom, 1));
   color: var(--c-faint);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -1918,6 +1918,13 @@
   margin-inline-start: 4px;
   cursor: default;
   user-select: none;
+}
+/* A row with nothing to open keeps the chevron's slot, so every row's meta and
+   clock end at one right edge whether or not it can be opened. */
+.chat-root .row-chev-slot {
+  flex: none;
+  width: 12px;
+  height: 12px;
 }
 .chat-root .row-chev {
   flex: none;
@@ -1941,7 +1948,7 @@
 }
 .chat-root .row-fail {
   flex: none;
-  font-size: calc(14px * var(--c-zoom, 1));
+  font-size: calc(var(--c-fs-read) * var(--c-zoom, 1));
 }
 /* A RUNNING row: a slow light sweep across the words, no spinner. */
 .chat-root .toolrow.is-running .row-label,
@@ -2328,7 +2335,7 @@
   border-radius: 0;
   background: none;
   font: inherit;
-  font-size: calc(14px * var(--c-zoom, 1));
+  font-size: calc(var(--c-fs-read) * var(--c-zoom, 1));
   line-height: 1.5;
   text-align: left;
   color: var(--c-faint);
@@ -2350,13 +2357,14 @@
 .chat-root .seg-notice.is-agent > button.seg-notice-row:hover {
   background: color-mix(in srgb, var(--c-accent) 20%, transparent);
 }
-/* The status word and clock match the tool row's .row-meta / .row-stamp, so a
-   subagent notice and a "Ran …" row stacked together read at one size. */
+/* The status word and clock are the tool row's .row-meta / .row-stamp size
+   (--c-fs-meta), so a subagent notice and a "Ran …" row stacked together read
+   at one size. */
 .chat-root .seg-notice-word,
 .chat-root .seg-notice-time {
   flex: none;
   white-space: nowrap;
-  font-size: calc(14px * var(--c-zoom, 1));
+  font-size: calc(var(--c-fs-meta) * var(--c-zoom, 1));
   font-variant-numeric: tabular-nums;
   color: var(--c-faint);
 }
@@ -3307,7 +3315,7 @@
   border-radius: 0;
   background: none;
   font: inherit;
-  font-size: calc(13px * var(--c-zoom, 1));
+  font-size: calc(var(--c-fs-read) * var(--c-zoom, 1));
   line-height: 1.4;
   color: var(--c-faint);
   font-variant-numeric: tabular-nums;
@@ -3361,7 +3369,7 @@
   gap: calc(5px * var(--c-zoom, 1));
   color: var(--c-faint);
   font: inherit;
-  font-size: calc(12px * var(--c-zoom, 1));
+  font-size: calc(var(--c-fs-meta) * var(--c-zoom, 1));
   line-height: 1.5;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -3505,16 +3513,20 @@
   gap: 2px;
 }
 .chat-root .agent-card-title {
-  font-size: calc(14px * var(--c-zoom, 1));
+  font-size: calc(var(--c-fs-read) * var(--c-zoom, 1));
   font-weight: 400;
-  color: var(--c-dim);
+  color: var(--c-faint);
+  transition: color 0.12s ease-out;
   line-height: 1.4;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.chat-root .agent-card:hover .agent-card-title {
+  color: var(--c-dim);
+}
 .chat-root .agent-card-detail {
-  font-size: calc(12px * var(--c-zoom, 1));
+  font-size: calc(var(--c-fs-meta) * var(--c-zoom, 1));
   line-height: 1.4;
   color: var(--c-faint);
   overflow: hidden;
@@ -3529,7 +3541,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: calc(12px * var(--c-zoom, 1));
+  font-size: calc(var(--c-fs-meta) * var(--c-zoom, 1));
   color: var(--c-faint);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;

@@ -285,5 +285,8 @@ test("a secret ask's row is plain text: no trigger button and no chevron", () =>
   mounted.push(r);
   expect(textOf(r.toJSON() as Json)).toContain("sudo password · Saved privately");
   expect(find(r, (n) => n.type === "button")).toHaveLength(0);
-  expect(find(r, (n) => String((n.props as Props).className ?? "").includes("row-chev"))).toHaveLength(0);
+  const classes = (n: { props: unknown }) => String((n.props as Props).className ?? "").split(/\s+/);
+  expect(find(r, (n) => classes(n).includes("row-chev"))).toHaveLength(0);
+  // An empty slot holds the chevron column so its stamp lines up with clickable rows.
+  expect(find(r, (n) => classes(n).includes("row-chev-slot"))).toHaveLength(1);
 });
