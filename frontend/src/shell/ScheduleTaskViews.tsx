@@ -7974,9 +7974,41 @@ const EMPTY_KEYS: ReadonlySet<string> = new Set();
 
 const ICON_GROUP_CHEVRON = icon(<path d="m9 18 6-6-6-6" />, 12);
 // lucide `external-link`, for a heading that is also a door (the PR view).
-const ICON_GROUP_LINK = icon(
+export const ICON_GROUP_LINK = icon(
   <><path d="M15 3h6v6" /><path d="M10 14 21 3" />
     <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" /></>, 12);
+
+/** A GROUP'S HEADING, WHICH IS ITS FOLD'S BUTTON: chevron, name, count — the
+ *  grouped views' here, and the chat home's project sections (apps/claude
+ *  Lists, D1819), which put the folder's path beside its name. */
+export function GroupToggle({ id, open, hint, label, path, count, onToggle }: {
+  id: string;
+  open: boolean;
+  hint?: string;
+  label: string;
+  path?: string;
+  count: number;
+  onToggle: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      id={id}
+      className="tasks-group-toggle"
+      aria-expanded={open}
+      // The folder's path under ~, the instant the pointer lands —
+      // `data-hint`, the row chip's own tooltip (IdentityChip), not a
+      // native `title` a second late (Akshil, 2026-10-19).
+      data-hint={hint}
+      onClick={onToggle}
+    >
+      {ICON_GROUP_CHEVRON}
+      <span className="tasks-group-name">{label}</span>
+      {path && <span className="tasks-group-path">{path}</span>}
+      <span className="tasks-group-count">({count})</span>
+    </button>
+  );
+}
 
 /** Rows a project section draws before its "Show N more" row. */
 export const PROJECT_GROUP_ROW_CAP = 10;
@@ -8100,26 +8132,19 @@ export function groupFrames(
                 sections and rows past the cap included. Beside the fold's
                 button, never inside it. */}
             {bulk && <GroupCheck select={bulk} keys={groupTaskKeys(g)} name={g.label} />}
-            <button
-              type="button"
+            <GroupToggle
               id={headId}
-              className="tasks-group-toggle"
-              aria-expanded={open}
-              // The folder's path under ~, the instant the pointer lands —
-              // `data-hint`, the row chip's own tooltip (IdentityChip), not a
-              // native `title` a second late (Akshil, 2026-10-19).
-              data-hint={g.hint}
-              onClick={() => {
+              open={open}
+              hint={g.hint}
+              label={g.label}
+              count={groupSize(g)}
+              onToggle={() => {
                 const next = new Set(collapsed);
                 if (open) next.add(k);
                 else next.delete(k);
                 setCollapsed(next);
               }}
-            >
-              {ICON_GROUP_CHEVRON}
-              <span className="tasks-group-name">{g.label}</span>
-              <span className="tasks-group-count">({groupSize(g)})</span>
-            </button>
+            />
             {/* NEW TASK IN THIS FOLDER (Akshil, 2026-10-19): shows while the
                 pointer is anywhere on the section — heading or rows — and
                 opens the card with the folder already filled in. */}

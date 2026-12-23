@@ -3675,6 +3675,10 @@ button.tasks-draft-pill.is-on:focus-visible {
   font-weight: 500;
   opacity: 0.8;
 }
+/* Where the folder is, beside its name (the chat home's project sections). */
+.tasks-group-path {
+  font-weight: 400;
+}
 /* The Project view's heading is the folder's NAME in the page's own ink
    (Akshil, 2026-10-19: "the dir name in white"); the count stays muted. */
 .tasks-group[data-by="project"] .tasks-group-name {

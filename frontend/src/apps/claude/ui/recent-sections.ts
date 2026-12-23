@@ -6,15 +6,16 @@ import type { Task } from "@platform/lib/api";
 import type { ProfilesState } from "@platform/lib/browser-profiles";
 import { isSiteFile, maybeProfileDir, profileFace, siteLabel, siteOfPath } from "@platform/lib/web-chat";
 import { splitHome, type HomeSplit } from "@shell/claude-rail/claude-rail-lib";
-import { basename, groupRows, sortForList, taskColumn } from "@shell/tasks-lib";
+import { basename, boardLane, groupRows, inFlight, sortForList, taskColumn } from "@shell/tasks-lib";
 import { paneSlashes, taskBelowPane, taskInPane, trimSlash } from "./list-rows";
 
 /** The rows a section shows before its "See more" (Akshil, 2026-12-14: "we
  *  show file associated first with a limit, and see more"). */
 export const SECTION_CAP = 5;
 
-/** The project sections drawn before "See more projects". */
-export const PROJECT_CAP = 8;
+/** A project idle for longer starts folded (Akshil, 2026-12-23: "we only show
+ *  last week open"). */
+export const OPEN_WINDOW_SEC = 7 * 24 * 60 * 60;
 
 export interface RecentSection {
   /** Stable across refreshes: what "See more" is remembered by. */
@@ -34,6 +35,9 @@ export interface RecentSection {
   place: string | null;
   /** In the order given (the List's). */
   rows: Task[];
+  /** Open until the reader folds it: every section but a project with nothing
+   *  running, nothing waiting on the reader and no activity in the last week. */
+  startsOpen: boolean;
 }
 
 const NO_PROFILES: ProfilesState = { status: "off", data: null };
@@ -71,8 +75,9 @@ function siteProject(t: Task): string | null {
  * (`sortForList`) and stay in it inside each section, so a section reads
  * status first, then newest; the projects are ordered by their top rows under
  * that same sort, ties by name. A row's project is `task.project`, a web chat's
- * its site (`siteProject`); each row is in one section. Archived rows are left out, but for the file's or node's own
- * section, which is D1682's as it was. Empty sections are not returned.
+ * its site (`siteProject`); each row is in one section. Archived rows are left
+ * out, but for the file's or node's own section, which is D1682's as it was.
+ * Empty sections are not returned.
  */
 export function recentSections(
   rows: readonly Task[],
@@ -103,7 +108,7 @@ export function recentSections(
     else if (taskInPane(t, at)) own.push(t);
   }
   const out: RecentSection[] = [];
-  const plain = { path: "", folder: "", place: null };
+  const plain = { path: "", folder: "", place: null, startsOpen: true };
   if (split && cut.ours.length) {
     out.push({ ...plain, key: "ours", kind: "ours", label: split.ours, rows: cut.ours });
   }
@@ -133,33 +138,39 @@ export function recentSections(
       folder: paneSlashes(g.folder ?? g.key),
       place: profile ? profile.name + rest.split("/").map(siteLabel).join("/") : null,
       rows: g.rows.map((t) => real.get(t) ?? t),
+      startsOpen:
+        g.recentAt >= now / 1000 - OPEN_WINDOW_SEC ||
+        g.rows.some((t) => inFlight(taskColumn(t)) || boardLane(t) === "in_progress"),
     });
   }
   return out;
 }
 
-/** A section as drawn: its rows cut to the cap, and whether it was. */
+/** What the reader did to the sections of the place on screen. */
+export interface SectionChoices {
+  /** Sections whose "See more" was pressed. */
+  more: ReadonlySet<string>;
+  /** Projects folded (false) or unfolded (true) by hand. */
+  folds: ReadonlyMap<string, boolean>;
+}
+
+/** A section as drawn: open or folded, its rows on screen, and whether "See
+ *  more" stands under them. */
 export interface DrawnSection extends RecentSection {
+  open: boolean;
   shown: Task[];
   more: boolean;
 }
 
-/** The "open" key of the "See more projects" row. */
-export const ALL_PROJECTS = "projects";
-
-/** What is on screen: every section to `SECTION_CAP` rows unless its key is in
- *  `open`, the projects to `PROJECT_CAP` unless `ALL_PROJECTS` is. */
-export function drawnSections(
-  sections: readonly RecentSection[],
-  open: ReadonlySet<string>,
-): { drawn: DrawnSection[]; moreProjects: boolean } {
-  const all = open.has(ALL_PROJECTS);
-  let projects = 0;
-  const drawn = sections
-    .filter((s) => s.kind !== "project" || ++projects <= PROJECT_CAP || all)
-    .map((s) => {
-      const more = s.rows.length > SECTION_CAP && !open.has(s.key);
-      return { ...s, shown: more ? s.rows.slice(0, SECTION_CAP) : s.rows, more };
-    });
-  return { drawn, moreProjects: !all && projects > PROJECT_CAP };
+/** What is on screen: a folded project no rows, any other section
+ *  `SECTION_CAP` of them until its "See more" — but the place's own section
+ *  alone on the list all of its rows, there being nothing below to make room
+ *  for (Akshil, 2026-12-23: "no need for see more when there is only one"). */
+export function drawnSections(sections: readonly RecentSection[], choices: SectionChoices): DrawnSection[] {
+  const alone = sections.length === 1 && sections[0]!.kind !== "project";
+  return sections.map((s) => {
+    const open = s.kind !== "project" || (choices.folds.get(s.key) ?? s.startsOpen);
+    const more = open && !alone && s.rows.length > SECTION_CAP && !choices.more.has(s.key);
+    return { ...s, open, shown: !open ? [] : more ? s.rows.slice(0, SECTION_CAP) : s.rows, more };
+  });
 }

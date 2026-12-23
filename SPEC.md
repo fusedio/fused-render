@@ -13806,13 +13806,18 @@ off side.
   New task card's landing: on the active tab's own target, the open file's or
   the selected node's chats first (D1682); then the folder's or canvas's own,
   each headed "Recent chats · <name>"; then one section per folder below it
-  that is some chat's project, headed by its name and its parent's path from
-  here ("app2 /Fused/apps"; the name alone for a direct child and inside a
-  browser profile), a door to that folder. A web chat's project is its site
-  (`reddit.com`, a door to the site's tab; its profile's name beside it from
-  outside the profile); one with no site, or still on the search page it
-  began on, is the profile's own. A section shows five chats, then
-  "See more"; past eight projects, "See more projects". Rows are in the Tasks
+  that is some chat's project, under the Tasks page's own group heading, which
+  folds it: its name, its parent's path from here ("app2 /Fused/apps"; the
+  name alone for a direct child and inside a browser profile) and its count,
+  a door to the folder beside it while the pointer is on the section. A web
+  chat's project is its site (`reddit.com`, its door the site's tab; its
+  profile's name beside it from outside the profile); one with no site, or
+  still on the search page it began on, is the profile's own. A project
+  starts folded when it has had no activity for seven days and has nothing
+  running or waiting on the reader; a fold made by hand holds while the place
+  is on screen. An open section shows five chats, then "See more", which
+  shows the rest in place; the place's own section, alone on the list, shows
+  all. Up and down walk the headings and the rows. Rows are in the Tasks
   page's order, the projects in the order of their top rows; archived chats
   are left out of all but the file's or node's section, and an empty section
   is not drawn.

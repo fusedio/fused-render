@@ -256,47 +256,31 @@
   font-weight: 400;
   letter-spacing: 0;
 }
-/* A project section's heading (D1819), as the Tasks page's Project view sets
-   it: the folder's own spelling in the page's ink, its path quiet beside it.
-   Short of room the path gives way first. */
-.c-head.is-project {
+/* A project section (D1819) is the Tasks page's group (`.tasks-group`,
+   tasks.css), at the chat's zoom, the projects closer to each other than to the
+   list above. Short of room its path gives way first, then its name. */
+.c-lists .c-list-section.tasks-group + .c-list-section.tasks-group {
+  margin-top: 12px;
+}
+.c-lists .tasks-group-head {
   font-size: calc(12px * var(--c-zoom, 1));
-  letter-spacing: 0.02em;
-  text-transform: none;
 }
-.c-head-door {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 6px;
+.c-lists .tasks-group-toggle,
+.c-lists .tasks-group-name,
+.c-lists .tasks-group-path {
   min-width: 0;
-  color: inherit;
-  text-decoration: none;
 }
-.c-head-name,
-.c-head-path {
-  min-width: 0;
+.c-lists .tasks-group-name,
+.c-lists .tasks-group-path {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.c-head-name {
-  color: var(--c-fg);
-}
-.c-head-path {
+.c-lists .tasks-group-path {
   flex-shrink: 1000;
-  font-weight: 400;
 }
-a.c-head-door:hover .c-head-name {
-  text-decoration: underline;
-}
-a.c-head-door:focus-visible {
-  outline: 2px solid var(--c-accent);
-  outline-offset: 2px;
-}
-/* "See more projects" stands alone in its frame: no rule above it. */
-.c-lists .tasks-group-more:only-child {
-  border-top: 0;
-  border-radius: 7px;
+.c-lists .tasks-group-add {
+  flex: 0 0 auto;
 }
 /* A list with nothing in it draws no heading, no empty state and no error —
    the count is what hides the section (T:18452-18477). This placeholder is

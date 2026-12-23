@@ -7,7 +7,7 @@ import { seedBrowserOn } from "@platform/lib/browser-flag";
 
 const { homeSplit } = await import("@shell/claude-rail/claude-rail-lib");
 const { sortForList } = await import("@shell/tasks-lib");
-const { ALL_PROJECTS, drawnSections, recentSections } = await import("./recent-sections");
+const { drawnSections, recentSections } = await import("./recent-sections");
 
 const NOW = Date.parse("2026-12-23T12:00:00Z");
 const HOME = "/Users/me";
@@ -174,20 +174,41 @@ describe("recentSections: a web site is its chats' project", () => {
 });
 
 describe("drawnSections", () => {
-  it("five rows a section until its own See more", () => {
-    const rows = [1, 2, 3, 4, 5, 6, 7].flatMap((i) => [chat(`o${i}`, FUSED, i), chat(`p${i}`, `${FUSED}/p`, i)]);
-    const all = cut(rows, FUSED);
-    const at = (open: string[]) => drawnSections(all, new Set(open)).drawn.map((s) => [s.shown.length, s.more]);
-    expect(at([])).toEqual([[5, true], [5, true]]);
-    expect(at([`project:${FUSED}/p`])).toEqual([[5, true], [7, false]]);
+  const DAY = 24 * 60;
+  const drawn = (rows: Task[], more: string[] = [], folds: [string, boolean][] = []) =>
+    drawnSections(cut(rows, FUSED), { more: new Set(more), folds: new Map(folds) });
+  const many = (tag: string, project: string) => [1, 2, 3, 4, 5, 6, 7].map((i) => chat(`${tag}${i}`, project, i));
+
+  it("with projects below: five rows a section until its own See more, which shows all", () => {
+    const rows = [...many("o", FUSED), ...many("p", `${FUSED}/p`)];
+    const at = (more: string[]) => drawn(rows, more).map((s) => [s.shown.length, s.more, s.rows.length]);
+    expect(at([])).toEqual([[5, true, 7], [5, true, 7]]);
+    expect(at([`project:${FUSED}/p`])).toEqual([[5, true, 7], [7, false, 7]]);
   });
 
-  it("eight projects until See more projects; the folder's own section is not counted", () => {
-    const rows = [chat("own", FUSED, 0), ...Array.from({ length: 10 }, (_, i) => chat(`k${i}`, `${FUSED}/p${i}`, i + 1))];
-    const all = cut(rows, FUSED);
-    const first = drawnSections(all, new Set());
-    expect([first.drawn.length, first.moreProjects]).toEqual([9, true]);
-    const every = drawnSections(all, new Set([ALL_PROJECTS]));
-    expect([every.drawn.length, every.moreProjects]).toEqual([11, false]);
+  it("the folder's own section alone shows all its rows; a lone project is still capped", () => {
+    expect(drawn(many("o", FUSED)).map((s) => [s.shown.length, s.more])).toEqual([[7, false]]);
+    expect(drawn(many("p", `${FUSED}/p`)).map((s) => [s.shown.length, s.more])).toEqual([[5, true]]);
+  });
+
+  it("a project starts open when active this week, running or waiting; else folded", () => {
+    const rows = [
+      chat("own", FUSED, 90 * DAY),
+      chat("week", `${FUSED}/week`, 6 * DAY),
+      chat("old", `${FUSED}/old`, 8 * DAY),
+      chat("runs", `${FUSED}/runs`, 30 * DAY, { status: "in_progress" }),
+      chat("asks", `${FUSED}/asks`, 30 * DAY, { status: "needs_attention" }),
+      chat("broke", `${FUSED}/broke`, 30 * DAY, { status: "blocked" }),
+    ];
+    const open = Object.fromEntries(drawn(rows).map((s) => [s.label, s.open]));
+    expect(open).toEqual({ Fused: true, runs: true, asks: true, broke: false, week: true, old: false });
+    expect(drawn(rows).find((s) => s.label === "old")).toMatchObject({ shown: [], more: false });
+    // The reader's own fold wins either way.
+    const mine = drawn(rows, [], [[`project:${FUSED}/old`, true], [`project:${FUSED}/week`, false]]);
+    expect(Object.fromEntries(mine.map((s) => [s.label, s.shown.length]))).toMatchObject({ old: 1, week: 0 });
+  });
+
+  it("every project is listed", () => {
+    expect(drawn(Array.from({ length: 30 }, (_, i) => chat(`k${i}`, `${FUSED}/p${i}`, i))).length).toBe(30);
   });
 });
