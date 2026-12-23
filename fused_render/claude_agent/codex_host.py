@@ -800,6 +800,7 @@ class _Host:
         self.tools_done = set()       # itemIds whose tool_result is written
         self._ids = itertools.count(1)
         self._attach()
+        peer.start()
 
     # ------------------------------------------------------------ writers
 
@@ -897,76 +898,67 @@ class _Host:
         self._emit_tx(dict(self._notice_row(), isMeta=False, isSidechain=False))
         self.notice_pending = True
 
-    def _turn_mode(self) -> str:
-        """The mode a turn runs in: the stored one, except that Auto and the
-        browser tools' grant always go together (`_match_grant` makes them
-        meet before a turn; this holds where it could not): `never` without
-        the grant would refuse every browser call."""
-        if not self.browser or self.granted == (self.mode == "auto"):
-            return self.mode
-        return "auto" if self.granted else "default"
-
-    def _match_grant(self) -> bool:
+    def _match_grant(self) -> str:
         """Before a turn: the CLI relaunched, on the same thread, when the
         mode crossed into or out of Auto since it was launched, so that the
         browser tools' grant matches (D1814). Here, between turns, because
         every road a message takes ends here (a card's "let Codex decide", a
-        held or scheduled message that names no mode). No turn yet on a fresh
-        thread: nothing on disk to resume, and that turn runs in the mode it
-        was sent in (`_turn_mode`). False when Codex did not come back; the
-        failure is on record then."""
-        if not self.browser or self.granted == (self.mode == "auto") \
-                or not (self.resume or self.results):
-            return True
+        held or scheduled message that names no mode). The new CLI takes the
+        thread up before the old one is let go. "" when the turn may go; else
+        why not, and the CLI that was up still is: the turn is failed then,
+        never run in another mode than the one stored, and the next message
+        tries again."""
+        if not self.browser or self.granted == (self.mode == "auto"):
+            return ""
+        name = "Auto" if self.mode == "auto" else "Edits" if self.mode == "acceptEdits" else "Ask"
+        failed = ("Codex could not be restarted to switch to %s, so this message was not run. "
+                  "Send it again." % name)
         granted = self.mode == "auto"
         try:
             cli = _spawn_cli(self.agent, self.req, self.argv + (
                 self.agent._codex_auto_grant() if granted else []))
-        except Exception as exc:  # noqa: BLE001 — the CLI that is up goes on, in the mode it has
+        except Exception as exc:  # noqa: BLE001
             sys.stderr.write("codex_host: cannot relaunch codex: %r\n" % (exc,))
-            return True
-        old_cli, old_peer, old_registry = self.cli, self.peer, self.registry_path
+            return failed
+        old_cli, old_peer = self.cli, self.peer
+        # Reading, but not yet this host's: nothing it says is a turn's, and
+        # its end is not the session's.
+        self.peer = _Peer(cli)
+        self.peer.start()
+        if not self.handshake(again=True) or self.peer.dead.is_set():
+            self.peer = old_peer
+            _end_cli(cli)
+            return failed
         old_peer.on_notification = lambda method, params: None
         old_peer.on_request = lambda rid, method, params: None
         old_peer.on_eof = lambda: None
         with self.lock:
             # The new pid is on record before the old one ends: a reader never
             # finds the session dead in between.
-            self.cli, self.peer, self.granted = cli, _Peer(cli), granted
+            old_registry = self.registry_path
+            self.cli, self.granted = cli, granted
             self.registry_path = os.path.join(os.path.dirname(old_registry), "%d.json" % cli.pid)
             _write_pid(self.agent, self.run_dir, cli)
             self._write_registry("busy")
-        for end in (lambda: old_cli.stdin.close(), lambda: os.remove(old_registry)):
-            try:
-                end()
-            except OSError:
-                pass
+            self._attach()
         try:
-            old_cli.wait(timeout=_EXIT_WAIT_SECONDS)
-        except subprocess.TimeoutExpired:
-            old_cli.kill()
-            old_cli.wait()
-        self._attach()
-        if self.handshake(again=True):
-            return True
-        try:
-            cli.kill()
+            os.remove(old_registry)
         except OSError:
             pass
-        return False
+        _end_cli(old_cli)
+        return ""
 
     def _attach(self) -> None:
         self.peer.on_notification = self._on_notification
         self.peer.on_request = self._on_request
         self.peer.on_eof = self._on_eof
-        self.peer.start()
 
     def _policy(self) -> tuple:
         """(approvalPolicy, sandbox string) for the stored mode (D5), clamped
         to what managed requirements allow: the first allowed value down the
         mode's ladder. A set nothing on the ladder is in leaves the mode's own
         value — the server's refusal then says why, in its own words."""
-        policy, sandbox = _MODE_POLICY[self._turn_mode()]
+        policy, sandbox = _MODE_POLICY[self.mode]
         return (_clamp(policy, _APPROVAL_LADDER[policy], self.allowed_approvals),
                 _clamp(sandbox, _SANDBOX_LADDER[sandbox], self.allowed_sandboxes))
 
@@ -1015,7 +1007,7 @@ class _Host:
         the chosen mode sends — so an Auto that still asks, or an Ask that
         cannot write, is explained once, not discovered. Again only when the
         clamped pair changes (a mode switch). Caller holds the lock."""
-        want = _MODE_POLICY[self._turn_mode()]
+        want = _MODE_POLICY[self.mode]
         got = self._policy()
         if got == want or got == self.policy_noted:
             return
@@ -1075,6 +1067,12 @@ class _Host:
             self._write_registry("busy")
             self.turn_text_sent = text
             self.turn_retried = False
+        # After the echo, so the words are on record whatever comes of it.
+        failed = self._match_grant()
+        if failed:
+            self._end_turn("failed", failed)
+            return
+        with self.lock:
             self._note_policy()
             params = self._turn_params()
         self.peer.request("turn/start", params, on_done=self._on_turn_started)
@@ -1635,6 +1633,11 @@ class _Host:
         if method == _ELICITATION and self.browser \
                 and _own_tool_asked(params) in self.agent.BROWSER_ROSTER:
             kind = "mcp"
+            if _own_tool_asked(params) == "browser_listen":
+                # Nothing to ask the person: our server refuses every start
+                # (`LISTEN_EAR_ONLY`), and stopping is always fine.
+                self.peer.respond(rid, {"action": "accept", "content": None, "_meta": None})
+                return
         if kind:
             threading.Thread(target=self._serve_permission,
                              args=(rid, kind, params), daemon=True).start()
@@ -1894,8 +1897,6 @@ class _Host:
                 if hold:
                     held += 1
                     continue
-                if not self._match_grant():
-                    return 0          # Codex is gone; the row was retired with the failure
             # CLAIM BEFORE ACTING: the rename into `done/` decides who owns the
             # entry. `_unqueue` removes an undrained one from `inbox/`; if that
             # wins, the rename fails here and the line is never sent.
@@ -2007,7 +2008,8 @@ class _Host:
     def handshake(self, again: bool = False) -> bool:
         """`initialize` → `initialized` → `thread/start` | `thread/resume`.
         `again`: a relaunched CLI taking up this host's own thread
-        (`_match_grant`), whose rows are all written. False (with the failure already written as a result row) when Codex
+        (`_match_grant`), whose rows are all written, failures its caller's
+        to tell. False (with the failure already written as a result row) when Codex
         never came up.
 
         `initialized` goes out after the `initialize` reply and BEFORE any
@@ -2017,7 +2019,7 @@ class _Host:
         it.)"""
         rpc = self.peer.request("initialize", {"clientInfo": dict(_CLIENT_INFO)})
         if not rpc.done.wait(_HANDSHAKE_SECONDS) or rpc.error is not None:
-            return self._handshake_failed("initialize", rpc)
+            return False if again else self._handshake_failed("initialize", rpc)
         self.peer.notify("initialized")
         self._read_requirements()
         instructions = self._developer_instructions()
@@ -2034,14 +2036,14 @@ class _Host:
                 params["model"] = self.model
             rpc = self.peer.request(step, params)
             if not rpc.done.wait(_HANDSHAKE_SECONDS):
-                return self._handshake_failed(step, rpc)
+                return False if again else self._handshake_failed(step, rpc)
             if rpc.error is None:
                 break
             # A policy refusal the requirements read did not foresee: learn
             # the allowed set from the message and ask once more, clamped.
             if attempt or not self._learn_refusal(
                     str(rpc.error.get("message") or "")):
-                return self._handshake_failed(step, rpc)
+                return False if again else self._handshake_failed(step, rpc)
         if again:
             return True
         reply = rpc.result if isinstance(rpc.result, dict) else {}
@@ -2286,6 +2288,19 @@ def _spawn_cli(agent, req: dict, argv: list):
         raise
     finally:
         err_fh.close()
+
+
+def _end_cli(cli) -> None:
+    """End an app-server this host is done with: EOF, then a kill."""
+    try:
+        cli.stdin.close()
+    except OSError:
+        pass
+    try:
+        cli.wait(timeout=_EXIT_WAIT_SECONDS)
+    except subprocess.TimeoutExpired:
+        cli.kill()
+        cli.wait()
 
 
 def _write_pid(agent, run_dir: str, cli) -> None:

@@ -103,7 +103,7 @@ agent.py:      _HOST_FILES["opencode"] = opencode_host.py; _SELF_MINTED_ID_BACKE
   | `plan` | — | not offered (OpenCode's `plan` agent is a different concept; 400) |
 
   With the browser tools offered, Ask and Edits also name each browser and
-  call tool as `"fused_render_<tool>": "ask"` (D1814; key shape from the
+  call tool but `browser_listen` as `"fused_render_<tool>": "ask"` (D1814; key shape from the
   1.19.5 source, not run live). Auto adds nothing.
 
   `caps.live_mode_switch = False`: a mode change is a respawn (`_send` →

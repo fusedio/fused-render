@@ -16049,19 +16049,21 @@ nothing of this section is drawn.
   tools alone; OpenCode's config names each as "ask"); Auto asks nothing.
   Codex refuses in Auto what is not approved at launch, so its host relaunches
   the CLI on the same thread, between turns, when the mode crosses into or out
-  of Auto, whichever road the next message takes. STARTING TO LISTEN always
-  needs a card on these three: `browser_listen` starts only on one the person
-  just allowed for that call, one start per Allow; with none (Auto, an earlier
-  "always") it is refused and the agent asks the person to press the ear.
-  Reading and stopping do not. For every agent, a chat whose tab was closed or
-  taken neither starts nor reads until it has a tab again, and none reads or
-  starts on another chat's tab (D1765). A card is drawn as ours only when the
-  call names our server (Gemini's title of a call with arguments does not).
+  of Auto, whichever road the next message takes; when that fails the message
+  stays in the chat with the reason under it and is not run in another mode.
+  ONLY THE PERSON STARTS LISTENING on these three: `browser_listen` can stop,
+  and a start is refused in every mode with one sentence, to ask the person to
+  press the ear in the tab's bar. Reading a call the person's ear is on is as
+  for any agent. For every agent, a chat whose tab was closed or taken neither
+  starts nor reads until it has a tab again, none reads or starts on another
+  chat's tab (D1765), and each can always stop what it started. A card is
+  drawn as ours only when the call names our server (OpenCode's by its tool
+  name, Gemini's by its call id).
   The background model calls that belong to no chat (the pills' refine, a
   call's triage) run on Claude while it is switched on, exactly as before;
   with Claude off, on the person's default agent and no other, on its cheapest
-  known model, fewer an hour (`registry.helper_id`; none where `/api/ai`
-  cannot run that agent: OpenCode, Cursor). Meeting notes run in the tab's
+  known model, fewer an hour, each killed after 20 s (`registry.helper_id`;
+  none on OpenCode or Cursor). Meeting notes run in the tab's
   chat, on its agent. A question's look-only breakout stays Claude's: with
   Claude off nothing runs by itself, its buttons hand the question to the
   tab's chat, "Call lookups" is not in Settings, and "Codex, …" wakes it as

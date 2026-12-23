@@ -1957,43 +1957,27 @@ def _listen_offered() -> bool:
     return bool(_browser_origin()) and os.environ.get("FUSED_RENDER_BROWSER_LISTEN") == "1"
 
 
-#: Stamped by agent.py for Codex, Gemini and OpenCode (`_LISTEN_CARD_ENV`).
-LISTEN_CARD_ENV = "FUSED_RENDER_LISTEN_NEEDS_CARD"
-#: A card's Allow is for the call it was raised for, which follows at once.
-LISTEN_CARD_FRESH_S = 60.0
-LISTEN_NO_CARD = ("Listening was not started, because no approval card was shown for it: ask the "
-                  "person to press the ear in the tab's bar.")
+#: Stamped by agent.py for Codex, Gemini and OpenCode (`_LISTEN_EAR_ENV`):
+#: there only the person starts listening, with the ear (D1814).
+LISTEN_EAR_ENV = "FUSED_RENDER_LISTEN_EAR_ONLY"
+LISTEN_EAR_ONLY = ("Listening was not started: only the person can start it, so ask them to press "
+                   "the ear in the tab's bar.")
 
 
-def _listen_card() -> bool:
-    """Whether the person just allowed a card for starting to listen, spent
-    here so that one Allow is one start. The host leaves every card and its
-    answer in the run's perm dir, so this holds in any mode and after an
-    "always approve": no card, no start (browser_listen's consent rule,
-    D1781, D1814). Gemini titles a call with arguments by the tool alone, so
-    its card reads `browser_listen(on: true)`."""
-    tools = ("mcp__%s__%s" % (SERVER_NAME, LISTEN_TOOL), LISTEN_TOOL + "(on: true)")
-    try:
-        names = [n for n in os.listdir(PERM_DIR) if n.endswith(".req.json")]
-    except OSError:
-        return False
-    for name in names:
-        base = os.path.join(PERM_DIR, name[:-len(".req.json")])
-        try:
-            with open(base + ".req.json", encoding="utf-8") as fh:
-                req = json.load(fh)
-            if req.get("tool") not in tools \
-                    or str((req.get("input") or {}).get("on", True)).lower() == "false" \
-                    or time.time() - os.path.getmtime(base + ".res.json") > LISTEN_CARD_FRESH_S:
-                continue
-            with open(base + ".res.json", encoding="utf-8") as fh:
-                if json.load(fh).get("decision") != "allow":
-                    continue
-            os.close(os.open(base + ".used", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
-            return True
-        except (OSError, ValueError, AttributeError):
-            continue   # unanswered, unreadable or spent
-    return False
+def _listen_by_ear() -> bool:
+    return os.environ.get(LISTEN_EAR_ENV) == "1"
+
+
+def _listen_schemas() -> list:
+    """The listen tools; where only the ear starts listening, the first one
+    says so and stops only."""
+    if not _listen_by_ear():
+        return LISTEN_SCHEMAS
+    return [{**LISTEN_SCHEMAS[0], "description": (
+        "Stop (on: false) listening to the call in this chat's browser tab. You cannot start listening (on: true "
+        "is refused): when the person asks you to join, sit in on or listen to a call, ask them to press the ear "
+        "in the tab's bar, then read what is said with browser_transcript. Never join a call yourself.")},
+        *LISTEN_SCHEMAS[1:]]
 
 
 def _handle_listen(name: str, args: dict) -> dict:
@@ -2005,16 +1989,16 @@ def _handle_listen(name: str, args: dict) -> dict:
         body = {"op": "transcript"}
         if isinstance(args.get("since"), int):
             body["since"] = args["since"]
-    needs_card = os.environ.get(LISTEN_CARD_ENV) == "1"
-    if needs_card:
-        chat = _browser_chat()
+    # The chat's real id, as the browser tools name it: a fresh chat of an
+    # agent that mints its own has none in the env, and without it the call
+    # could not tell this chat's tab from another's.
+    chat = _browser_chat()
+    if _listen_by_ear():
+        if body["op"] == "on":
+            return _error_result(LISTEN_EAR_ONLY)
         refused = _refuse_no_approve(chat)
         if refused:
             return refused
-        if body["op"] == "on" and not _listen_card():
-            return _error_result(LISTEN_NO_CARD)
-    else:
-        chat = os.environ.get("FUSED_RENDER_BROWSER_CHAT") or ""
     if chat:
         body["chat"] = chat
     try:
@@ -3299,7 +3283,7 @@ def _dispatch(method: str, params: dict) -> dict:
         if _browser_origin():
             tools.extend(BROWSER_SCHEMAS)
         if _listen_offered():
-            tools.extend(LISTEN_SCHEMAS)
+            tools.extend(_listen_schemas())
         if _calls_origin():
             tools.append(CALLS_SCHEMA)
         return {"tools": tools}

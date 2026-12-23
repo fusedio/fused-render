@@ -99,10 +99,12 @@ agent.py:      _HOST_FILES["codex"] = codex_host.py
     0.163.0 source, not run live). Codex asks for every MCP tool without a
     read-only annotation; our other tools' requests are still declined.
     Under Auto (`never`) Codex refuses such a call instead of running it, so a
-    process for Auto is launched with those tools approved, all but
-    `browser_listen` (`agent._codex_auto_grant`). Crossing into or out of Auto
-    is still live: before the next turn the host relaunches the CLI with or
-    without the grant and resumes its own thread (`_match_grant`). With the
+    process for Auto is launched with those tools approved
+    (`agent._codex_auto_grant`). Crossing into or out of Auto is still live:
+    before the next turn the host brings up a CLI with or without the grant,
+    resumes its own thread on it and lets the old one go (`_match_grant`); a
+    failure fails that turn and keeps the old one. `browser_listen` is
+    answered without a card: our server refuses every start. With the
     Browser switch off none of this applies.
   * The verified command request offered `availableDecisions: ["accept",
     {acceptWithExecpolicyAmendment}, "cancel"]` — neither `decline` nor

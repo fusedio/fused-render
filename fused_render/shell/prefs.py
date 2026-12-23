@@ -616,12 +616,6 @@ def browser_call_lookup_model() -> str:
     return v if v in ("fast", "smarter") else "smarter"
 
 
-def _call_lookups_available() -> bool:
-    from fused_render.agent_backends import registry
-
-    return registry.helper_id() == "claude"
-
-
 def browser_call_lookup_tools_enabled() -> bool:
     """Whether call lookups may use the person's connected tools, their read
     tools only (D1800): the Browser switch (D1801)."""
@@ -1478,9 +1472,7 @@ def _prefs_response() -> dict:
         # off by default, D1798) and call lookups' model (D1800).
         "browser_listen_voices": {"enabled": browser_listen_voices_enabled(),
                                   "stored": _browser_voices_stored()},
-        # `available`: a lookup's breakout runs on Claude only, so not with
-        # Claude switched off (D1814).
-        "browser_call_lookup": {"model": browser_call_lookup_model(), "available": _call_lookups_available()},
+        "browser_call_lookup": {"model": browser_call_lookup_model()},
         # Stable AI Tasks titles (`task_summary_titles_enabled`).
         "task_summary_titles": {"enabled": task_summary_titles_enabled()},
         # Lean Claude sessions (`claude_strict_mcp_enabled`, default off).

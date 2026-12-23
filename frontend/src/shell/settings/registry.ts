@@ -576,7 +576,7 @@ const ENTRIES = [
     description: "The model a call question's breakout looks the answer up with. Fast (Haiku) answers sooner; Smarter (Sonnet) reads more carefully.",
     keywords: "call lookup model haiku sonnet fast smarter answer breakout",
     macOnly: true,
-    available: ({ prefs }) => browserListens(prefs) && prefs.browser_call_lookup?.available !== false,
+    available: ({ prefs }) => browserListens(prefs) && prefs.agents?.claude !== false,
     child: true,
     parent: { id: "browser", on: browserOn },
   },

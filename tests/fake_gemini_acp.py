@@ -332,7 +332,7 @@ def _ask(n):
                                  "oldText": "one\ntwo\nthree\n",
                                  "newText": "one\n2\nthree\n"}]}
         if PERM_MCP:
-            call = {"toolCallId": "call-perm", "title": PERM_MCP, "kind": "other",
+            call = {"toolCallId": _flag("--perm-id", "call-perm"), "title": PERM_MCP, "kind": "other",
                     "status": "pending", "locations": [], "content": []}
         _send({"jsonrpc": "2.0", "id": pid, "method": "session/request_permission",
                "params": {"sessionId": SESSION_ID,
