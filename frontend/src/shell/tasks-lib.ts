@@ -52,7 +52,7 @@ import {
   type SearchToken,
 } from "@platform/lib/search-query";
 import { shortTaskId as shortId } from "@platform/lib/task-id";
-import { siteLabel } from "@platform/lib/web-chat";
+import { siteLabel, sitePlaceOf } from "@platform/lib/web-chat";
 // Imported as well as re-exported below: `sortLane` reads it, and a bare
 // `export ... from` binds nothing in this module's own scope.
 import {
@@ -3695,6 +3695,13 @@ export function spansProjects(tasks: Task[]): boolean {
   return false;
 }
 
+/** A project as the filter prints it: a folder by its name, a web site's folder
+ *  with its profile, as its place tag says ("Personal / reddit.com"; D1816). */
+export function projectName(path: string): string {
+  const place = sitePlaceOf(path);
+  return place ? `${place.profile.name} / ${place.site}` : basename(path);
+}
+
 /** The project filter's own choices — "auto-detected from the set of folders
  * that have tasks" (§10), sorted so the menu does not reshuffle when the task
  * order does. */
@@ -3702,7 +3709,7 @@ export function projectOptions(tasks: Task[]): string[] {
   const seen = new Set<string>();
   for (const t of tasks) if (t.project) seen.add(t.project);
   // **Sorted by the NAME the menu prints, not by the path it carries** (D448).
-  // The menu draws `basename(path)` and this sorted the whole path, so a list
+  // The menu draws `projectName(path)` and this sorted the whole path, so a list
   // that is alphabetical by `/Users/me/Desktop/fused/…` then `/Users/me/Fused/
   // local/…` arrives on screen as "fused-render, aviary, lens, canvas" — no
   // order at all as far as the reader is concerned ("check order of the filter
@@ -3712,7 +3719,7 @@ export function projectOptions(tasks: Task[]): string[] {
   // different parents share a basename, and a sort with no stable second key
   // would let them swap places between renders.
   return [...seen].sort(
-    (a, b) => basename(a).localeCompare(basename(b)) || a.localeCompare(b),
+    (a, b) => projectName(a).localeCompare(projectName(b)) || a.localeCompare(b),
   );
 }
 
@@ -3720,7 +3727,7 @@ export function projectOptions(tasks: Task[]): string[] {
  * DOES THIS FOLDER ANSWER WHAT WAS TYPED — the project filter's own search, and
  * a search box narrowing a list this page already holds.
  *
- * THE NAME ONLY — the word the menu prints (`basename`), case-folded substring,
+ * THE NAME ONLY — the word the menu prints (`projectName`), case-folded substring,
  * so "render" finds `fused-render` and "AVIARY" finds `Aviary`. Not the path:
  * the menu shows names, and a match on a path segment the reader cannot see
  * ("desktop" lighting up every folder under ~/Desktop) read as the filter
@@ -3735,7 +3742,7 @@ export function projectOptions(tasks: Task[]): string[] {
 export function projectMatches(path: string, query: string): boolean {
   const q = query.trim().toLowerCase();
   if (!q) return true;
-  return basename(path.toLowerCase()).includes(q);
+  return projectName(path).toLowerCase().includes(q);
 }
 
 

@@ -37,6 +37,7 @@ import {
   STAND_IN_SRCDOC,
   webUrlOf,
   zoomStepOf,
+  homeKeyOf,
 } from "./browser-lib";
 import { BROWSER_URL } from "../workspace-lib";
 
@@ -441,4 +442,15 @@ describe("a site's identity for the bar's permissions (D1788)", () => {
     expect(rawHostOf("https://bücher.example/")).toBe("xn--bcher-kva.example");
     expect(rawHostOf("nope")).toBe("");
   });
+});
+
+test("a tab's folder is asked for once per site, and a search apart from the engine's other pages (D1816)", () => {
+  const key = homeKeyOf("https://www.reddit.com/r/a");
+  expect(homeKeyOf("https://www.reddit.com/")).toBe(key);
+  expect(homeKeyOf("https://github.com/")).not.toBe(key);
+  const search = homeKeyOf("https://www.google.com/search?q=x");
+  expect(homeKeyOf("https://www.google.com/")).toBe(search);
+  expect(homeKeyOf("https://www.google.com/maps")).not.toBe(search);
+  expect(homeKeyOf("about:blank")).toBeNull();
+  expect(homeKeyOf(null)).toBeNull();
 });

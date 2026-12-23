@@ -167,6 +167,8 @@ import {
   type CardPeek,
 } from "./task-peek-store";
 import { isUnderDir } from "./current-apps-lib";
+import { browserFeatureOn } from "@platform/lib/browser-flag";
+import { useBrowserProfilesWhile } from "@platform/lib/browser-profiles";
 import { taskChatDoor, taskHref } from "./tasks-lib";
 import { dialogCannotOpen, tasksLinkOpen, type TasksFormOpen } from "./tasks-tab-lib";
 import { askHostDialog, IN_WS_TAB, refocus, type HostDialog } from "./tasks-tab";
@@ -1597,7 +1599,10 @@ export default function Scheduled({
     () => (scope ? painted.filter((t) => isUnderDir(t.project, scope.project)) : painted),
     [painted, scope],
   );
-  const projects = useMemo(() => projectOptions(inScope), [inScope]);
+  // A site's folder is named with its profile (`projectName`), known once the
+  // profiles are read.
+  const profiles = useBrowserProfilesWhile(browserFeatureOn());
+  const projects = useMemo(() => projectOptions(inScope), [inScope, profiles]);
   // The Archive facet does not apply on the Calendar (see
   // tasks-lib.filtersForView): a hidden selection must never silently filter
   // that view's grid to nothing, so the query it runs drops "archived" from

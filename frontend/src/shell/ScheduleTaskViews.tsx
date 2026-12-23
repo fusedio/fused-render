@@ -172,6 +172,7 @@ import {
   liveJobRow,
   attentionCaption,
   projectMatches,
+  projectName,
   projectOptions,
   relativeWhen,
   shortTaskId,
@@ -1683,7 +1684,7 @@ function ProjectFacet({
               onClick={() => onPick(path)}
             >
               <span className="schedule-tv-folder-icon" aria-hidden>{ICON_FOLDER}</span>
-              <span className="tasks-pop-label">{basename(path)}</span>
+              <span className="tasks-pop-label">{projectName(path)}</span>
             </button>
           );
         })}
@@ -2071,7 +2072,7 @@ export function TaskFilterControls({
              The trigger widens to fit the name and the toolbar's fit ladder
              re-measures — a press CLOSES the menu, so the panel is never open
              while the trigger moves (the 2026-09-14 shifting fix holds). */
-          label={filters.projects.length === 1 ? basename(filters.projects[0]) : "Project"}
+          label={filters.projects.length === 1 ? projectName(filters.projects[0]) : "Project"}
           badge={filters.projects.length !== 1}
           name="Project"
           slot="project"
@@ -2079,7 +2080,7 @@ export function TaskFilterControls({
           /* THE FOLDERS' NAMES, on hover, whenever any are chosen (Akshil,
              2026-10-19): the trigger names one folder and only counts several,
              so the hint is where the several are spelled out. One per line. */
-          hint={filters.projects.length ? filters.projects.map((p) => basename(p)).join("\n") : undefined}
+          hint={filters.projects.length ? filters.projects.map((p) => projectName(p)).join("\n") : undefined}
           /* A FOLDER, because a project on this page IS a folder — it is
              auto-detected from where each task's work happens, and the same
              glyph now marks a folder-scoped task at the end of its title and

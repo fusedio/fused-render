@@ -61,6 +61,7 @@ import {
   blankStartUrl,
   browserPageUrl,
   chatOf,
+  homeKeyOf,
   failReason,
   fieldAddress,
   frameFocusTarget,
@@ -131,16 +132,6 @@ const TYPED_LOAD_MS = 30_000;
 function browserApi(): WorkspaceBrowserApi | null {
   try {
     return workspaceHost()?.browser ?? null;
-  } catch {
-    return null;
-  }
-}
-
-/** A web address's host with its port (`localhost:3000`): one site each
- *  (contract §1) — only to tell when the site changed; the key is the server's. */
-function siteHostOf(url: string | null | undefined): string | null {
-  try {
-    return url ? new URL(url).host.toLowerCase() || null : null;
   } catch {
     return null;
   }
@@ -229,11 +220,12 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
   // home and the + read this tab's place as that folder, and its new task is a
   // chat there. The start page, a search or a sign-in page, and a site before
   // its first visit stand on the profile's. Which one is the server's answer
-  // (the page never computes a site): asked once per host, and given by each
-  // visit. Until it comes the tab keeps the folder it had.
+  // (the page never computes a site): asked once per site (`homeKeyOf`), and
+  // given by each visit. Until it comes the tab stands on the profile, never on
+  // the site it left: a chat's folder is fixed when it starts.
   const profiles = useBrowserProfiles();
   const profileRow = tab.on && !tab.gone ? profileById(tab.profile, profiles) : null;
-  const [tabHome, setTabHome] = useState<string | null>(null);
+  const [siteHome, setSiteHome] = useState<{ key: string; dir: string } | null>(null);
   const homeAsk = useRef(0);
 
   const slotRef = useRef<HTMLDivElement>(null);
@@ -490,35 +482,39 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
     profile,
     chat: chatOf(location.href),
     done: (folder) => {
-      if (!folder || siteHostOf(viewUrl.current) !== siteHostOf(at)) return;
+      const key = homeKeyOf(at);
+      if (!folder || !key || homeKeyOf(viewUrl.current) !== key) return;
       // The visit may have made the folder: a lookup still out is older.
       homeAsk.current += 1;
-      setTabHome(folder);
+      setSiteHome({ key: `${profile} ${key}`, dir: folder });
     },
   });
   const profileDir = profileRow?.path ?? null;
   const siteProfile = profileRow?.id ?? null;
-  // Once per site (a host), not per page.
-  const urlHost = isWebUrl(url) && !startPage ? siteHostOf(url) : null;
+  const urlKey = startPage ? null : homeKeyOf(url);
+  // A folder said for another profile, or for one since renamed, is not this
+  // tab's.
+  const tabHome =
+    siteHome && profileDir && siteHome.key === `${siteProfile} ${urlKey}` && (siteHome.dir === profileDir || siteHome.dir.startsWith(profileDir + "/"))
+      ? siteHome.dir
+      : profileDir;
   const urlNow = useRef(url);
   urlNow.current = url;
   useEffect(() => {
     const at = urlNow.current;
-    if (!siteProfile || !profileDir) return;
-    if (!urlHost || !at) {
-      setTabHome(profileDir);
-      return;
-    }
+    if (!siteProfile || !profileDir || !urlKey || !at) return;
     const ask = ++homeAsk.current;
-    const say = (folder: string) => {
-      if (ask === homeAsk.current) setTabHome(folder);
-    };
     // Failed: the profile's, until the page's next visit says.
-    void getBrowserSite(siteProfile, at).then((r) => say(r.home || profileDir), () => say(profileDir));
+    void getBrowserSite(siteProfile, at).then(
+      (r) => {
+        if (ask === homeAsk.current && r.home) setSiteHome({ key: `${siteProfile} ${urlKey}`, dir: r.home });
+      },
+      () => undefined,
+    );
     return () => {
       homeAsk.current += 1;
     };
-  }, [siteProfile, profileDir, urlHost]);
+  }, [siteProfile, profileDir, urlKey]);
   useWorkspacePlace(
     profileRow && tabHome
       ? {

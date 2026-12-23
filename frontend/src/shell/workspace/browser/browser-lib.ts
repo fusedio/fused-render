@@ -160,6 +160,18 @@ export function chatOf(tabUrl: string): string | null {
   return id && CHAT_ID.test(id) ? id : null;
 }
 
+/** WHAT A TAB'S FOLDER IS ASKED FOR ONCE PER (D1816): the page's host, and on
+ *  a search engine whether it is a search or its front page (the profile's
+ *  folder) or another page of it, say Maps (the site's). Null: no web page.
+ *  Only when to ask again; the folder is the server's answer. */
+export function homeKeyOf(webUrl: string | null | undefined): string | null {
+  if (!isWebUrl(webUrl)) return null;
+  const { host, pathname } = new URL(webUrl);
+  const bare = host.toLowerCase().replace(/^www\./, "");
+  const engine = /^(google\.[a-z.]+|bing\.com|duckduckgo\.com|search\.yahoo\.com)$/.test(bare);
+  return host.toLowerCase() + (engine && ["/", "/search", "/webhp", "/url"].includes(pathname) ? " search" : "");
+}
+
 /** Is `tabUrl` a START PAGE (`START_PARAM`, D1740): a `/browser` tab on a
  *  web page whose automatic first load the reader has not moved on from? */
 export function isStartPage(tabUrl: string): boolean {

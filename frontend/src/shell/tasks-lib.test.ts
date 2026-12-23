@@ -1,6 +1,8 @@
 // The Tasks page's rules, without a DOM: the accordion's Show-more state, the
 // per-message unread bookkeeping, the board's drag legality, filtering, and the
 // one ordering promise the client makes (it keeps the server's).
+import type { BrowserProfile } from "@platform/lib/api";
+import { setProfilesStateForTests } from "@platform/lib/browser-profiles";
 import { describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -146,6 +148,7 @@ import {
   parseLaneChoices,
   parseListMemory,
   projectMatches,
+  projectName,
   projectOptions,
   relativeWhen,
   ranOffSchedule,
@@ -7812,5 +7815,24 @@ describe("taskChatDoor — a Tasks tab's press, as the workspace panel opens it 
   it("no conversation to open (a form's queued row): none — that press is the form's", () => {
     expect(taskChatDoor(task({ key: "pending:e2", session_id: "", status: "queued", entry_origin: "form" }, 0))).toBeNull();
     expect(taskChatDoor(task({ key: "pending:e3", session_id: "", status: "upcoming" }, 0))).toBeNull();
+  });
+});
+
+describe("a web site's folder in the Project filter (D1816)", () => {
+  const site = (profile: string) => `/ws/browser/${profile}/reddit.com`;
+  const profile = (name: string, id: string) =>
+    ({ id, name, colour: "blue", letter: name[0], path: `/ws/browser/${name}`, sites: [], site_count: 1, missing: false }) as BrowserProfile;
+
+  it("is named with its profile, so one site in two profiles reads as two, and answers a search by either", () => {
+    setProfilesStateForTests({
+      status: "ready",
+      data: { supported: true, default: "bp_1", last_used: null, profiles: [profile("Personal", "bp_1"), profile("Work", "bp_2")] },
+    });
+    expect([site("Personal"), site("Work"), "/me/code"].map(projectName)).toEqual(["Personal / reddit.com", "Work / reddit.com", "code"]);
+    expect(projectMatches(site("Work"), "work")).toBe(true);
+    expect(projectMatches(site("Work"), "personal")).toBe(false);
+    expect(projectMatches(site("Work"), "REDDIT")).toBe(true);
+    setProfilesStateForTests({ status: "idle", data: null });
+    expect(projectName(site("Work"))).toBe("reddit.com");
   });
 });
