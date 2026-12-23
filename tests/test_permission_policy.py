@@ -128,3 +128,51 @@ def test_host_mappers():
 def test_off_switch_means_ask(cwd, monkeypatch):
     monkeypatch.setenv("FUSED_RENDER_PERMISSION_RISK", "0")
     assert pp.decide("WebFetch", {}, cwd=cwd)["action"] == "ask"
+
+
+# --- host side ------------------------------------------------------------------
+
+def _gate(tmp_path, cwd):
+    import json as _json
+    (tmp_path / "risky.json").write_text(_json.dumps({"threshold": "medium", "cwd": str(cwd)}))
+    return str(tmp_path)
+
+
+def test_host_verdict_is_empty_without_a_gate(tmp_path):
+    pol = pp
+    assert pol.host_verdict(str(tmp_path), "Bash", {"command": "ls"}) == {}
+
+
+def test_host_verdict_allows_a_safe_call_and_unwraps_the_shell(tmp_path):
+    pol = pp
+    run = _gate(tmp_path, tmp_path)
+    assert pol.host_verdict(run, "Bash", {"command": "/bin/bash -lc 'ls -la'"})["action"] == "allow"
+    assert pol.host_verdict(run, "Read", {"file_path": "a.txt"})["action"] == "allow"
+
+
+def test_host_verdict_asks_for_a_tool_it_does_not_map(tmp_path):
+    pol = pp
+    run = _gate(tmp_path, tmp_path)
+    assert pol.host_verdict(run, "mcp__x__y", {})["action"] == "ask"
+    assert pol.host_verdict(run, "Bash", {"command": "rm -rf build"})["action"] == "ask"
+
+
+def test_host_verdict_many_needs_every_path_to_allow(tmp_path):
+    pol = pp
+    run = _gate(tmp_path, tmp_path)
+    inside = pol.edit_call("a.txt", "Edit")
+    outside = pol.edit_call("/etc/passwd", "Edit")
+    assert pol.host_verdict_many(run, [inside])["action"] == "allow"
+    assert pol.host_verdict_many(run, [inside, outside])["action"] == "ask"
+
+
+def test_record_auto_files_a_decided_pair_with_the_note(tmp_path):
+    import json as _json
+    pol = pp
+    perm = tmp_path / "perm"
+    perm.mkdir()
+    verdict = {"action": "allow", "note": "Auto-approved · safe"}
+    pol.record_auto(str(perm), "p1", "Bash", {"command": "ls"}, "t1", verdict)
+    req = _json.loads((perm / "p1.req.json").read_text())
+    res = _json.loads((perm / "p1.res.json").read_text())
+    assert req["auto"] == res["auto"] == "Auto-approved · safe"

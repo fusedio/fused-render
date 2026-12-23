@@ -1598,3 +1598,29 @@ def test_a_browser_call_raises_the_hosts_card(start):
     s.decide(card["id"], decision="deny")
     s.wait_results(1)
     assert _perm_answers(s, _perm_rpc_id(s))[0]["result"]["outcome"]["optionId"] == "o-no"
+
+
+def _risky_gate(s, threshold="medium"):
+    with open(os.path.join(s.run_dir, "risky.json"), "w") as fh:
+        json.dump({"threshold": threshold, "cwd": s.cwd}, fh)
+
+
+def test_ask_when_risky_answers_an_in_project_edit_without_a_card(start):
+    s = start(fake_args=["--perm-edit", "there.txt"])
+    _risky_gate(s)
+    s.say("edit")
+    s.wait_results(1)
+    assert [r for r in s.perm_requests() if not r.get("auto")] == []
+    assert [r["auto"] for r in s.perm_requests()]
+    answers = _perm_answers(s, _perm_rpc_id(s))
+    assert [a["result"]["outcome"]["optionId"] for a in answers] == ["o-once"]
+
+
+def test_ask_when_risky_still_raises_a_card_for_a_hard_rule(start):
+    s = start(fake_args=["--perm"])
+    _risky_gate(s)
+    s.say("clean")
+    assert _wait_for(lambda: s.perm_requests())
+    assert s.perm_requests()[0]["tool"] == "Bash"
+    s.decide(s.perm_requests()[0]["id"], decision="deny")
+    s.wait_results(1)

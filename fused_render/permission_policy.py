@@ -23,9 +23,11 @@ these before calling (see `shell_call`, `edit_call`).
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shlex
+import time
 
 #: Highest severity let through without a card. "medium" means low + medium.
 THRESHOLDS = ("low", "medium")
@@ -214,11 +216,25 @@ def is_safe(tool: str, tool_input: dict, cwd: str) -> bool:
 
 
 # --- backends with other tool names --------------------------------------------
+def _unwrap_shell(command: str) -> str:
+    """`/bin/bash -lc 'ls -la'` -> `ls -la`: agents that run a command through a
+    login shell report the wrapper, and the policy judges what it runs."""
+    try:
+        argv = shlex.split(command)
+    except ValueError:
+        return command
+    if (len(argv) == 3 and os.path.basename(argv[0]) in ("bash", "sh", "zsh", "dash")
+            and argv[1] in ("-c", "-lc", "-ic", "-cl")):
+        return argv[2]
+    return command
+
+
 def shell_call(command) -> tuple:
     """A host's shell/exec call, as `decide` takes it. `command` may be a string or an argv list."""
     if isinstance(command, (list, tuple)):
         command = " ".join(shlex.quote(str(c)) for c in command)
-    return "Bash", {"command": command if isinstance(command, str) else ""}
+    command = command if isinstance(command, str) else ""
+    return "Bash", {"command": _unwrap_shell(command)}
 
 
 def edit_call(path, kind: str = "Edit") -> tuple:
@@ -267,3 +283,81 @@ def decide(tool: str, tool_input, cwd: str = "", threshold: str = DEFAULT_THRESH
                 "note": "Auto-approved · %s risk" % sev}
     return {"action": "ask", "why": "model" if sev in _RANK else "unassessed",
             "severity": sev if sev in _RANK else ""}
+
+
+# --- the host side ---------------------------------------------------------------
+GATE_FILE = "risky.json"
+#: The tool names a host's calls are mapped onto; any other name asks.
+_HOST_TOOLS = READ_TOOLS | frozenset(EDIT_TOOLS) | {"Bash", "WebFetch", "WebSearch"}
+
+
+def read_gate(run_dir: str) -> dict:
+    """`{"threshold", "cwd"}` while the chat in `run_dir` is in Ask-when-risky, else {}."""
+    try:
+        with open(os.path.join(run_dir, GATE_FILE), encoding="utf-8") as fh:
+            gate = json.load(fh)
+    except (OSError, ValueError):
+        return {}
+    return gate if isinstance(gate, dict) and isinstance(gate.get("cwd"), str) else {}
+
+
+def host_verdict(run_dir: str, tool: str, tool_input) -> dict:
+    """What a non-Claude host asks at the point it would raise a card: {} when
+    the chat is not in Ask-when-risky, else `decide`'s answer. Never raises; any
+    failure is an ask."""
+    gate = read_gate(run_dir)
+    if not gate:
+        return {}
+    if tool not in _HOST_TOOLS:
+        # A host's own tool kinds (a delete, a move, a tool with no twin) have
+        # no mapping this policy understands: they always ask.
+        return {"action": "ask", "why": "unassessed", "severity": ""}
+    try:
+        if tool == "Bash" and isinstance(tool_input, dict):
+            tool, tool_input = shell_call(tool_input.get("command"))
+        return decide(tool, tool_input, cwd=gate["cwd"], threshold=str(gate.get("threshold") or ""))
+    except Exception:  # noqa: BLE001 — never fail open
+        return {"action": "ask", "why": "unassessed", "severity": ""}
+
+
+def _write_json(path: str, data: dict) -> None:
+    tmp = "%s.%d.tmp" % (path, os.getpid())
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump(data, fh)
+    os.replace(tmp, path)
+
+
+def record_auto(perm_dir: str, perm_id: str, tool: str, tool_input: dict, tool_use_id: str,
+                verdict: dict) -> None:
+    """File an allowed call the way the approve server does: the decision first,
+    so no poll ever sees the request open, then the request, both carrying the
+    chip's note in `auto`."""
+    note = str(verdict.get("note") or "")
+    _write_json(os.path.join(perm_dir, perm_id + ".res.json"),
+                {"decision": "allow", "scope": "once", "auto": note})
+    _write_json(os.path.join(perm_dir, perm_id + ".req.json"), {
+        "id": perm_id, "tool": tool, "input": tool_input, "tool_use_id": tool_use_id,
+        "created_at": time.time(), "auto": note})
+
+
+def note_severity(perm_dir: str, perm_id: str, verdict: dict) -> None:
+    """Put the severity the gate paid for on the card about to be raised."""
+    if verdict.get("severity"):
+        try:
+            _write_json(os.path.join(perm_dir, perm_id + ".risk.json"), {"severity": verdict["severity"]})
+        except OSError:
+            pass
+
+
+def host_verdict_many(run_dir: str, calls) -> dict:
+    """`host_verdict` for a request that stands for several calls (a patch of
+    several files): allowed only when every call is; otherwise the first ask."""
+    first = {}
+    for tool, tool_input in calls:
+        verdict = host_verdict(run_dir, tool, tool_input)
+        if not verdict:
+            return {}
+        if verdict.get("action") != "allow":
+            return verdict
+        first = first or verdict
+    return first or {"action": "ask", "why": "unassessed", "severity": ""}
