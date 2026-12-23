@@ -194,9 +194,10 @@
 .c-lists .c-list-panel + .c-list-panel {
   margin-top: 28px;
 }
-/* THE PANEL HOME'S TWO SECTIONS (D1682; Lists `split`): the open file's or
-   the selected node's chats, then its folder's or canvas's — each under its
-   own heading, the same gutter apart as two lists. */
+/* THE SECTIONS OF RECENT CHATS (D1682, D1819; `recent-sections.ts`): the open
+   file's or the selected node's chats, the folder's or canvas's, then each
+   project's below it — each under its own heading, the same gutter apart as
+   two lists. */
 .c-lists .c-list-section + .c-list-section {
   margin-top: 28px;
 }
@@ -254,6 +255,48 @@
 .c-head-count {
   font-weight: 400;
   letter-spacing: 0;
+}
+/* A project section's heading (D1819), as the Tasks page's Project view sets
+   it: the folder's own spelling in the page's ink, its path quiet beside it.
+   Short of room the path gives way first. */
+.c-head.is-project {
+  font-size: calc(12px * var(--c-zoom, 1));
+  letter-spacing: 0.02em;
+  text-transform: none;
+}
+.c-head-door {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  color: inherit;
+  text-decoration: none;
+}
+.c-head-name,
+.c-head-path {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.c-head-name {
+  color: var(--c-fg);
+}
+.c-head-path {
+  flex-shrink: 1000;
+  font-weight: 400;
+}
+a.c-head-door:hover .c-head-name {
+  text-decoration: underline;
+}
+a.c-head-door:focus-visible {
+  outline: 2px solid var(--c-accent);
+  outline-offset: 2px;
+}
+/* "See more projects" stands alone in its frame: no rule above it. */
+.c-lists .tasks-group-more:only-child {
+  border-top: 0;
+  border-radius: 7px;
 }
 /* A list with nothing in it draws no heading, no empty state and no error —
    the count is what hides the section (T:18452-18477). This placeholder is

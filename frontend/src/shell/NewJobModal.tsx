@@ -4725,7 +4725,9 @@ export default function NewJobModal({
   // Snapshots): the same reads the chat's landing makes for this target, the
   // same component drawing them. A row is a door: the card goes, the rail
   // opens the chat.
-  const landingRecent = useRecentTasks(landing, landing ? landingTarget || null : null);
+  // The folder's projects below it too, as the chat's landing lists (D1819).
+  const landingPane = landing ? landingTarget || null : null;
+  const landingRecent = useRecentTasks(landing, landingPane, undefined, false, landingPane);
   const { artifacts: landingArtifacts, snaps: landingSnaps } = useLandingReads(
     landing ? landingTarget || null : null,
     landingRecent,
@@ -6252,6 +6254,7 @@ export default function NewJobModal({
               else openFromLanding(url);
             }}
             {...(onOpenDraft ? { onFillDraft: onOpenDraft } : {})}
+            onLeave={onClose}
           />
           </AgentProvider>
         </div>

@@ -1,0 +1,149 @@
+// Recent chats as a project view (D1819): the cut, the names, the order.
+import { installDomShim } from "@platform/lib/testDomShim";
+installDomShim();
+import { describe, expect, it } from "bun:test";
+import type { Task } from "@platform/lib/api";
+
+const { homeSplit } = await import("@shell/claude-rail/claude-rail-lib");
+const { sortForList } = await import("@shell/tasks-lib");
+const { ALL_PROJECTS, drawnSections, recentSections } = await import("./recent-sections");
+
+const NOW = Date.parse("2026-12-23T12:00:00Z");
+const HOME = "/Users/me";
+const FUSED = `${HOME}/Fused`;
+
+/** A chat of `project`, last active `ago` minutes before NOW. */
+function chat(key: string, project: string, ago: number, over: Partial<Task> = {}): Task {
+  return {
+    key,
+    task_id: key,
+    session_id: key,
+    title: key,
+    project,
+    target: project,
+    status: "done",
+    unread: 0,
+    message_count: 1,
+    messages: [],
+    last_active: NOW / 1000 - ago * 60,
+    ...over,
+  } as Task;
+}
+
+/** As `useRecentTasks` hands them over: the server's order, then the List's. */
+const listed = (rows: Task[]) => sortForList([...rows].sort((a, b) => b.last_active - a.last_active), NOW);
+const cut = (rows: Task[], pane: string, split: ReturnType<typeof homeSplit> = null) =>
+  recentSections(listed(rows), pane, split, NOW)!;
+const heads = (rows: Task[], pane: string) => cut(rows, pane).map((s) => (s.path ? `${s.label} ${s.path}` : s.label));
+const keys = (rows: readonly Task[]) => rows.map((t) => t.key);
+
+const TREE = [
+  chat("f", FUSED, 50),
+  chat("pin", `${FUSED}/apps/pin-remake`, 10),
+  chat("app", `${FUSED}/apps/app2`, 20),
+  chat("cv", `${FUSED}/canvas/canvas1`, 30),
+];
+
+describe("recentSections", () => {
+  it("in Fused: its own chats, then each project with its path from here", () => {
+    expect(heads(TREE, FUSED)).toEqual(["Fused", "pin-remake /apps", "app2 /apps", "canvas1 /canvas"]);
+  });
+
+  it("in the root: the same projects, their paths from the root", () => {
+    const rows = [chat("r", HOME, 5), chat("app", `${FUSED}/apps/app2`, 20)];
+    expect(heads(rows, HOME)).toEqual(["me", "app2 /Fused/apps"]);
+  });
+
+  it("a direct child shows its name alone; a sibling sharing the prefix is not below", () => {
+    const rows = [chat("a", `${FUSED}/notes`, 1), chat("b", `${HOME}/Fused-old/x`, 2)];
+    expect(heads(rows, FUSED)).toEqual(["notes"]);
+  });
+
+  it("status first, then newest, inside a section", () => {
+    const rows = [
+      chat("old", FUSED, 90),
+      chat("new", FUSED, 1),
+      chat("runs", FUSED, 200, { status: "in_progress" }),
+      chat("broke", FUSED, 100, { status: "blocked" }),
+    ];
+    expect(keys(cut(rows, FUSED)[0]!.rows)).toEqual(["runs", "broke", "new", "old"]);
+  });
+
+  it("projects are ordered by their top row under the same rule, ties by name", () => {
+    const rows = [
+      chat("n", `${FUSED}/newest`, 1),
+      chat("r", `${FUSED}/runs`, 300, { status: "in_progress" }),
+      chat("b", `${FUSED}/b`, 60),
+      chat("a", `${FUSED}/a`, 60),
+    ];
+    expect(heads(rows, FUSED)).toEqual(["runs", "newest", "a", "b"]);
+  });
+
+  it("archived chats are left out, and a project with nothing else is no section", () => {
+    const rows = [
+      chat("live", `${FUSED}/x`, 1),
+      chat("gone", `${FUSED}/x`, 2, { status: "archived" }),
+      chat("all", `${FUSED}/y`, 3, { status: "archived" }),
+      chat("own", FUSED, 4, { status: "archived" }),
+    ];
+    const got = cut(rows, FUSED);
+    expect(got.map((s) => s.label)).toEqual(["x"]);
+    expect(keys(got[0]!.rows)).toEqual(["live"]);
+    // A folder with only archived chats: a folder still, with nothing to list.
+    expect(recentSections([rows[3]!], FUSED, null, NOW)).toEqual([]);
+  });
+
+  it("a file keeps its own first section, then its folder's and the projects below", () => {
+    const file = `${FUSED}/index.html`;
+    const rows = [...TREE, chat("file", FUSED, 99, { target: file })];
+    const got = cut(rows, file, homeSplit({ kind: "file", file, dir: FUSED }));
+    expect(got.map((s) => [s.kind, s.label])).toEqual([
+      ["ours", "index.html"],
+      ["folder", "Fused"],
+      ["project", "pin-remake"],
+      ["project", "app2"],
+      ["project", "canvas1"],
+    ]);
+    expect(keys(got[0]!.rows)).toEqual(["file"]);
+  });
+
+  it("a file's own pane with no split is no project view", () => {
+    const file = `${FUSED}/index.html`;
+    expect(recentSections([chat("file", FUSED, 1, { target: file })], file, null, NOW)).toBeNull();
+  });
+
+  it("inside a browser profile: names alone, the place in the hint, no path", () => {
+    const profile = `${FUSED}/browser/Profile 1`;
+    const web = { profile: "p1", profile_name: "Personal", profile_colour: null } as Task["web"];
+    const rows = [chat("p", profile, 1, { web }), chat("s", `${profile}/github.com`, 2, { web })];
+    expect(cut(rows, profile).map((s) => [s.label, s.path, s.place])).toEqual([
+      ["Personal", "", null],
+      ["github.com", "", "Personal/github.com"],
+    ]);
+    expect(cut(rows, FUSED).map((s) => [s.label, s.path, s.place])).toEqual([
+      ["Personal", "", "Personal"],
+      ["github.com", "", "Personal/github.com"],
+    ]);
+    // A plain folder that only looks like one keeps its path.
+    expect(heads([chat("x", `${FUSED}/browser/src`, 1)], FUSED)).toEqual(["src /browser"]);
+  });
+});
+
+describe("drawnSections", () => {
+  it("five rows a section until its own See more", () => {
+    const rows = [1, 2, 3, 4, 5, 6, 7].flatMap((i) => [chat(`o${i}`, FUSED, i), chat(`p${i}`, `${FUSED}/p`, i)]);
+    const all = cut(rows, FUSED);
+    const at = (open: string[]) => drawnSections(all, new Set(open)).drawn.map((s) => [s.shown.length, s.more]);
+    expect(at([])).toEqual([[5, true], [5, true]]);
+    expect(at([`project:${FUSED}/p`])).toEqual([[5, true], [7, false]]);
+  });
+
+  it("eight projects until See more projects; the folder's own section is not counted", () => {
+    const rows = [chat("own", FUSED, 0), ...Array.from({ length: 10 }, (_, i) => chat(`k${i}`, `${FUSED}/p${i}`, i + 1))];
+    const all = cut(rows, FUSED);
+    const first = drawnSections(all, new Set());
+    expect([first.drawn.length, first.moreProjects]).toEqual([9, true]);
+    const every = drawnSections(all, new Set([ALL_PROJECTS]));
+    expect([every.drawn.length, every.moreProjects]).toEqual([11, false]);
+  });
+});

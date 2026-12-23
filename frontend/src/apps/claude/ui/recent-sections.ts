@@ -1,0 +1,146 @@
+// RECENT CHATS AS A PROJECT VIEW (D1819, amending D1682): on a folder, the
+// folder's own chats, then one section per folder below it that has chats of
+// its own. Pure, over the rows the list already holds; the cut, the names and
+// the order are the Tasks page's (`groupRows`, `sortForList`), not a second set.
+import type { Task } from "@platform/lib/api";
+import type { ProfilesState } from "@platform/lib/browser-profiles";
+import { maybeProfileDir, profileFace, siteLabel } from "@platform/lib/web-chat";
+import { splitHome, type HomeSplit } from "@shell/claude-rail/claude-rail-lib";
+import { basename, groupRows, sortForList, taskColumn } from "@shell/tasks-lib";
+import { paneSlashes, taskBelowPane, taskInPane, trimSlash } from "./list-rows";
+
+/** The rows a section shows before its "See more" (Akshil, 2026-12-14: "we
+ *  show file associated first with a limit, and see more"). */
+export const SECTION_CAP = 5;
+
+/** The project sections drawn before "See more projects". */
+export const PROJECT_CAP = 8;
+
+export interface RecentSection {
+  /** Stable across refreshes: what "See more" is remembered by. */
+  key: string;
+  /** `ours`: the open file's or selected node's (D1682). `folder`: the
+   *  folder's own. `project`: a folder below it. */
+  kind: "ours" | "folder" | "project";
+  label: string;
+  /** `project` only: the parent's path from the current folder, "/apps"; ""
+   *  for a direct child and inside a browser profile. */
+  path: string;
+  /** `project` only: the folder, in full. */
+  folder: string;
+  /** Inside a browser profile: the place in names (`Personal/github.com`),
+   *  which stands in for the path wherever one would be printed. */
+  place: string | null;
+  /** In the order given (the List's). */
+  rows: Task[];
+}
+
+const NO_PROFILES: ProfilesState = { status: "off", data: null };
+
+/** Could any of these rows live in a browser profile? The gate before the
+ *  profiles store is read. */
+export function mayNameProfile(rows: readonly Task[]): boolean {
+  return rows.some((t) => /\/browser\/[^/]/.test(t.project || ""));
+}
+
+/** The browser profile `dir` is or lies in, named as `task` (one of its rows)
+ *  or the store names it; null for any other folder. */
+function profileAt(dir: string, task: Task | undefined, s: ProfilesState): { dir: string; name: string } | null {
+  for (let at = trimSlash(dir); at.includes("/"); at = at.slice(0, at.lastIndexOf("/"))) {
+    if (!maybeProfileDir(at)) continue;
+    const face = profileFace(at, task?.web, s);
+    if (face) return { dir: at, name: face.name };
+  }
+  return null;
+}
+
+/**
+ * The list's sections, top to bottom, or null when `pane` is no folder and has
+ * no split: one plain list, as ever. `rows` are in the List's order
+ * (`sortForList`) and stay in it inside each section, so a section reads
+ * status first, then newest; the projects are ordered by their top rows under
+ * that same sort, ties by name. A row's project is `task.project`, each row in
+ * one section. Archived rows are left out, but for the file's or node's own
+ * section, which is D1682's as it was. Empty sections are not returned.
+ */
+export function recentSections(
+  rows: readonly Task[],
+  pane: string | null,
+  split: HomeSplit | null,
+  now: number = Date.now(),
+  profiles: ProfilesState = NO_PROFILES,
+): RecentSection[] | null {
+  const cut = split ? splitHome(rows, split) : { ours: [], rest: [...rows] };
+  const at = trimSlash(split?.wide ?? pane ?? "");
+  if (!at) return null;
+  // A FOLDER, BY ITS ROWS: only a folder is a task's project or has one below
+  // it, so a file's own pane stays the plain list with nothing to stat.
+  if (!split && !rows.some((t) => trimSlash(t.project || "") === at || taskBelowPane(t, at))) return null;
+
+  const own: Task[] = [];
+  const below: Task[] = [];
+  for (const t of cut.rest) {
+    if (taskColumn(t) === "archived") continue;
+    (taskBelowPane(t, at) && !taskInPane(t, at) ? below : own).push(t);
+  }
+  const out: RecentSection[] = [];
+  const plain = { path: "", folder: "", place: null };
+  if (split && cut.ours.length) {
+    out.push({ ...plain, key: "ours", kind: "ours", label: split.ours, rows: cut.ours });
+  }
+  if (own.length) {
+    const profile = profileAt(at, own[0], profiles);
+    const label = profile?.dir === at ? profile.name : (split?.rest ?? basename(at));
+    out.push({ ...plain, key: "folder", kind: "folder", label, rows: own });
+  }
+  // The heads through the List's own sort. It keeps the incoming order on a
+  // tie, so they are handed over as the server orders rows (newest activity
+  // first), then by name.
+  const groups = groupRows(below, "project", "", now).sort(
+    (a, b) =>
+      b.rows[0]!.last_active - a.rows[0]!.last_active || a.label.localeCompare(b.label) || a.key.localeCompare(b.key),
+  );
+  const byHead = new Map(groups.map((g) => [g.rows[0]!, g]));
+  for (const head of sortForList([...byHead.keys()], now)) {
+    const g = byHead.get(head)!;
+    const folder = trimSlash(g.folder ?? g.key);
+    const profile = profileAt(folder, head, profiles);
+    const rest = profile ? folder.slice(profile.dir.length) : "";
+    out.push({
+      key: `project:${folder}`,
+      kind: "project",
+      label: profile && !rest ? profile.name : g.label,
+      path: profile ? "" : folder.slice(at.length, folder.lastIndexOf("/")),
+      folder: paneSlashes(g.folder ?? g.key),
+      place: profile ? profile.name + rest.split("/").map(siteLabel).join("/") : null,
+      rows: g.rows,
+    });
+  }
+  return out;
+}
+
+/** A section as drawn: its rows cut to the cap, and whether it was. */
+export interface DrawnSection extends RecentSection {
+  shown: Task[];
+  more: boolean;
+}
+
+/** The "open" key of the "See more projects" row. */
+export const ALL_PROJECTS = "projects";
+
+/** What is on screen: every section to `SECTION_CAP` rows unless its key is in
+ *  `open`, the projects to `PROJECT_CAP` unless `ALL_PROJECTS` is. */
+export function drawnSections(
+  sections: readonly RecentSection[],
+  open: ReadonlySet<string>,
+): { drawn: DrawnSection[]; moreProjects: boolean } {
+  const all = open.has(ALL_PROJECTS);
+  let projects = 0;
+  const drawn = sections
+    .filter((s) => s.kind !== "project" || ++projects <= PROJECT_CAP || all)
+    .map((s) => {
+      const more = s.rows.length > SECTION_CAP && !open.has(s.key);
+      return { ...s, shown: more ? s.rows.slice(0, SECTION_CAP) : s.rows, more };
+    });
+  return { drawn, moreProjects: !all && projects > PROJECT_CAP };
+}

@@ -639,8 +639,10 @@ function widePlace(place: RailPlace): RailPlace {
  *  it was opened in, else its parent), the canvas's clone. `ours` / `rest`:
  *  the two headings — the file's or the node's name; the folder's name, or
  *  the canvas's folder name (Akshil, 2026-12-14: "recent chats 'folder
- *  name' below and recent chats 'widget5'"). Null — one list, as before — for a folder, an app page, a
- *  canvas with no node selected or not cloned yet. */
+ *  name' below and recent chats 'widget5'"). Null — nothing narrower to head
+ *  the list — for a folder, an app page, a canvas with no node selected or
+ *  not cloned yet. The projects below the folder follow either way (D1819,
+ *  apps/claude `recent-sections`). */
 export interface HomeSplit {
   narrow: RailPlace;
   wide: string;

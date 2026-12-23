@@ -1067,12 +1067,51 @@ test("TWO SECTIONS: five or fewer file chats draw no See more; an empty section 
   const fewRoot = few.toJSON() as unknown as Json;
   expect(all(fewRoot, "c-head").map((n) => text(n))).toEqual(["Recent chats · x.py"]);
   expect(all(fewRoot, "tasks-group-more")).toEqual([]);
-  // No chat on the file: the folder's, as one list under Recent's heading.
+  // No chat on the file: the folder's section alone.
   const none = mount(
     <Lists file="/repo/x.py" recent={[chat("o1", { target: "/repo/y.py" })]} split={SPLIT} artifacts={[]} onOpen={() => {}} />,
   );
-  expect(all(none.toJSON() as unknown as Json, "c-head").map((n) => text(n))).toEqual(["Recent chats"]);
+  expect(all(none.toJSON() as unknown as Json, "c-head").map((n) => text(n))).toEqual(["Recent chats · repo"]);
   expect(rowsOf(none).map((x) => x.key)).toEqual(["o1"]);
+});
+
+test("PROJECT VIEW (D1819): a folder's own chats, then its projects, each capped by its own See more", () => {
+  const at = (id: string, project: string, last_active = 200) => chat(id, { project, target: project, last_active });
+  const own = ["a", "b", "c", "d", "e", "f"].map((id) => at(id, "/repo"));
+  const app = ["p1", "p2", "p3", "p4", "p5", "p6"].map((id) => at(id, "/repo/apps/pin"));
+  const recent = [...own, ...app, at("q", "/repo/lib", 100)];
+  const list = (file: string, rows: Task[]) => (
+    <Lists file={file} recent={rows} artifacts={[]} onOpen={() => {}} onNavigate={(url) => went.push(url)} />
+  );
+  const went: string[] = [];
+  const r = mount(list("/repo", recent));
+  const json = () => r.toJSON() as unknown as Json;
+  expect(all(json(), "c-head").map((n) => text(n))).toEqual(["Recent chats · repo", "pin/apps", "lib"]);
+  expect(all(json(), "tasks-group-more").map((n) => text(n))).toEqual(["See more", "See more"]);
+
+  // One section's See more opens that one, and holds through a refresh.
+  act(() => (all(json(), "tasks-group-more")[1]!.props as { onClick: () => void }).onClick());
+  act(() => r.update(list("/repo", [...recent])));
+  expect(rowsOf(r).map((x) => x.key)).toEqual(["a", "b", "c", "d", "e", "p1", "p2", "p3", "p4", "p5", "p6", "q"]);
+
+  // The heading is the folder's door, its full path in the hint.
+  const door = all(json(), "c-head-door")[0]!.props as { href: string; "data-hint": string; onClick: (e: unknown) => void };
+  expect(door["data-hint"]).toBe("/repo/apps/pin");
+  act(() => door.onClick({ button: 0, preventDefault: () => {} }));
+  expect(went).toEqual([door.href]);
+
+  // Another place starts capped again.
+  act(() => r.update(list("/repo/apps/pin", app)));
+  expect(all(json(), "c-head").map((n) => text(n))).toEqual(["Recent chats · pin"]);
+  expect(rowsOf(r).length).toBe(5);
+});
+
+test("PROJECT VIEW: a folder whose chats are all archived draws no Recent list", () => {
+  const r = mount(
+    <Lists file="/repo" recent={[chat("z", { target: "/repo", status: "archived" })]} artifacts={[]} onOpen={() => {}} />,
+  );
+  expect(all(r.toJSON() as unknown as Json, "c-head")).toEqual([]);
+  expect(rowsOf(r)).toEqual([]);
 });
 
 test("only starred rows on the pane: Recent lists them, no Favourites heading", () => {

@@ -13801,11 +13801,18 @@ off side.
   query changes from outside it (a ring, Back), never on its own writes. Its
   composer is the full card always — it never folds to the idle line, with
   the keyboard in it or not (D1558) — so switching tasks or clicking into a
-  tab never resizes the transcript above it. With no session on the active
-  tab's own target, its Recent chats are the rail's two sections: the open
-  file's chats (five, then "See more") then its folder's others, or the
-  selected node's then the canvas's (each "Recent chats · <name>"); a folder, an app page
-  and a whole canvas keep one list (D1682).
+  tab never resizes the transcript above it. With no session, its
+  Recent chats are a project view (D1819), as in every Claude home and the
+  New task card's landing: on the active tab's own target, the open file's or
+  the selected node's chats first (D1682); then the folder's or canvas's own,
+  each headed "Recent chats · <name>"; then one section per folder below it
+  that is some chat's project, headed by its name and its parent's path from
+  here ("app2 /Fused/apps"; the name alone for a direct child and inside a
+  browser profile), a door to that folder. A section shows five chats, then
+  "See more"; past eight projects, "See more projects". Rows are in the Tasks
+  page's order, the projects in the order of their top rows; archived chats
+  are left out of all but the file's or node's section, and an empty section
+  is not drawn.
 - **WS-19 The other view.** Mode: the file drawn in that mode, its head the
   hide and a title at the task head's height. (Bots was one until it became
   a tab, WS-50.)
