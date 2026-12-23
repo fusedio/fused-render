@@ -246,6 +246,25 @@ def listen(language):
         listener.hear(position, np.frombuffer(pcm, dtype="<i2").astype(np.float32) / 32768)
 
 
+def _imports():
+    """All that a download loads, before a thread blocks in a read of stdin:
+    on Windows that can deadlock the loading of a DLL. huggingface_hub loads
+    its parts on first use, so they are named one by one."""
+    import encodings.idna  # noqa: F401 - loaded by the first connection
+
+    import huggingface_hub.file_download  # noqa: F401
+    import huggingface_hub.hf_api  # noqa: F401
+    import psutil  # noqa: F401
+    from huggingface_hub import HfApi, hf_hub_download, snapshot_download  # noqa: F401
+
+    import worker_base  # noqa: F401
+
+    try:
+        import hf_xet  # noqa: F401 - its native downloader, where it has one
+    except ImportError:
+        pass
+
+
 def _die_with_parent():
     """`fetch` hears nothing, so stdin closing means the app has gone."""
     def wait():
@@ -262,12 +281,7 @@ def main(argv):
     try:
         command, language = argv[1], json.loads(argv[2])["language"]
         if command == "fetch":
-            # Every import before the thread below: on Windows a thread blocked
-            # in a read of stdin can deadlock the loading of a DLL.
-            import huggingface_hub  # noqa: F401
-            import psutil  # noqa: F401
-            import worker_base  # noqa: F401
-
+            _imports()
             _die_with_parent()
             fetch(language)
         else:

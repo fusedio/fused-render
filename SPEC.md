@@ -16090,7 +16090,9 @@ nothing of this section is drawn.
   for the model, and turning Listen off stops either at once. Speech
   meanwhile is kept 30 s at most, in memory. Offline, a full disk or a failed
   install is one plain "Can't listen" line, for the whole tab: a channel that
-  fails to start ends the other too, and nothing is painted over it. Turned
+  fails to start ends the other too; the words being heard are written, then
+  nothing more is, captions included, and nothing is painted over it. A
+  microphone whose engine stops later is let go, and the line says so. Turned
   off, the engine has 5 s to give the last words it heard, then it is killed;
   no line is taken after that, and the Browser switch going off meanwhile
   ends it at once. One function says whether a

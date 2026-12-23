@@ -86,6 +86,8 @@ def test_the_test_override_forces_the_local_engine(machine, monkeypatch):
 
 
 class _Engine:
+    problem = staticmethod(lambda: None)
+
     def __init__(self, *args):
         self.on_state, self.started = args[1], False
 
@@ -110,6 +112,27 @@ def test_a_mac_without_the_helper_builds_it_at_start_or_falls_back_and_says_so_o
     assert told == ([] if built else [("installing", bl.FALLBACK_LINE)])
     if not built:
         assert len(builds) == 1   # tried once a run
+
+
+def test_a_checkout_that_can_only_build_apples_helper_may_listen_until_it_failed_to(machine, monkeypatch):
+    from fused_render import envinstall
+
+    machine("Darwin", "arm64", "26.1")
+    monkeypatch.setattr(host, "helper_on_disk", lambda: None)
+    monkeypatch.setattr(envinstall, "uv_bin", lambda: None)
+    monkeypatch.setattr(envinstall, "venv_dir_for", lambda folder: "/nowhere")
+    swiftc = {"path": "/usr/bin/swiftc"}
+    monkeypatch.setattr(host.shutil, "which", lambda name: swiftc["path"])
+    monkeypatch.delenv(host.HELPER_ENV, raising=False)
+    assert bl.FACTORIES["recognizer"].problem() is None
+    monkeypatch.setattr(host, "helper_path", lambda problems=None: None)
+    told = []
+    bl.FACTORIES["recognizer"](lambda *a: None, lambda *a: told.append(a)).start()
+    assert told == [("error", local.problem())]
+    assert "cannot be installed" in bl.FACTORIES["recognizer"].problem()
+    monkeypatch.setattr(bl, "_HELPER", {"missing": False})
+    swiftc["path"] = None
+    assert "cannot be installed" in bl.FACTORIES["recognizer"].problem()
 
 
 @pytest.mark.parametrize("system, arch, macos", [
@@ -145,6 +168,7 @@ def test_asking_whether_a_machine_can_transcribe_does_nothing_else(machine, monk
     monkeypatch.setattr(envinstall, "start", never)
     monkeypatch.setattr(envinstall, "is_installed", never)
     monkeypatch.setattr(host, "_dev_build", never)
+    monkeypatch.setattr(host.shutil, "which", lambda name: None)
     said = [bl.FACTORIES["recognizer"].problem() for _ in range(2)]
     monkeypatch.undo()
     assert said[0] == said[1] and (said[0] is None) is (uv is not None and arch != "riscv64")
@@ -461,7 +485,7 @@ def test_the_tab_shows_the_engines_own_line(monkeypatch):
     told = []
     session = bl.Session.__new__(bl.Session)
     session._closed, session.state, session.detail = False, bl.STARTING, None
-    session._set = lambda state, detail: told.append((state, detail))
+    session._set = lambda state, detail, starting: told.append((state, detail))
     session._rec_state(bl.WHO_TAB, "installing", "English speech model: 40% of 71 MB")
     session._rec_state(bl.WHO_TAB, "installing", None)
     assert "40%" in told[0][1] and "Apple" in told[1][1]
@@ -517,6 +541,46 @@ def test_the_server_going_ends_workers_and_the_install(stub, monkeypatch):
     supervisor.unload_all()
     assert "k" in cancelled
     assert _until(lambda: proc.poll() is not None and not local._LIVE and local._installing is None)
+
+
+def test_a_quit_while_the_install_is_being_started_still_ends_it(stub, monkeypatch):
+    from fused_render import envinstall
+
+    starting, cancelled = threading.Event(), []
+
+    def start(folder, **k):
+        starting.set()
+        time.sleep(0.5)
+        return {"key": "k", "claimed": True}
+
+    monkeypatch.setattr(envinstall, "is_installed", lambda folder: False)
+    monkeypatch.setattr(envinstall, "start", start)
+    monkeypatch.setattr(envinstall, "progress", lambda key: {"done": False})
+    monkeypatch.setattr(envinstall, "cancel", lambda key: cancelled.append(key) or True)
+    stub().start()
+    assert starting.wait(5)
+    local.shutdown()
+    assert cancelled   # before `shutdown` returns: the process may be gone next
+
+
+def _claimed_by(monkeypatch, pid, alive=True):
+    from fused_render import envinstall
+
+    monkeypatch.setattr(envinstall, "_claim_token", lambda key: None if pid is None else b"%d 1.0\n" % pid)
+    monkeypatch.setattr(envinstall, "_pid_alive", lambda p: alive)
+    return envinstall
+
+
+def test_whose_install_it_is(monkeypatch):
+    other = os.getpid() + 1
+    env = _claimed_by(monkeypatch, other, alive=False)
+    assert local._ours(env, "k", False)                # left by a killed server: ours now
+    assert local._ours(_claimed_by(monkeypatch, os.getpid()), "k", False)
+    assert not local._ours(_claimed_by(monkeypatch, other), "k", False)   # another running app's
+    env = _claimed_by(monkeypatch, os.getpid())
+    assert not local._ours(env, env.PYTHON_BOOTSTRAP_KEY, False)          # a page here may wait for it
+    assert local._ours(env, env.PYTHON_BOOTSTRAP_KEY, True)
+    assert not local._ours(_claimed_by(monkeypatch, None), "k", False)
 
 
 # ---- a whole session on the engine ------------------------------------------------------
@@ -618,6 +682,87 @@ def test_the_preference_going_off_reaches_a_session_that_is_still_ending(session
     assert _offs(events)[-1]["hard"] is True and s.test_text() == text
 
 
+@pytest.mark.parametrize("hard", [True, False])
+def test_the_preference_going_off_reaches_a_session_in_the_middle_of_closing(session, hard):
+    """`close` can wait seconds for the main thread: the session is not out of
+    reach meanwhile."""
+    s, events = session("late")
+    assert _until(lambda: s.state == bl.LISTENING)
+    _Source.made[0].feed(b"\x01\x00" * 1600)
+    assert _until(lambda: "line 2" in s.test_text())
+    procs = [r._proc for r in s._recs.values()]
+    inside, go_on = threading.Event(), threading.Event()
+    _Source.made[0].stop = lambda: (inside.set(), go_on.wait(10))   # close() is stuck here
+    closing = threading.Thread(target=s.test_stop)
+    closing.start()
+    try:
+        assert inside.wait(5)
+        s.test_on["v"] = not hard
+        bl.stop_if_disabled()
+        if hard:
+            text = s.test_text()
+            assert _until(lambda: all(p.poll() is not None for p in procs), 2)
+            assert s.test_text() == text
+        else:
+            assert procs[0].poll() is None
+    finally:
+        go_on.set()
+        closing.join(10)
+    assert _until(lambda: _offs(events), 8) and _offs(events)[-1]["hard"] is hard and not bl._ENDING
+
+
+def test_cant_listen_writes_the_words_being_heard_and_then_nothing(session):
+    s, events = session("ok")
+    assert _until(lambda: s.state == bl.LISTENING)
+    _Source.made[0].feed(b"\x01\x00" * 1600)
+    assert _until(lambda: "hello wor" in str(s.partial))
+    s._rec_state(bl.WHO_TAB, "error", "The speech engine quit.")
+    text = s.test_text()
+    assert s.state == bl.ERROR and text.count("hello wor") == 1
+    s._audio_text_at = 0.0   # the audio has been silent for long: captions would be the transcript
+    s._captions([{"who": "Ada", "text": "a caption", "final": True}, {"who": "Ada", "text": "half", "final": False}])
+    s._on_speakers({"joined": [[time.time(), "Ada"]], "left": [], "tl": []})
+    s.screen_changed(time.time())
+    assert s.screen_read("a slide") is None
+    bl.note_line("w1", "Answered for you")
+    s._segment(bl.WHO_TAB, 5.0, 6.0, "more", True)
+    assert s.test_text() == text and not s.partial and s._captions_at == 0.0
+    s.test_stop()
+    assert _until(lambda: _offs(events)) and s.test_text() == text
+
+
+def test_no_screen_line_lands_after_stop_returned(session, monkeypatch):
+    s, _events = session("ok")
+    assert _until(lambda: s.state == bl.LISTENING)
+    write, writing, go_on = s._write, threading.Event(), threading.Event()
+
+    def slow(seg):
+        writing.set()
+        go_on.wait(0.5)
+        write(seg)
+
+    s._write = slow
+    line = threading.Thread(target=lambda: s.screen_read("a slide"))
+    line.start()
+    assert writing.wait(5)
+    s.test_stop()   # waits for the line under way, and lets no other in
+    assert "a slide" in s.test_text()   # already, not a moment later
+    line.join(5)
+    s.screen_changed(time.time())
+    assert s.screen_read("another") is None
+    assert "another" not in s.test_text() and "screen changed" not in s.test_text()
+
+
+def test_a_microphone_whose_engine_dies_is_let_go(session):
+    s, _events = session("ok")
+    _Source.made[1].feed(b"\x01\x00" * 1600)
+    assert _until(lambda: s.state == bl.LISTENING and bl.WHO_MIC in s.partial)
+    s._recs[bl.WHO_MIC]._proc.kill()
+    assert _until(lambda: _Source.made[1].stopped)
+    assert _until(lambda: s.detail and s.detail.startswith("Your microphone is off: The speech engine quit")), (s.state, s.detail)
+    assert s.state == bl.LISTENING and not _Source.made[0].stopped and s.live()["you_on"] is False
+
+
 @pytest.mark.parametrize("first", ["tab", "mic"])
 def test_a_failed_setup_is_never_painted_over_by_the_other_channel(session, monkeypatch, first):
     """The tab's download fails, the microphone's then works (or the other
@@ -651,7 +796,7 @@ def test_a_failed_setup_is_never_painted_over_by_the_other_channel(session, monk
     assert s.state == bl.ERROR and s.detail.startswith(local.NO_MODEL)
     after = [e["state"] for e in events if e["type"] == "state"]
     assert bl.LISTENING not in after and after[-1] == bl.ERROR
-    assert all(r._proc is None for r in recs) and _Source.made[1:][0].stopped
+    assert all(r._proc is None for r in recs) and _Source.made[1].stopped and not _Source.made[0].stopped
     # Late words of any kind change nothing either.
     s._rec_state(bl.WHO_MIC, "installing", "again")
     s._rec_state(bl.WHO_MIC, "ready", None)
@@ -663,17 +808,26 @@ def test_a_failed_setup_is_never_painted_over_by_the_other_channel(session, monk
 # ---- privacy -----------------------------------------------------------------------------
 
 
-def test_no_sound_or_words_reach_a_log_a_process_line_or_a_file(monkeypatch, tmp_path, caplog, capfd):
+def test_no_sound_or_words_reach_a_log_a_process_line_or_a_file(session, monkeypatch, tmp_path, caplog, capfd):
     """Marked sound and marked words through a full run, a failure, a crash
-    and a kill: they are nowhere but in the callbacks."""
+    and a kill, then a whole session: they are nowhere but in the callbacks
+    and the person's transcript file."""
     import base64
+    import tempfile
 
     from fused_render import envinstall
 
     home = tmp_path / "home"
     home.mkdir()
-    for name in ("HOME", "FUSED_RENDER_HOME", "HF_HOME", "TMPDIR"):
+    for name in ("HOME", "FUSED_RENDER_HOME", "FUSED_RENDER_DIR", "HF_HOME"):
         monkeypatch.setenv(name, str(home))
+    temp, cwd = tmp_path / "temp", tmp_path / "cwd"
+    temp.mkdir()
+    cwd.mkdir()
+    for name in ("TMPDIR", "TEMP", "TMP"):
+        monkeypatch.setenv(name, str(temp))
+    monkeypatch.setattr(tempfile, "tempdir", None)
+    monkeypatch.chdir(cwd)
     seen = tmp_path / "seen"   # what the worker was started with; outside the home
     script = tmp_path / "worker.py"
     script.write_text('''
@@ -711,13 +865,22 @@ out(type="done", ok=True)
         rec.wait(10)
         assert not rec._thread.is_alive() and not rec._waiting
         assert not any("zebra" in str(d) for _st, d in states)
+    monkeypatch.setattr(local, "_command", lambda py, cmd, lang: [py, "-u", str(script), cmd, "full"])
+    s, events = session("ok")
+    assert _until(lambda: s.state == bl.LISTENING)
+    for src in _Source.made:
+        src.feed(mark * 400)
+    assert _until(lambda: "zebra" in s.test_text())   # the one file that is theirs
+    s.test_stop()
+    assert _until(lambda: _offs(events))
     marks = [b"zebra", mark, mark.hex().encode(), base64.b64encode(mark * 3)[:16], repr(list(mark))[1:-1].encode()]
     logged = "\n".join("%s %r %s" % (r.getMessage(), r.args, r.exc_text) for r in caplog.records)
     printed = capfd.readouterr()
     places = {"log": logged, "stdout": printed.out, "stderr": printed.err, "argv and environment": seen.read_text()}
     assert "listen" in logged   # the failure did log its type
-    for path in home.rglob("*"):
-        if path.is_file():
+    transcript = tmp_path / "calls" / "call.md"
+    for path in tmp_path.rglob("*"):   # home, temp, the working folder and beside them
+        if path.is_file() and path not in (transcript, script):
             places[str(path)] = path.read_bytes().decode("latin-1")
     for place, text in places.items():
         assert not [m for m in marks if m in text.encode("latin-1", "replace")], place
