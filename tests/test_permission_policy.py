@@ -964,3 +964,32 @@ def test_find_exec_still_reads_the_code_from_the_working_folder(cwd, tmp_path):
     (tmp_path / "task.py").write_text("print('TASK_MARK')\n")
     d, shown = _seen_by_model(cwd, "find sub -name marker -exec python task.py \;")
     assert shown and "TASK_MARK" in shown[0], d
+
+
+@pytest.mark.parametrize("command", [
+    "/usr/../tmp/x/setsid echo hi", "/usr/bin/../../tmp/x/env rm f",
+])
+def test_a_dotdot_path_out_of_the_system_folders_is_not_a_system_program(cwd, command):
+    _unseen(cwd, command)
+
+
+@pytest.mark.parametrize("command", ["/usr/bin/../bin/env echo hello", "/usr/bin/./setsid echo hello"])
+def test_a_dotdot_path_that_stays_in_the_system_folders_is_still_peeled(cwd, command):
+    d, _ = _seen_by_model(cwd, command)
+    assert d.get("unseen") is None, (command, d)
+
+
+def test_a_relative_path_into_the_system_folders_resolves_against_the_cwd(cwd):
+    up = "../" * os.path.realpath(cwd).count("/")
+    d, _ = _seen_by_model(cwd, up + "usr/bin/env echo hello")
+    assert d.get("unseen") is None, d
+
+
+def test_a_symlink_in_a_system_style_folder_to_a_non_system_program_is_unseen(tmp_path, monkeypatch):
+    real = tmp_path / "real"
+    real.mkdir()
+    (real / "setsid").write_text("#!/bin/sh\nrm -rf x\n")
+    link = tmp_path / "usr"
+    link.symlink_to(real)
+    monkeypatch.setattr(pp, "_SYSTEM_DIRS", (str(tmp_path / "usr") + "/",))
+    _unseen(str(tmp_path), "%s/setsid echo hi" % link)
