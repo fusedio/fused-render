@@ -3,6 +3,7 @@ import { expect, test } from "bun:test";
 
 import type { BrowserProfile } from "@platform/lib/api";
 import {
+  siteDeleteAsk,
   browserDirOf,
   isBrowserDir,
   isSiteName,
@@ -58,6 +59,18 @@ test("a profile is a listed, present, direct child of the browser folder", () =>
   expect(profileOfSiteFile(`${FUSED}/browser/Work/x.com.fusedsite`, FUSED, list)?.name).toBe("Work");
   expect(profileOfSiteFile(`${FUSED}/notes/x.com.fusedsite`, FUSED, list)).toBeNull();
   expect(profileOfSiteFile(`${FUSED}/browser/Work/x.md`, FUSED, list)).toBeNull();
+});
+
+test("deleting a site asks, saying what goes; anything else is not asked", () => {
+  const row = (path: string, isDir = false) => ({ path, name: path.slice(path.lastIndexOf("/") + 1), isDir });
+  const site = row("/ws/browser/Personal/reddit.com.fusedsite");
+  expect(siteDeleteAsk([site])).toEqual({
+    title: "Delete reddit.com?",
+    message: "Its history in Personal and its links to chats go to the Trash.",
+  });
+  expect(siteDeleteAsk([row("/ws/reddit.com.fusedsite")])?.message).toBe("Its history and its links to chats go to the Trash.");
+  expect(siteDeleteAsk([site, row("/ws/browser/Personal/a.txt")])?.title).toBe("Delete 2 items?");
+  expect(siteDeleteAsk([row("/ws/a.txt"), row("/ws/browser", true)])).toBeNull();
 });
 
 test("opening a site goes to its last page, else its front page, else nowhere", () => {
