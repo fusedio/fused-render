@@ -1427,7 +1427,7 @@ describe("follow-ups (T:16024, D687)", () => {
     made.controller.deniedRisk("t1", (r) => reads.push(r));
     for (let i = 0; i < 40 && !reads.some((r) => r.severity); i++) await new Promise((r) => setTimeout(r, 50));
     expect(reads.map((r) => r.failed ?? false)).not.toContain(true);
-    expect(reads.at(-1)!.severity).toBe("high");
+    expect(reads[reads.length - 1]!.severity).toBe("high");
   });
 
   test("allowDenied into a live run goes out as a follow-up, and the composer never sees the words", async () => {
