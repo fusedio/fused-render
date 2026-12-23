@@ -129,49 +129,199 @@ DELETE_RULE = "deletes files git can't restore"
 _DELETERS = frozenset({"rm", "unlink", "shred", "truncate"})
 _EXEC_FLAGS = frozenset({"-exec", "-execdir", "-ok", "-okdir"})
 _VAR_WORD = re.compile(r"[A-Za-z_]\w*=")
+#: Words that open or close a compound command; the command they lead is the real one.
+_KEYWORDS = frozenset({"{", "}", "!", "then", "do", "else", "elif", "while", "until", "if", "builtin",
+                       "fi", "done", "esac"})
+#: Wrapper programs and their options, as (short flags, short flags that take a value,
+#: long flags, long flags that take a value). An option not listed makes the command unseen.
+_WRAPPERS = {
+    "env": ("i0v", "uC", ("ignore-environment", "null", "debug"), ("unset", "chdir")),
+    "time": ("pva", "fo", ("portability", "verbose", "append"), ("format", "output")),
+    "nohup": ("", "", (), ()),
+    "exec": ("cl", "a", (), ()),
+    "command": ("pvV", "", (), ()),
+    "nice": ("0123456789", "n", (), ("adjustment",)),
+    "timeout": ("v", "sk", ("foreground", "preserve-status", "verbose"), ("signal", "kill-after")),
+    "stdbuf": ("", "ioe", (), ("input", "output", "error")),
+    "setsid": ("cfw", "", ("ctty", "fork", "wait"), ()),
+    "flock": ("sxenuo", "wE", ("shared", "exclusive", "unlock", "nonblock", "nb", "no-fork"),
+              ("timeout", "wait", "conflict-exit-code")),
+    "ionice": ("t", "cn", ("ignore",), ("class", "classdata")),
+}
+#: Launchers that start the words after their options as a command.
+_XARGS = ("0rtpxo", "IiLlnPsdEa", ("null", "no-run-if-empty", "verbose", "interactive", "open-tty", "exit"),
+          ("max-args", "max-procs", "max-lines", "max-chars", "delimiter", "arg-file", "replace", "eof"))
+_WATCH = ("bcdegpqtvx", "n", ("beep", "color", "exec", "errexit", "no-title"), ("interval",))
+#: Programs that run another command in a way that is not followed here.
+_OPAQUE = frozenset({"parallel", "ssh", "strace", "ltrace", "systemd-run", "unshare", "nsenter", "chroot",
+                     "taskset", "chrt", "busybox", "script", "su", "runuser", "xvfb-run", "dbus-run-session",
+                     "gdb", "valgrind", "perf", "entr", "at", "batch", "pkexec", "uvx", "pipx", "just", "task",
+                     "rake", "tox", "nox", "poetry", "pdm", "hatch", "pipenv", "gradle", "mvn", "ninja"})
+_SHELL_C = re.compile(r"-[a-zA-Z]*c[a-zA-Z]*\Z")
 
 
-def _strip_wrappers(argv: list) -> list:
-    """`argv` without leading `VAR=value` words and wrapper programs (`env`, `time`, `timeout 5` ...)."""
-    argv = list(argv)
-    while True:
-        while argv and _VAR_WORD.match(argv[0]):
+def _opts(args: list, spec: tuple, tool: str) -> tuple:
+    """`(words after the options, {option: value})` for `tool`'s options as `spec` lists them.
+    An option `spec` does not list, or a value that is missing, raises `_Unseen`."""
+    short0, short1, long0, long1 = spec
+    given, i = {}, 0
+    while i < len(args):
+        arg = args[i]
+        if arg == "--":
+            i += 1
+            break
+        if not arg.startswith("-") or arg == "-":
+            break
+        if arg.startswith("--"):
+            name, eq, value = arg[2:].partition("=")
+            if name in long1:
+                if not eq:
+                    i += 1
+                    if i >= len(args):
+                        raise _Unseen("%s is missing an option's value" % tool)
+                    value = args[i]
+                given[name] = value
+            elif not (name in long0 and not eq):
+                raise _Unseen("%s is given an option that is not understood: %s" % (tool, arg[:40]))
+        else:
+            for j, ch in enumerate(arg[1:], 1):
+                if ch in short1:
+                    value = arg[j + 1:]
+                    if not value:
+                        i += 1
+                        if i >= len(args):
+                            raise _Unseen("%s is missing an option's value" % tool)
+                        value = args[i]
+                    given[ch] = value
+                    break
+                if ch not in short0:
+                    raise _Unseen("%s is given an option that is not understood: %s" % (tool, arg[:40]))
+        i += 1
+    return args[i:], given
+
+
+def _peel(argv: list) -> tuple:
+    """`(argv, assignments, folders)`: `argv` without leading `VAR=value` words, shell
+    keywords and wrapper programs (`env`, `nice -n 10`, `timeout 5` ...); the
+    assignments seen on the way; the folders an `env -C` names."""
+    argv, assigns, folders = list(argv), [], []
+    while argv:
+        if _VAR_WORD.match(argv[0]):
+            assigns.append(argv.pop(0))
+        elif argv[0] in _KEYWORDS:
             argv.pop(0)
-        if not argv or os.path.basename(argv[0]) not in _WRAPPERS:
-            return argv
-        wrapper = os.path.basename(argv.pop(0))
-        while argv and (argv[0].startswith("-") or _VAR_WORD.match(argv[0])):
-            argv.pop(0)
-        if wrapper == "timeout" and argv:
-            argv.pop(0)                              # the duration
+        elif os.path.basename(argv[0]) in _WRAPPERS:
+            name = os.path.basename(argv.pop(0))
+            argv, given = _opts(argv, _WRAPPERS[name], name)
+            folders += [given[k] for k in ("C", "chdir") if k in given]
+            if name in ("timeout", "flock") and argv:
+                argv.pop(0)                          # the duration, the lock file
+        else:
+            break
+    return argv, assigns, folders
+
+
+def _exec_commands(rest: list) -> list:
+    """The commands a `find` runs with `-exec` and its kin (each up to `;` or `+`)."""
+    out = []
+    for i, arg in enumerate(rest):
+        if arg in _EXEC_FLAGS:
+            cmd = []
+            for word in rest[i + 1:]:
+                if word in (";", "+"):
+                    break
+                cmd.append(word)
+            out.append(cmd)
+    return out
+
+
+def _shell_code(args: list) -> list:
+    """The inline commands a shell is given with `-c` (also bundled: `-xc`, `-ec`)."""
+    return [args[i + 1] for i, arg in enumerate(args[:-1]) if _SHELL_C.match(arg)]
+
+
+def _git_sub(args: list) -> tuple:
+    """`(sub-command, its arguments)` of a `git` call."""
+    i = 0
+    while i < len(args):
+        if args[i] in ("-C", "-c", "--git-dir", "--work-tree", "--namespace"):
+            i += 2
+        elif args[i].startswith("-"):
+            i += 1
+        else:
+            return args[i], args[i + 1:]
+    return "", []
+
+
+def _truncates(command: str) -> bool:
+    """A command that is only a redirection (`> f`, `: > f`, `true > f`, `cat /dev/null > f`) empties the file."""
+    try:
+        lexer = shlex.shlex(command.replace("\n", " ; "), posix=True, punctuation_chars=True)
+        lexer.whitespace_split = True
+        lexer.commenters = ""
+        tokens = list(lexer)
+    except ValueError:
+        return False
+    words, clobbers = [], False
+    for token in tokens + [";"]:
+        if token in _SEPARATORS:
+            if clobbers and words in ([], [":"], ["true"], ["false"], ["cat", "/dev/null"]):
+                return True
+            words, clobbers = [], False
+        elif token in (">", ">|"):
+            clobbers = True
+            words.append(None)
+        elif words and words[-1] is None:
+            words.pop()                              # the redirect's target
+        elif not all(ch in "<>&|" for ch in token):
+            words.append(token)
+    return False
+
+
+def _argv_deletes(argv: list, depth: int) -> bool:
+    try:
+        argv, _, _ = _peel(argv)
+    except _Unseen:
+        return False                                 # `_segment` reports an option it cannot parse
+    if not argv:
+        return False
+    name, rest = os.path.basename(argv[0]), argv[1:]
+    if name in _DELETERS:
+        return True
+    if name == "rsync":
+        return any(re.match(r"--(?:del\b|delete|remove-source-files)", a) for a in rest)
+    if name == "git":
+        sub, args = _git_sub(rest)
+        force = any(a == "--force" or (a.startswith("-") and not a.startswith("--") and "f" in a) for a in args)
+        return force and sub in ("clean", "rm")
+    if name == "find":
+        return "-delete" in rest or any(_argv_deletes(cmd, depth + 1) for cmd in _exec_commands(rest))
+    if name == "xargs":
+        try:
+            return _argv_deletes(_opts(rest, _XARGS, name)[0], depth + 1)
+        except _Unseen:
+            return False
+    if name in ("eval", "watch"):
+        if name == "watch":
+            try:
+                rest = _opts(rest, _WATCH, name)[0]
+            except _Unseen:
+                return False
+        return _deletes(" ".join(rest), depth + 1)
+    if name in _SHELLS:
+        return any(_deletes(code, depth + 1) for code in _shell_code(rest))
+    return False
 
 
 def _deletes(command: str, depth: int = 0) -> bool:
     """Whether any simple command in `command` removes or empties files: `rm`,
-    `unlink`, `shred`, `truncate`, `find -delete` / `-exec rm`, `xargs rm`, also
-    inside `bash -c '...'` and `eval`. Text it cannot take apart counts as yes."""
+    `unlink`, `shred`, `truncate`, `find -delete` / `-exec rm`, `xargs rm`,
+    `git clean -f`, `git rm -f`, `rsync --delete`, a bare `> file`, also behind
+    wrappers, shell keywords and inside `bash -c '...'` and `eval`. Text it
+    cannot take apart counts as yes."""
     if depth > _MAX_DEPTH:
         return True
-    for argv in _words(command):
-        argv = _strip_wrappers(argv)
-        if not argv:
-            continue
-        name, rest = os.path.basename(argv[0]), argv[1:]
-        if name in _DELETERS:
-            return True
-        if name == "find" and ("-delete" in rest or any(
-                rest[i] in _EXEC_FLAGS and os.path.basename(rest[i + 1]) in _DELETERS
-                for i in range(len(rest) - 1))):
-            return True
-        if name == "xargs" and any(os.path.basename(a) in _DELETERS for a in rest):
-            return True
-        if name == "eval" and _deletes(" ".join(rest), depth + 1):
-            return True
-        if name in _SHELLS:
-            for i, arg in enumerate(rest[:-1]):
-                if arg in ("-c", "-lc", "-ic", "-cl") and _deletes(rest[i + 1], depth + 1):
-                    return True
-    return False
+    return _truncates(command) or any(_argv_deletes(argv, depth) for argv in _words(command))
 
 
 def hard_ask(tool: str, tool_input: dict, cwd: str) -> str | None:
@@ -415,9 +565,8 @@ _INTERPRETERS = {
     "ruby": (("-r", "-I"), ("-e",)),
     "perl": (("-I", "-M"), ("-e", "-E")),
     "python": (("-W", "-X"), ("-c",)),
-    "shell": ((), ("-c", "-lc", "-ic", "-cl")),
+    "shell": (("-o", "+o", "-O", "+O", "--rcfile", "--init-file"), ("-c", "-lc", "-ic", "-cl")),
 }
-_WRAPPERS = frozenset({"env", "time", "nohup", "exec", "command", "nice", "timeout", "stdbuf"})
 _PKG_MANAGERS = frozenset({"npm", "pnpm", "yarn", "bun"})
 _PKG_SHORTHANDS = frozenset({"test", "t", "start", "stop", "restart", "build"})
 #: Options that run a package manager in a workspace, or in several at once: the
@@ -433,7 +582,11 @@ _LIFECYCLE = ("preinstall", "install", "postinstall", "prepare")
 #: Variables that change what code a program loads.
 _LOAD_ENV = re.compile(
     r"(?:PYTHON(?:STARTUP|PATH|HOME|USERBASE|INSPECT)|NODE_(?:OPTIONS|PATH)|LD_(?:PRELOAD|LIBRARY_PATH|AUDIT)"
-    r"|DYLD_\w+|RUBY(?:OPT|LIB)|PERL5(?:OPT|LIB)|BASH_ENV)\Z")
+    r"|DYLD_\w+|RUBY(?:OPT|LIB)|PERL5(?:OPT|LIB)|BASH_ENV|ENV|PATH|IFS"
+    # programs a tool starts for itself
+    r"|MAKEFILES|MAKEFLAGS|MFLAGS|GNUMAKEFLAGS|GIT_(?:EXTERNAL_DIFF|SSH|SSH_COMMAND|ASKPASS|PAGER|EDITOR"
+    r"|SEQUENCE_EDITOR|PROXY_COMMAND|CONFIG_\w+|EXEC_PATH|TEMPLATE_DIR)|SSH_ASKPASS|PAGER|EDITOR|VISUAL"
+    r"|BUN_\w+|(?i:npm_config_\w+|yarn_\w+))\Z")
 #: Interpreter -> flags whose value is a local file the program loads before its own code.
 _PRELOAD = {"node": ("-r", "--require", "--import", "--loader", "--experimental-loader"),
             "nodejs": ("-r", "--require", "--import", "--loader", "--experimental-loader"),
@@ -516,15 +669,16 @@ class _Seen:
             raise _Unseen("it runs a binary file: %s" % rel[:80]) from None
         return real, rel, text
 
-    def file(self, path: str, role: str = "file", shell=None) -> str:
+    def file(self, path: str, role: str = "file", shell=None, depth: int = 0) -> str:
         """Show a file. `shell` says it is run by a shell (None: by its shebang or name);
-        a shell body gets the hard command rules."""
+        a shell body is a command like any other: the hard rules judge it and what it
+        starts is resolved in turn."""
         real, rel, text = self.read(path)
         if real not in self.files:
             self.files.add(real)
             self.add("%s %s (%s)" % (role, rel, self.state(real)), text)
             if shell if shell is not None else _looks_shell(rel, text):
-                _body_rules(self, text)
+                _command(self, text, depth + 1)
         return text
 
     # -- git
@@ -786,7 +940,7 @@ def _interpreter(seen: _Seen, kind: str, args: list, depth: int) -> None:
     i = 0
     while i < len(args):
         arg = args[i]
-        if arg in inline:
+        if arg in inline or (kind == "shell" and _SHELL_C.match(arg)):
             if kind == "shell" and i + 1 < len(args):
                 _command(seen, args[i + 1], depth + 1)
             return                                  # inline code is in the command text
@@ -798,7 +952,7 @@ def _interpreter(seen: _Seen, kind: str, args: list, depth: int) -> None:
             base = module.replace(".", "/")
             for local in (base + ".py", base + "/__main__.py"):
                 if os.path.isfile(os.path.join(seen.cwd, local)):
-                    seen.file(local, "script", shell=False)
+                    seen.file(local, "script", shell=False, depth=depth)
                     break
             return
         flag, _, attached = arg.partition("=")
@@ -826,12 +980,16 @@ def _interpreter(seen: _Seen, kind: str, args: list, depth: int) -> None:
         if arg in takes_value:
             i += 2
             continue
-        if arg == "-":
+        if arg == "-" or (kind == "shell" and arg == "-s"):
+            if kind == "shell":
+                raise _Unseen("a shell is given its commands on stdin")
             return                                  # stdin: a heredoc, in the command text
         if not arg.startswith("-"):
-            seen.file(arg, "script", shell=(kind == "shell"))
+            seen.file(arg, "script", shell=(kind == "shell"), depth=depth)
             return
         i += 1
+    if kind == "shell":
+        raise _Unseen("a shell is given its commands on stdin")
 
 
 def _preload(seen: _Seen, kind: str, name: str) -> None:
@@ -880,7 +1038,7 @@ def _package_runner(seen: _Seen, tool: str, args: list, depth: int) -> None:
             return
         name = rest[0]
         if os.path.isfile(os.path.join(seen.cwd, name)) or (tool == "bun" and name.endswith(_JS_EXT)):
-            seen.file(name, "script")
+            seen.file(name, "script", depth=depth)
         else:
             _package_script(seen, name, depth)
     elif first == "test" and tool == "bun":
@@ -891,7 +1049,7 @@ def _package_runner(seen: _Seen, tool: str, args: list, depth: int) -> None:
         _package_script(seen, {"t": "test"}.get(first, first), depth)
     elif tool == "bun" and (first.endswith(_JS_EXT) or "/" in first
                             or os.path.isfile(os.path.join(seen.cwd, first))):
-        seen.file(first, "script")
+        seen.file(first, "script", depth=depth)
     elif (tool != "npm" and os.path.isfile(os.path.join(seen.cwd, "package.json"))
           and first in _package_scripts(seen)):
         _package_script(seen, first, depth)
@@ -901,13 +1059,11 @@ _MOVING_PROGRAMS = frozenset({"make", "gmake", "uv", "cargo", "go", "deno"})
 
 
 def _load_env(words: list) -> None:
-    """Raise when a `VAR=value` word sets a variable that changes what code a program loads."""
+    """Raise when a `VAR=value` word sets a variable that changes what code a program loads or starts."""
     for word in words:
         match = _VAR_WORD.match(word)
         if match and _LOAD_ENV.match(word[:match.end() - 1]):
             raise _Unseen("it sets %s, which changes what code is loaded" % word[:match.end() - 1])
-        if not match and not word.startswith("-") and os.path.basename(word) not in _WRAPPERS:
-            break
 
 
 def _cd(seen: _Seen, args: list) -> None:
@@ -920,11 +1076,28 @@ def _cd(seen: _Seen, args: list) -> None:
 
 
 def _segment(seen: _Seen, argv: list, depth: int) -> None:
-    _load_env(argv)
-    argv = _strip_wrappers(argv)
+    argv, assigns, folders = _peel(argv)
+    _load_env(assigns)
+    if any(not _is_cwd(seen, folder) for folder in folders):
+        seen.moved = "it changes folder first (env -C), so the code it runs cannot be located"
     if not argv:
         return
+    if "$" in argv[0]:
+        raise _Unseen("the command it runs is named by a variable")
     name, args = os.path.basename(argv[0]), argv[1:]
+    if name in _OPAQUE:
+        raise _Unseen("%s starts another command that is not read" % name)
+    if name == "eval":
+        return _command(seen, " ".join(args), depth + 1)
+    if name == "watch":
+        return _command(seen, " ".join(_opts(args, _WATCH, name)[0]), depth + 1)
+    if name == "xargs":
+        rest = _opts(args, _XARGS, name)[0]
+        return _segment(seen, rest, depth) if rest else None
+    if name == "find":
+        for cmd in _exec_commands(args):
+            _segment(seen, cmd, depth)
+        return
     if name in _PKG_MANAGERS or name in _MOVING_PROGRAMS or name in _TEST_RUNNERS:
         _moves(seen, name, args)
     if name in ("cd", "pushd", "popd", "chdir"):
@@ -939,11 +1112,11 @@ def _segment(seen: _Seen, argv: list, depth: int) -> None:
         _interpreter(seen, name, args, depth)
     elif name in ("source", "."):
         if args:
-            seen.file(args[0], "script", shell=True)
+            seen.file(args[0], "script", shell=True, depth=depth)
     elif name == "deno":
         words = _positionals(args)
         if words[:1] == ["run"] and len(words) > 1:
-            seen.file(words[1], "script", shell=False)
+            seen.file(words[1], "script", shell=False, depth=depth)
         elif words[:1] == ["task"]:
             raise _Unseen("deno tasks are not read")
     elif name in _PKG_MANAGERS:
@@ -956,7 +1129,7 @@ def _segment(seen: _Seen, argv: list, depth: int) -> None:
         if words[:1] == ["run"]:
             rest = words[1:]
             if rest and (rest[0].endswith(".py") or os.path.isfile(os.path.join(seen.cwd, rest[0]))):
-                seen.file(rest[0], "script")
+                seen.file(rest[0], "script", depth=depth)
             elif rest:
                 _segment(seen, rest, depth)
     elif name in ("make", "gmake"):
@@ -966,7 +1139,7 @@ def _segment(seen: _Seen, argv: list, depth: int) -> None:
     elif name in ("cargo", "go") and args[:1] == ["test"]:
         _tests(seen, name)
     elif "/" in argv[0] and not argv[0].startswith(_SYSTEM_DIRS):
-        seen.file(argv[0], "script")
+        seen.file(argv[0], "script", depth=depth)
 
 
 def _words(text: str) -> list:

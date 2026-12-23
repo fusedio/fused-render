@@ -778,3 +778,144 @@ def test_host_verdict_resolves_against_the_call_folder(tmp_path):
     assert d["action"] == "ask"
     # inside the gate folder the safe list still applies
     assert pp.host_verdict(run, "Bash", {"command": "ls", "_cwd": str(root / "sub")})["action"] == "allow"
+
+
+# --- fail-closed gaps: keywords, wrappers, launchers, nested code, runners, make, env, deletes ---
+def _unseen(cwd, command):
+    d, shown = _seen_by_model(cwd, command)
+    assert d["action"] == "ask" and d["why"] == "unassessed" and d["unseen"] and shown == [], (command, d)
+
+
+@pytest.mark.parametrize("command", [
+    "{ rm f.txt; }", "if true; then rm f.txt; fi", "for f in f.txt g.txt; do rm $f; done",
+    "while true; do rm f.txt; done", "! rm f.txt", "builtin eval rm f.txt",
+    "nice -n 10 rm f.txt", "env -u X rm f.txt", "timeout -s KILL 5 rm f.txt", "env -C sub rm f.txt",
+    "nohup nice -n 5 env -i rm f.txt", "setsid rm f.txt", "flock lock rm f.txt", "ionice -c 3 rm f.txt",
+    "watch rm f.txt", "watch -n 5 'rm f.txt'", "xargs -I{} rm {}", "find . -name f.txt -exec sh -c 'rm f.txt' ;",
+    "xargs sh -c 'rm f.txt'", "find . -exec nice rm {} ;", "xargs -0 -n1 env rm",
+    "git clean -fdx", "git clean -f", "git -C sub clean --force", "git rm -f f.txt", "rsync -a --delete a/ b/",
+    "rsync --delete-after a b", "> f.txt", ": > f.txt", "true > f.txt", "cat /dev/null > f.txt",
+    "bash -xc 'rm f.txt'", "sh -ec 'rm f.txt'",
+])
+def test_deletes_behind_keywords_wrappers_and_launchers_ask_by_rule(repo, command):
+    assert _asks_by_rule(repo, command), command
+
+
+@pytest.mark.parametrize("command", ["git clean -n", "git rm f.txt", "git status", "rsync -a a/ b/",
+                                     "echo hi >> f.txt", "echo x 2>&1", "ls > /dev/null"])
+def test_commands_near_the_new_delete_rules_do_not_trip_them(repo, command):
+    assert pp.hard_ask(*bash(command), str(repo)) is None
+
+
+@pytest.mark.parametrize("command", [
+    "{ ./leaf.sh; }", "if true; then ./leaf.sh; fi", "for f in a; do ./leaf.sh; done", "builtin source leaf.sh",
+    "nice -n 10 ./leaf.sh", "env -u X ./leaf.sh", "timeout -s KILL 5 ./leaf.sh", "setsid ./leaf.sh",
+    "flock lock ./leaf.sh", "ionice -c 3 ./leaf.sh", "xargs -I{} ./leaf.sh {}", "find . -name f.txt -exec ./leaf.sh {} ;",
+    "eval ./leaf.sh", "watch ./leaf.sh",
+])
+def test_code_behind_keywords_wrappers_and_launchers_is_resolved(cwd, tmp_path, command):
+    (tmp_path / "leaf.sh").write_text("echo LEAF_MARK\n")
+    d, shown = _seen_by_model(cwd, command)
+    assert shown and "LEAF_MARK" in shown[0], command
+
+
+def test_a_script_behind_a_keyword_that_deletes_asks_by_rule(cwd, tmp_path):
+    (tmp_path / "leaf.sh").write_text("rm -rf build\n")
+    for command in ("if true; then ./leaf.sh; fi", "setsid ./leaf.sh", "xargs -I{} ./leaf.sh {}"):
+        d, shown = _ask_rule(cwd, command)
+        assert d["why"] == "rule" and shown == [], command
+
+
+@pytest.mark.parametrize("command", [
+    "{ cd sub; make; }", "builtin cd sub && make", "env -C sub make", 'eval "cd sub; make"', "bash -c 'cd sub; make'",
+    "if true; then cd sub; fi; make", "nice -n 10 make -C sub",
+])
+def test_every_way_of_changing_folder_stops_code_resolution(cwd, tmp_path, command):
+    (tmp_path / "Makefile").write_text("all:\n\techo 1\n")
+    _unseen(cwd, command)
+
+
+@pytest.mark.parametrize("command", [
+    "nice --weird make", "env -S 'rm f' make", "timeout --nope 5 make", "flock -c x make", "nice -n",
+    "env -P /x make", "stdbuf -x make", "xargs --weird make", "parallel make ::: a", "ssh host make",
+    "strace -f make", "systemd-run make", "unshare -r make", "$CC x.c", "echo rm f | sh", "echo rm f | bash -s",
+])
+def test_a_wrapper_option_it_cannot_parse_or_an_opaque_launcher_is_unseen(cwd, tmp_path, command):
+    (tmp_path / "Makefile").write_text("all:\n\techo 1\n")
+    _unseen(cwd, command)
+
+
+def test_wrapper_options_with_values_are_skipped_before_the_command(cwd, tmp_path):
+    (tmp_path / "Makefile").write_text("all:\n\techo MK_MARK\n")
+    for command in ("nice -n 10 make", "env -u X make", "timeout -s KILL 5 make", "env -i A=1 make",
+                    "stdbuf -oL make", "ionice -c 3 -n 1 make", "nice -10 make"):
+        assert "MK_MARK" in _seen_by_model(cwd, command)[1][0], command
+
+
+def test_a_nested_shell_body_is_followed_into_what_it_runs(cwd, tmp_path):
+    (tmp_path / "build.sh").write_text("make clean\n./leaf.sh\nnpm run clean\n")
+    (tmp_path / "leaf.sh").write_text("echo LEAF_MARK\n")
+    (tmp_path / "Makefile").write_text("clean:\n\techo MK_MARK\n")
+    (tmp_path / "package.json").write_text('{"scripts": {"clean": "echo PKG_MARK"}}')
+    code = _seen_by_model(cwd, "./build.sh")[1][0]
+    assert "LEAF_MARK" in code and "MK_MARK" in code and "PKG_MARK" in code
+    (tmp_path / "leaf.sh").write_text("rm -rf build\n")
+    d, shown = _ask_rule(cwd, "./build.sh")
+    assert d["why"] == "rule" and shown == []
+    (tmp_path / "leaf.sh").write_text("cd sub\n./other.sh\n")
+    _unseen(cwd, "./build.sh")
+
+
+@pytest.mark.parametrize("command", [
+    "npm --loglevel error run clean", "npm --prefix . exec evil", "npm --prefix . run clean", "npm --weird test",
+    "npm run --loglevel error clean", "npm init evil", "npm version patch", "npm pack", "npm publish",
+    "npm rebuild", "npm explore x", "npm audit fix", "pnpm foo-unknown", "yarn dlx x",
+    "uvx evil", "uv tool run evil", "uv tool install evil", "pipx run evil", "uv run --weird x.py",
+    "poetry run evil", "just clean", "tox",
+])
+def test_package_runner_forms_that_may_run_unread_code_are_unseen(cwd, tmp_path, command):
+    (tmp_path / "package.json").write_text('{"scripts": {"clean": "echo C", "error": "echo E"}}')
+    (tmp_path / "x.py").write_text("print(1)\n")
+    _unseen(cwd, command)
+
+
+def test_package_runner_known_forms_still_resolve(cwd, tmp_path):
+    (tmp_path / "package.json").write_text('{"scripts": {"clean": "echo C_MARK"}}')
+    for command in ("npm run clean", "npm run --silent clean", "npm --silent run clean", "npm update", "npm ls",
+                    "npm run --if-present clean"):
+        d, shown = _seen_by_model(cwd, command)
+        assert d["action"] == "allow", command
+    assert "C_MARK" in _seen_by_model(cwd, "npm --silent run clean")[1][0]
+
+
+@pytest.mark.parametrize("makefile,command", [
+    ("all: $(OBJS)\n\techo A\na.o:\n\techo O\n", "make"),
+    ("foo: bar.txt\n\techo F\n%.txt:\n\techo P\n", "make foo"),
+    ("all: gone\n\techo A\n", "make"),
+    ("all: a*.o\n\techo A\n", "make"),
+    ("all: b | c\n\techo A\nb:\n\techo B\n", "make"),
+    ("all: x.o\n\techo A\n.c.o:\n\techo S\n", "make"),
+])
+def test_make_prerequisites_it_cannot_resolve_are_unseen(cwd, tmp_path, makefile, command):
+    (tmp_path / "Makefile").write_text(makefile)
+    _unseen(cwd, command)
+
+
+def test_make_prerequisites_that_are_files_or_rules_resolve(cwd, tmp_path):
+    (tmp_path / "Makefile").write_text("all: src.c b\n\techo A_MARK\nb:\n\techo B_MARK\n")
+    (tmp_path / "src.c").write_text("x\n")
+    code = _seen_by_model(cwd, "make")[1][0]
+    assert "A_MARK" in code and "B_MARK" in code
+
+
+@pytest.mark.parametrize("command", [
+    "MAKEFILES=evil.mk make", "MAKEFLAGS=-fevil.mk make", "GIT_EXTERNAL_DIFF=./leaf.sh git diff",
+    "GIT_SSH_COMMAND=./leaf.sh git fetch", "GIT_ASKPASS=./leaf.sh git pull", "npm_config_script_shell=./leaf.sh npm test",
+    "env -u X PYTHONSTARTUP=x.py python -c 1", "env -i PYTHONPATH=lib python x.py", "nice env PYTHONPATH=lib python x.py",
+    "env -u X -- NODE_OPTIONS=--require=./h.js node x.js", "PATH=./bin ls", "GIT_PAGER=./leaf.sh git log",
+    "export GIT_EXTERNAL_DIFF=./leaf.sh; git diff",
+])
+def test_variables_that_run_a_program_or_load_code_are_unseen(cwd, tmp_path, command):
+    (tmp_path / "Makefile").write_text("all:\n\techo 1\n")
+    (tmp_path / "package.json").write_text('{"scripts": {"test": "echo T"}}')
+    _unseen(cwd, command)
