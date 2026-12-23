@@ -3485,7 +3485,8 @@ function ChatBody(props: ChatBodyProps) {
    * panel, a home whose target IS the active tab's (`PanelHomeContext`, the
    * workspace host's) lists the rail's two sections: the open file's chats,
    * then its folder's; the selected node's, then the canvas's
-   * (claude-rail-lib `homeSplit`). The list reads the second pane's rows too
+   * (claude-rail-lib `homeSplit`). Every home lists the projects below its
+   * folder after that (D1819), so the list reads that whole folder's rows
    * (`also`); `recent` stays this target's own — the held draft, the landing
    * reads and the ready gate below are about the target, not the folder.
    */
@@ -3499,11 +3500,11 @@ function ChatBody(props: ChatBodyProps) {
     file,
     undefined,
     leftLive,
-    homeCut?.wide ?? null,
+    homeCut?.wide ?? file,
   );
   const recent = useMemo(
-    () => (homeCut && recentWide ? recentWide.filter((t) => taskInPane(t, file)) : recentWide),
-    [homeCut, recentWide, file],
+    () => recentWide?.filter((t) => taskInPane(t, file)) ?? null,
+    [recentWide, file],
   );
   /**
    * THE DRAFT THE LANDING COMPOSER HOLDS (Akshil, 2026-09-17).
@@ -5793,8 +5794,10 @@ function ChatBody(props: ChatBodyProps) {
   const onFillDraft = useCallback((task: Task) => {
     // AN UPCOMING TASK DRAFT IN THIS FOLDER IS HELD, NOT OPENED (Akshil,
     // 2026-09-17): it swaps into the composer, and the one that was there is
-    // saved back to the list by the composer's own key change.
-    if (isDraftTask(task) && task.draft_kind === "task" && task.draft_id) {
+    // saved back to the list by the composer's own key change. ONE OF ANOTHER
+    // FOLDER (a project below this one, D1819) opens its own card instead:
+    // held here, its Send would run in this folder.
+    if (isDraftTask(task) && task.draft_kind === "task" && task.draft_id && taskInPane(task, file)) {
       const key = taskDraftKey(task.draft_id);
       if (heldRef.current?.key === key) return;
       setHeld({ key, form: (task.form ?? null) as TaskDraftForm | null });
@@ -5802,7 +5805,7 @@ function ChatBody(props: ChatBodyProps) {
     }
     const href = draftHref(task);
     if (href) onNavigate(href);
-  }, [onNavigate]);
+  }, [onNavigate, file]);
 
   // T:16714 — one scroll to the tail after the turn has settled, which T runs
   // after the awaited pollLoop. `status` leaving "running" is that moment.
@@ -8661,7 +8664,8 @@ function ChatBody(props: ChatBodyProps) {
             {...(homeWeb ? (homeWeb.site ? { path: homeWeb.site } : {}) : file && !homeHistory ? { path: file } : {})}
             placeholder={homePlaceholderFor(homeWeb ? "page" : homeHistory ? "" : pane.noun, agentLabel(chatBackend))}
             recent={recent}
-            {...(homeCut ? { split: homeCut, splitRows: recentWide } : {})}
+            listed={recentWide}
+            split={homeCut}
             onOpenSession={onOpenSession}
             onFillDraft={onFillDraft}
             listsDisabled={ann.locked}

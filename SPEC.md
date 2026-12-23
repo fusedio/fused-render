@@ -13801,11 +13801,25 @@ off side.
   query changes from outside it (a ring, Back), never on its own writes. Its
   composer is the full card always — it never folds to the idle line, with
   the keyboard in it or not (D1558) — so switching tasks or clicking into a
-  tab never resizes the transcript above it. With no session on the active
-  tab's own target, its Recent chats are the rail's two sections: the open
-  file's chats (five, then "See more") then its folder's others, or the
-  selected node's then the canvas's (each "Recent chats · <name>"); a folder, an app page
-  and a whole canvas keep one list (D1682).
+  tab never resizes the transcript above it. With no session, its
+  Recent chats are a project view (D1819), as in every Claude home and the
+  New task card's landing: on the active tab's own target, the open file's or
+  the selected node's chats first (D1682); then the folder's or canvas's own,
+  each headed "Recent chats · <name>"; then one section per folder below it
+  that is some chat's project, under the Tasks page's own group heading, which
+  folds it: its name, its parent's path from here ("app2 /Fused/apps"; the
+  name alone for a direct child and inside a browser profile) and its count,
+  a door to the folder beside it while the pointer is on the section. A web
+  chat's project is its site (`reddit.com`, its door the site's tab; its
+  profile's name beside it from outside the profile); one with no site, or
+  still on the search page it began on, is the profile's own. A project
+  starts folded when it has had no activity for seven days and has nothing
+  running or waiting on the reader, archived chats aside; a fold made by hand holds while the place
+  is on screen. An open section shows five chats, then "See more", which
+  shows the rest in place; the place's own section, alone on the list, shows
+  all. Up and down walk the headings and the rows. Rows are in the Tasks
+  page's order, the projects in the order of their top rows; archived chats
+  come last and are counted, and an empty section is not drawn.
 - **WS-19 The other view.** Mode: the file drawn in that mode, its head the
   hide and a title at the task head's height. (Bots was one until it became
   a tab, WS-50.)

@@ -66,6 +66,21 @@ export function canonFsPath(p: string): string {
   return DRIVE_ABS.test(s) ? s.replace(/\\/g, "/") : s;
 }
 
+/** A folder as path TESTS spell it: canonical, no trailing slash. The root
+ *  stays "/", so it is never the "" that means no folder at all. */
+export function trimFsPath(p: string): string {
+  const s = canonFsPath(p);
+  return s.replace(/\/+$/, "") || (s ? "/" : "");
+}
+
+/** Is `path` strictly below the folder `dir`, at any depth? Whole segments: a
+ *  sibling that shares the prefix is not. */
+export function isBelowPath(path: string, dir: string): boolean {
+  const p = trimFsPath(path);
+  const d = trimFsPath(dir);
+  return !!d && p !== d && p.startsWith(d === "/" ? d : d + "/");
+}
+
 // An `s3://bucket/key` explorer LOCATION (platform/lib/remote.ts) — not a
 // filesystem path, and never to be handed to a local route. Defined here, in
 // the dependency-free codec module, because the codec itself needs it;

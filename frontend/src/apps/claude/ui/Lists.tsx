@@ -10,7 +10,7 @@
 // The counts ARE the state: `null` means the read has not answered yet, which
 // is NOT the same as zero — a skeleton is drawn into Recent while the sessions
 // read is in flight, and it has to be on screen to be a skeleton of anything.
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import "../styles/home.css";
 import {
   Tabs,
@@ -20,9 +20,9 @@ import {
 } from "@platform/shadcn/ui/tabs";
 import type { Task } from "@platform/lib/api";
 import { lastChatId, setLastChat, useLastChat } from "@platform/lib/last-chat";
-import { TaskRowItem } from "@shell/ScheduleTaskViews";
+import { GroupToggle, ICON_GROUP_LINK, TaskRowItem } from "@shell/ScheduleTaskViews";
 import { REVEAL_SEED, nextStop, scrollerOf, useRowFold } from "@platform/lib/row-fold";
-import { isDraftTask, taskHref, taskListKeys, upcomingEditEntry } from "@shell/tasks-lib";
+import { isDraftTask, opensElsewhere, taskHref, taskListKeys, tildePath, upcomingEditEntry } from "@shell/tasks-lib";
 import { useProjectQueueEnabled } from "../feature-flag";
 import type { Artifact } from "../protocol/artifacts";
 import { ArtifactRow } from "./ArtifactRow";
@@ -36,7 +36,14 @@ import {
   rememberedTab,
 } from "./lists-visibility";
 import { paneChatUrl, taskPane } from "./list-rows";
-import { splitHome, type HomeSplit } from "@shell/claude-rail/claude-rail-lib";
+import type { HomeSplit } from "@shell/claude-rail/claude-rail-lib";
+import { useNow } from "@platform/lib/clock";
+import { useHome } from "@platform/lib/home-path";
+import { useBrowserProfilesWhile } from "@platform/lib/browser-profiles";
+import { isSiteFile } from "@platform/lib/web-chat";
+import { navigateUrl, urlForFsPath } from "@platform/lib/router";
+import { workspaceHost } from "@platform/lib/workspace-bridge";
+import { drawnSections, mayNameProfile, recentSections, type DrawnSection, type SectionChoices } from "./recent-sections";
 import { SCHEDULE_URL } from "../sched/scheduled";
 import { noteQueueClaim, reloadRecentTasks, seedSessionTask } from "./useRecentTasks";
 import { Snapshots } from "./Snapshots";
@@ -50,10 +57,7 @@ export const LIST_LABELS: Record<ListName, string> = {
   snaps: "Claude snapshots",
 };
 
-/** The rows the panel home's first section shows before its "See more"
- *  (D1682; Akshil, 2026-12-14: "we show file associated first with a limit,
- *  and see more"). */
-export const SECTION_CAP = 5;
+const NO_CHOICES: SectionChoices = { more: new Set(), folds: new Map() };
 
 /** A row's tab stop: the stretched link, or the row itself when it opens in
  *  place (see `onRowKeys`). */
@@ -80,23 +84,81 @@ export function RecentSkeleton() {
   );
 }
 
+/** A PROJECT SECTION'S HEADING (D1819): the Tasks page's group heading, the
+ *  fold's button (chevron, name, path from here, count; the full path in the
+ *  hint). Beside it, shown as the Project view shows its +, the folder's door,
+ *  the place tag's own (claude-rail PlaceTags): a tab in a workspace, else a
+ *  hop. A site's is its site file's, which becomes its tab (SiteFileGate). */
+function ProjectHead({
+  id,
+  section,
+  disabled,
+  onToggle,
+  onNavigate,
+  onLeave,
+}: {
+  id: string;
+  section: DrawnSection;
+  disabled: boolean;
+  onToggle: () => void;
+  onNavigate?: ((url: string) => void) | undefined;
+  onLeave?: (() => void) | undefined;
+}) {
+  const home = useHome() ?? "";
+  const href = urlForFsPath(section.folder);
+  return (
+    <h3 className="tasks-group-head">
+      <span className="tasks-group-lead">
+        <GroupToggle
+          id={id}
+          open={section.open}
+          hint={section.place ?? tildePath(section.folder, home)}
+          label={section.label}
+          path={section.path}
+          count={section.rows.length}
+          onToggle={onToggle}
+        />
+        {!disabled && (
+          <a
+            className="tasks-group-add"
+            href={href}
+            data-hint={`Open ${section.label}`}
+            aria-label={`Open ${section.label}`}
+            onClick={(e) => {
+              if (opensElsewhere(e)) return;
+              e.preventDefault();
+              const ws = workspaceHost();
+              if (ws) {
+                onLeave?.();
+                ws.openPage(href, { newTab: true });
+              } else if (onNavigate) onNavigate(href);
+              else void navigateUrl(href, { isDir: !isSiteFile(section.folder) });
+            }}
+          >
+            {ICON_GROUP_LINK}
+          </a>
+        )}
+      </span>
+    </h3>
+  );
+}
+
 export interface ListsProps {
   file: string | null;
   /** The chats about this target, as TASKS — the Tasks page's own model, drawn
    *  in the Tasks page's own row (`TaskRowItem`, .claude-design/design.md §B).
-   *  Already narrowed to this pane and in the TASKS PAGE'S OWN order — status
-   *  lanes, drafts at a lane's head, time inside that (`useRecentTasks`, which
-   *  spends `sortForList`).
+   *  Already narrowed to this pane — a folder's with every project below it,
+   *  cut into sections here (`recentSections`, D1819) — and in the TASKS
+   *  PAGE'S OWN order: status lanes, drafts at a lane's head, time inside that
+   *  (`useRecentTasks`, which spends `sortForList`).
    *
    *  `null` = the listing has not answered; `[]` = it answered empty, which
    *  hides the section entirely — no heading, no empty state, no error
    *  (T:18452-18477). */
   recent: Task[] | null;
   /** THE PANEL HOME'S TWO SECTIONS (D1682; claude-rail-lib `homeSplit`):
-   *  `recent` is then the rows of both, and is cut into the narrow place's
-   *  (the open file's, the selected node's) — `SECTION_CAP` of them and a
-   *  "See more" — and the rest under the wide place's name. No row of the
-   *  narrow place: the rest, as one list. */
+   *  the narrow place's chats (the open file's, the selected node's) head the
+   *  list, the wide place's sections follow. */
   split?: HomeSplit | null;
   /** Every page published from this target's working directory
    *  (`useArtifacts`). Same `null` vs `[]` rule. */
@@ -117,6 +179,9 @@ export interface ListsProps {
    */
   onFillDraft?(task: Task): void;
   onNavigate?(url: string): void;
+  /** A card holding this list closes when a project heading's folder opens as
+   *  a tab under it (NewJobModal's landing). */
+  onLeave?(): void;
   disabled?: boolean;
 }
 
@@ -129,6 +194,7 @@ export function Lists({
   onOpen,
   onFillDraft,
   onNavigate,
+  onLeave,
   disabled,
 }: ListsProps) {
   /**
@@ -170,6 +236,29 @@ export function Lists({
     setListEl(el);
   }, []);
 
+  // ---- the sections (D1682, D1819) --------------------------------------------
+  // A folder's chats as the Tasks page's project view (`recentSections`), each
+  // section cut to its cap until its "See more" is pressed, an older
+  // project folded. What the reader opened or folded holds through every
+  // refresh, and goes with the place. `rows` is the list
+  // as drawn, top to bottom: what the fold and the arrow keys walk.
+  const now = useNow();
+  const asksProfiles = useMemo(() => recent !== null && mayNameProfile(recent), [recent]);
+  const profiles = useBrowserProfilesWhile(asksProfiles) ?? undefined;
+  const sections = useMemo(
+    () => (recent === null ? null : recentSections(recent, file, split, now, profiles)),
+    [recent, file, split, now, profiles],
+  );
+  const placeKey = `${file ?? ""}\n${split ? JSON.stringify(split.narrow) : ""}`;
+  const [chosen, setChosen] = useState({ place: placeKey, choices: NO_CHOICES });
+  const choices = chosen.place === placeKey ? chosen.choices : NO_CHOICES;
+  const choose = (next: Partial<SectionChoices>) => setChosen({ place: placeKey, choices: { ...choices, ...next } });
+  const headIds = useId();
+  // No spaces: `aria-labelledby` splits on them.
+  const headId = (s: DrawnSection) => `${headIds}-${encodeURIComponent(s.key)}`;
+  const cut = useMemo(() => (sections ? drawnSections(sections, choices) : null), [sections, choices]);
+  const rows = useMemo(() => (cut ? cut.flatMap((s) => s.shown) : recent), [cut, recent]);
+
   const timeline = snaps?.timeline;
   const snapsFailed = !!snaps?.failed;
   // `undefined` is "this target has no panel" (a folder) and reads as zero;
@@ -189,7 +278,7 @@ export function Lists({
   // how a list stays off the tab bar.
   const snapsOn = useAgent().caps.snapshots;
   const counts: ListCounts = {
-    recent: recent === null ? null : recent.length,
+    recent: recent === null ? null : sections ? sections.reduce((n, s) => n + s.rows.length, 0) : recent.length,
     artifacts: artifacts === null ? null : artifacts.length,
     snaps: snapsOn ? snapCount : 0,
     snapsFailed: snapsOn && snapsFailed,
@@ -227,25 +316,6 @@ export function Lists({
    * not. With the queue off every key is `task.key`, exactly as before.
    */
   const queueOn = useProjectQueueEnabled();
-
-  // ---- the two sections (D1682) ----------------------------------------------
-  // The narrow place's rows first, `SECTION_CAP` of them until "See more" is
-  // pressed — which holds for this home and narrowing only — then the rest.
-  // `rows` is the list as drawn, top to bottom: what the fold and the arrow
-  // keys walk. An empty first section is no section: the rest is the list.
-  const [moreFor, setMoreFor] = useState<string | null>(null);
-  const splitKey = split ? `${file ?? ""}\n${JSON.stringify(split.narrow)}` : null;
-  const sections = useMemo(() => {
-    if (!split || !recent) return null;
-    const cut = splitHome(recent, split);
-    return cut.ours.length ? cut : null;
-  }, [split, recent]);
-  const capped = sections !== null && moreFor !== splitKey && sections.ours.length > SECTION_CAP;
-  const oursShown = sections ? (capped ? SECTION_CAP : sections.ours.length) : 0;
-  const rows = useMemo(
-    () => (recent === null ? null : sections ? [...sections.ours.slice(0, oursShown), ...sections.rest] : recent),
-    [recent, sections, oursShown],
-  );
 
   const rowKeys = useMemo(() => taskListKeys(rows ?? [], queueOn), [rows, queueOn]);
 
@@ -447,8 +517,8 @@ export function Lists({
     };
   };
 
-  /** Up/Down walk the rows and Enter opens — a keyboard's copy of the pointer's
-   *  own reach down the list. */
+  /** Up/Down walk the project headings and the rows, top to bottom, and Enter
+   *  opens — a keyboard's copy of the pointer's own reach down the list. */
   const onRowKeys = (ev: React.KeyboardEvent<HTMLDivElement>) => {
     if (ev.key !== "ArrowDown" && ev.key !== "ArrowUp") return;
     // THE TAB STOP, WHICH IS NOT ALWAYS THE ROW. A task row that has somewhere
@@ -458,7 +528,8 @@ export function Lists({
     // per row, and the walk only starts from one of them — focus on a control
     // INSIDE a row (its Archive, its Run next) is that control's, as before.
     const active = document.activeElement as HTMLElement | null;
-    if (!active?.matches(ROW_STOP) || !ev.currentTarget.contains(active)) return;
+    const head = active?.matches(".tasks-group-toggle") ? active.id : null;
+    if (!active || (!head && !active.matches(ROW_STOP)) || !ev.currentTarget.contains(active)) return;
     // FROM THE ROWS' DATA, NOT THE DRAWN TAB STOPS (the fold, above). This used
     // to be a document-order query over the stops, which was the list's order
     // only while every row was drawn; a placeholder has no stop, so the query
@@ -468,13 +539,30 @@ export function Lists({
     // neither, and is passed by exactly as before.
     const node = active.closest(".tasks-node");
     const key = node ? fold.keyOf(node) : undefined;
-    const stops = (rows ?? []).flatMap((task, ix) => {
+    const all = rows ?? [];
+    const rowStops = all.flatMap((task, ix) => {
       const at = pressFor(task);
       return at.href !== null || at.onPress ? [ix] : [];
     });
-    const to = nextStop(stops, key === undefined ? -1 : rowKeys.indexOf(key), ev.key === "ArrowDown");
+    // The headings take the numbers past the rows', each before its own rows.
+    const heads = (cut ?? []).filter((s) => s.kind === "project").map(headId);
+    let from = 0;
+    const stops = !cut
+      ? rowStops
+      : cut.flatMap((s) => {
+          const start = from;
+          from += s.shown.length;
+          const own = rowStops.filter((ix) => ix >= start && ix < from);
+          return s.kind === "project" ? [all.length + heads.indexOf(headId(s)), ...own] : own;
+        });
+    const here = head ? all.length + heads.indexOf(head) : key === undefined ? -1 : rowKeys.indexOf(key);
+    const to = nextStop(stops, here, ev.key === "ArrowDown");
     if (to === null) return;
     ev.preventDefault();
+    if (to >= all.length) {
+      document.getElementById(heads[to - all.length]!)?.focus();
+      return;
+    }
     const toKey = rowKeys[to];
     if (toKey === undefined) return;
     const stop = fold.nodeOf(toKey)?.querySelector<HTMLElement>(ROW_STOP);
@@ -522,6 +610,8 @@ export function Lists({
     );
   };
 
+  // The flat index the next section starts at, in drawing order.
+  let flat = 0;
   const recentPanel = (
     <div
       ref={attachList}
@@ -532,42 +622,57 @@ export function Lists({
     >
       {rows === null ? (
         <RecentSkeleton />
-      ) : sections && split ? (
-        // THE TWO SECTIONS (D1682), each under its own heading as the lists
-        // stand under theirs — "Recent chats · <file or node>", then
-        // "Recent chats · <folder>" (Akshil, 2026-12-14), in the same frame of the same rows. "See more"
-        // is the Tasks page's capped section's own last row
-        // (`.tasks-group-more`); it shows the rest of the first section in
-        // place.
+      ) : cut ? (
+        // EACH SECTION UNDER ITS OWN HEADING, in the same frame of the same
+        // rows: "Recent chats · <name>" for the place's own (D1682), then the
+        // projects below it (D1819). "See more" is the Tasks page's capped
+        // section's own last row (`.tasks-group-more`), in place.
         <>
-          <div className="c-list-section">
-            <div className="c-head">
-              <span>{LIST_LABELS.recent} · {split.ours}</span>
-            </div>
-            <div className="tasks-list-frame">
-              {rows.slice(0, oursShown).map((task, ix) => rowAt(task, ix))}
-              {capped && (
-                <button
-                  type="button"
-                  className="tasks-group-more"
-                  aria-expanded={false}
-                  onClick={() => setMoreFor(splitKey)}
-                >
-                  See more
-                </button>
-              )}
-            </div>
-          </div>
-          {rows.length > oursShown && (
-            <div className="c-list-section">
-              <div className="c-head">
-                <span>{LIST_LABELS.recent} · {split.rest}</span>
-              </div>
+          {cut.map((s) => {
+            const from = flat;
+            flat += s.shown.length;
+            const frame = s.open && (
               <div className="tasks-list-frame">
-                {rows.slice(oursShown).map((task, i) => rowAt(task, oursShown + i))}
+                {s.shown.map((task, i) => rowAt(task, from + i))}
+                {s.more && (
+                  <button
+                    type="button"
+                    className="tasks-group-more"
+                    aria-expanded={false}
+                    onClick={() => choose({ more: new Set([...choices.more, s.key]) })}
+                  >
+                    See more
+                  </button>
+                )}
               </div>
-            </div>
-          )}
+            );
+            return s.kind === "project" ? (
+              <section
+                className="c-list-section tasks-group"
+                key={s.key}
+                aria-labelledby={headId(s)}
+                data-by="project"
+                data-collapsed={s.open ? "0" : "1"}
+              >
+                <ProjectHead
+                  id={headId(s)}
+                  section={s}
+                  disabled={!!disabled}
+                  onToggle={() => choose({ folds: new Map(choices.folds).set(s.key, !s.open) })}
+                  onNavigate={onNavigate}
+                  onLeave={onLeave}
+                />
+                {frame}
+              </section>
+            ) : (
+              <div className="c-list-section" key={s.key}>
+                <div className="c-head">
+                  <span>{LIST_LABELS.recent} · {s.label}</span>
+                </div>
+                {frame}
+              </div>
+            );
+          })}
         </>
       ) : (
         // The Tasks page's own frame around the Tasks page's own rows: the
@@ -697,7 +802,7 @@ export function Lists({
           .filter((name) => view.shown[name])
           .map((name) => (
             <div className="c-list-panel" key={name}>
-              {/* The two sections head themselves (D1682). */}
+              {/* The sections head themselves (D1682). */}
               {!(name === "recent" && sections) && (
                 <div className="c-head">
                   <span>{LIST_LABELS[name]}</span>

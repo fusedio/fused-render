@@ -70,6 +70,10 @@ describe("changeIsHere (T:18384)", () => {
     // "/pro" is not a parent of "/proj/app.py" — the separator matters.
     expect(changeIsHere("/pro", "/proj/app.py")).toBe(false);
     expect(changeIsHere(null, "/proj/app.py")).toBe(false);
+    // Either spelling of the same folder, and the root over everything.
+    expect(changeIsHere("C:\\proj\\", "C:/proj/apps/pin")).toBe(true);
+    expect(changeIsHere("/", "/proj/app.py")).toBe(true);
+    expect(changeIsHere("", "/proj/app.py")).toBe(false);
   });
 });
 
@@ -174,6 +178,27 @@ describe("subscribeTasks", () => {
     await settle();
     off();
     expect(reads).toBe(2); // the first load, plus the one the /proj row caused
+  });
+
+  test("a row in a project below `under` re-reads too (D1819); without `under` it does not", async () => {
+    const reads = async (under: string | null) => {
+      resetListingFeedForTests();
+      const e = env(
+        [
+          { generation: 1 },
+          { generation: 2, rows: [{ project: "/project-two" }] },
+          { generation: 3, rows: [{ project: "/proj/apps/pin" }] },
+        ],
+        [{ tasks: [row("a")] }],
+      );
+      let n = 0;
+      const off = subscribeTasks("/proj", (r) => void (r && n++), e, false, null, under);
+      await settle();
+      off();
+      return n;
+    };
+    expect(await reads(null)).toBe(1);
+    expect(await reads("/proj/")).toBe(2);
   });
 
   test("a `gone` key only counts when the list was showing it (T:18352)", async () => {
