@@ -954,6 +954,68 @@ def test_a_cancel_mid_call_frees_the_tab_and_the_call_ends_its_own_stretch(turns
     assert not drive._chat_busy("me", _time.monotonic())
 
 
+def test_the_next_turns_first_call_marks_the_tab_again(turns):
+    from fused_render import tasks_watch
+
+    owner, tab = turns
+    _over(tasks_watch, "me")                             # Stop mid-call
+    tab.unmark()                                         # it ends; its 4 s tail runs
+    tasks_watch.mark_running("me")
+    drive._Tab(owner, "w1", _main).mark("me")
+    assert owner.told[-1] == ("w1", True, "me", False) and owner.awake["w1"] is True
+
+
+def test_a_call_after_the_turns_end_holds_the_tab_while_it_works(turns):
+    from fused_render import tasks_watch
+
+    owner, tab = turns
+    tab.unmark()
+    _over(tasks_watch, "me")
+    late = drive._Tab(owner, "w1", _main)                # a background agent's call
+    late.mark("me")
+    assert owner.told[-1] == ("w1", True, "me", False) and drive._chat_busy("me", 1e12)
+    late.unmark()
+    assert drive._MARKS.expire(late.key, drive._MARKS._gen[late.key])   # its tail ran out
+    assert not drive._chat_busy("me", 1e12)
+
+
+def test_a_chat_marks_one_tab_at_a_time(turns):
+    owner, tab = turns
+    tab.unmark()
+    drive._Tab(owner, "w2", _main).mark("me")
+    assert owner.told[-2:] == [("w1", False, "me", True), ("w2", True, "me", False)]
+    assert owner.awake == {"w1": False, "w2": True}
+
+
+def test_an_off_that_lands_after_a_new_mark_does_nothing(turns):
+    owner, tab = turns
+    tab.unmark()
+    again = drive._Tab(owner, "w1", _main)
+
+    def late(fn):                                        # the main thread, busy with the new call first
+        again.mark("me")
+        return fn()
+
+    chat, ref, vid, _m = drive._MARKED[tab.key]
+    drive._MARKED[tab.key] = (chat, ref, vid, late)
+    drive._let_go("me")
+    assert owner.told[-1] == ("w1", True, "me", False) and owner.awake["w1"] is True
+
+
+def test_the_mark_keeps_no_closed_window_alive(turns):
+    import weakref
+
+    owner = _MarkedOwner([dict(_RAW[0])])
+    drive._Tab(owner, "w1", _main).mark("gone")
+    ref = weakref.ref(owner)
+    del owner
+    import gc
+
+    gc.collect()
+    assert ref() is None
+    drive._let_go("gone")
+
+
 def test_a_chat_waiting_on_a_card_keeps_its_tab(turns, monkeypatch):
     owner, tab = turns
     tab.unmark()
