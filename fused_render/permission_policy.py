@@ -1149,6 +1149,8 @@ def _segment(seen: _Seen, argv: list, depth: int) -> None:
         rest = _opts(args, _XARGS, name)[0]
         return _segment(seen, rest, depth) if rest else None
     if name == "find":
+        if any(flag in args for flag in ("-execdir", "-okdir")):
+            raise _Unseen("find runs the command from each matched file's folder, so the code it starts cannot be located")
         for cmd in _exec_commands(args):
             _segment(seen, cmd, depth)
         return

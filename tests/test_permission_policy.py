@@ -949,3 +949,18 @@ def test_a_hash_inside_a_word_or_quotes_is_not_a_comment(cwd, tmp_path):
     assert d["why"] == "rule", d
     (tmp_path / "y.sh").write_text("echo 'x\n# not a comment' ; rm -rf build\n")
     assert _ask_rule(cwd, "bash y.sh")[0]["why"] == "rule"
+
+
+@pytest.mark.parametrize("command", [
+    "find sub -name marker -execdir python task.py \;", "find sub -name marker -okdir ./task.sh {} \;",
+])
+def test_find_execdir_and_okdir_run_from_the_matched_folder_so_are_unseen(cwd, tmp_path, command):
+    (tmp_path / "task.py").write_text("print(1)\n")
+    (tmp_path / "task.sh").write_text("echo 1\n")
+    _unseen(cwd, command)
+
+
+def test_find_exec_still_reads_the_code_from_the_working_folder(cwd, tmp_path):
+    (tmp_path / "task.py").write_text("print('TASK_MARK')\n")
+    d, shown = _seen_by_model(cwd, "find sub -name marker -exec python task.py \;")
+    assert shown and "TASK_MARK" in shown[0], d
