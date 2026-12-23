@@ -15374,11 +15374,16 @@ nothing of this section is drawn.
   and opening a chat for its site put the site in Recents (the site as title,
   the profile as folder); a plain page visit never does. A chat's first note
   names the profile and the site, never the address or the page's text.
-  In the explorer a site's folder is a row with the site's letter tile;
-  pressing it, or any link to the folder, opens the site: a browser tab on its
-  last page where tabs are live, its card elsewhere. "Open folder" in its menu
-  lists its files (`?_mode=_listing`), never `.fused`. Its menus have no Rename and no
-  Duplicate; Delete sends the folder to the Trash.
+  In the file list a site's folder is a folder: the folder icon, the folder
+  rows' order and menu, and a click opens its files, never `.fused`. Its menu
+  adds "Open site" first (a browser tab on its last page, where tabs are live)
+  and "Open in default browser", and has no Rename and no Duplicate; the
+  folder's own page has the same menu, and shows the site card (site, last
+  page, Open, chats started there, recent pages) while it holds no files.
+  Everything that means the site opens the site: ⌘K "Sites", Recents, a Recent
+  chats heading, a web chat's tags; those links say `?_site=1`, and become a
+  browser tab where tabs are live, the folder elsewhere. Delete sends the
+  folder to the Trash.
   Before D1816 a site was one `<site>.fusedsite` file and every web chat
   worked in the profile folder. While the Browser is on, each profile pass
   turns such files into folders (when both are there the newer facts win and

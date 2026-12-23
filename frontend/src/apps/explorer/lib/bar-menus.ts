@@ -64,7 +64,8 @@ export function canRenameBase(dir: string, guard: RenameBaseGuard): boolean {
 //   appFile an app's entry page: its folder's app menu
 //   canvasFile a canvas folder's canvas.toml: its folder's canvas menu
 //   profile a browser profile's folder (lib/browser-entries, D1742)
-//   site    a web site's folder in a profile, or an old site file (D1742, D1816)
+//   site    an old site file, `<site key>.fusedsite` (D1742); a site's folder is
+//           plain, with the site's own rows first (D1816, `siteFolderRows`)
 export type EntryKind = "plain" | "app" | "canvas" | "file" | "appFile" | "canvasFile" | "profile" | "site";
 
 // The rows a surface hands `entryMenu`, by role. Every one optional: a surface
@@ -158,8 +159,7 @@ function relabel(rows: MenuEntry[] | undefined, label: string): MenuEntry[] | un
 // Workbench" leads there; its rows elsewhere keep it.
 //
 // BROWSER PROFILES AND SITES (D1742, SPEC BT-16; lib/browser-rows fills them):
-//   site    Open · Open in New Tab · Open in default browser · Open folder ·
-//           New task here |
+//   site    Open · Open in New Tab · Open in default browser · New task here |
 //           Copy link | Delete
 //   profile Open · New browser tab · Edit profile · Reveal in Finder |
 //           Delete profile…

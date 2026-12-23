@@ -296,17 +296,19 @@ def test_a_site_folder_says_so_to_the_explorer(client, env):
         rows = client.get("/api/fs/list", params={"path": profile["path"]}).json()["entries"]
         return {e["name"]: e.get("site") for e in rows if not e["name"].startswith(".")}
     assert flags() == {"google.com": True, "notes.org": None}
-    assert client.get("/api/fs/stat", params={"path": site}).json()["site"] is True
 
     def names(path):
         return [e["name"] for e in client.get("/api/fs/list", params={"path": path}).json()["entries"]]
     os.mkdir(os.path.join(own, ".fused"))
     assert ".fused" not in names(profile["path"]) and names(site) == [], "the app's own record is no row"
     assert names(own) == [".fused"], "nowhere else"
-    assert "site" not in client.get("/api/fs/stat", params={"path": own}).json()
+    # A recent site opens the site, whichever way its url was stored.
     from fused_render.shell import recents
     assert recents._local_exists(site) and not recents._local_exists(own)
+    view = "/explorer/view" + site
+    for url in (view, view + bp.SITE_DOOR):
+        assert recents._site_door({"url": url})["url"] == view + "?_site=1"
+    assert recents._site_door({"url": "/explorer/view" + own})["url"] == "/explorer/view" + own
     prefs.write_pref("browser_enabled", False)
     assert flags() == {"google.com": None, "notes.org": None}
     assert ".fused" in names(profile["path"]) and names(site) == [".fused"], "off: plain folders"
-    assert "site" not in client.get("/api/fs/stat", params={"path": site}).json()

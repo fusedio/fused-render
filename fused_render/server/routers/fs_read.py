@@ -163,7 +163,7 @@ def api_fs_list(path: str, cursor: str | None = None):
                 "mtime": st.st_mtime,
             }
         )
-    # A browser profile's site folders say so: their rows open the site
+    # A browser profile's site folders say so: their menu offers the site
     # (D1816). `.fused` in either is the app's own record, never a row.
     at_profile = browser_profiles.enabled() and browser_profiles.is_profile_folder(path)
     if at_profile or browser_profiles.is_site_folder(path):

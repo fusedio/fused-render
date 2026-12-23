@@ -4,26 +4,22 @@
 //
 // A PROFILE is a folder the profiles store lists (the server's rule: a direct
 // child of `<fused_dir>/browser/` with a readable marker) whose folder is
-// there. A SITE is a folder in one that the server marks (`FsEntry.site`,
-// `StatResult.site`): it opens as the site, its files behind "Open folder"
-// (`SITE_FOLDER_SEARCH`). A `.fusedsite` file is the site of before D1816 and
+// there. A SITE is a folder in one that the server marks (`FsEntry.site`): in
+// the file list a folder like any other, whose menu also opens the site; every
+// link that means the site says so (`siteDoor`). A `.fusedsite` file is the site of before D1816 and
 // opens the same way wherever it sits (outside `browser/`, in the default
 // profile), its label the name without the extension.
 import type { BrowserProfile, BrowserSiteFile, BrowserSiteVisit } from "@platform/lib/api";
 import type { ProfilesState } from "@platform/lib/browser-profiles";
 import { maybeProfileDir, profileOfDir, siteLabel } from "@platform/lib/web-chat";
 
-/** The view of a site's folder that lists its files; without it the folder's
- *  address opens the site (D1816; a canvas folder's listing asks the same). */
-export const SITE_FOLDER_SEARCH = "?_mode=_listing";
-
-/** Does this address ask for a site folder's files? */
-export function asksListing(search: string): boolean {
-  return new URLSearchParams(search).get("_mode") === "_listing";
+/** Does this address ask for the site of the folder it names? */
+export function asksSite(search: string): boolean {
+  return new URLSearchParams(search).get("_site") === "1";
 }
 
 // What a site file's name is and shows: ONE copy, in web-chat.
-export { isSiteName, SITE_EXT, siteLabel } from "@platform/lib/web-chat";
+export { isSiteName, SITE_EXT, SITE_OPEN_SEARCH, siteLabel } from "@platform/lib/web-chat";
 
 function trim(p: string): string {
   return p.length > 1 ? p.replace(/\/+$/, "") : p;

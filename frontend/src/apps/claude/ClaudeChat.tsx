@@ -8657,7 +8657,7 @@ function ChatBody(props: ChatBodyProps) {
             name={name}
             // ON A WEB TAB (D1742): "about this page".
             {...(homeWebPlace ? (homeWebPlace.site ? { path: homeWebPlace.profile } : {}) : homeWeb ? (homeWeb.site ? { path: homeWeb.name } : {}) : file ? { path: file } : {})}
-            placeholder={homePlaceholderFor(homeWeb ? "page" : homeWebPlace ? "" : pane.noun, agentLabel(chatBackend))}
+            placeholder={homePlaceholderFor(homeWeb ? "page" : homeWebPlace && !homeWebPlace.site ? "" : pane.noun, agentLabel(chatBackend))}
             recent={recent}
             listed={recentWide}
             split={homeCut}

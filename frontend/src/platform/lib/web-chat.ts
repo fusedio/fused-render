@@ -11,6 +11,7 @@ import { useSyncExternalStore } from "react";
 import type { TaskWeb } from "./api";
 import type { NewTaskHere } from "./chat-focus";
 import { canonFsPath } from "./path-url";
+import { urlForFsPath } from "./router";
 import { browserFeatureOn } from "./browser-flag";
 import { profileList, profilesState, subscribeProfiles, type BrowserProfile, type ProfilesState } from "./browser-profiles";
 
@@ -45,6 +46,15 @@ export function isSiteFile(path: string | null | undefined): boolean {
  *  (`en.wikipedia.org.fusedsite` → `en.wikipedia.org`); anything else as is. */
 export function siteLabel(name: string): string {
   return isSiteName(name) ? name.slice(0, -SITE_EXT.length) : name;
+}
+
+/** What makes a link to a site's folder open the SITE (D1816; the server's
+ *  `browser_profiles.SITE_DOOR`); without it the folder opens as any folder. */
+export const SITE_OPEN_SEARCH = "?_site=1";
+
+/** The link that opens the SITE at `path` (its folder, or an old site file). */
+export function siteDoor(path: string): string {
+  return urlForFsPath(path, isSiteName(path) ? "" : SITE_OPEN_SEARCH);
 }
 
 /** The folder `path` is in ("" at the root). */

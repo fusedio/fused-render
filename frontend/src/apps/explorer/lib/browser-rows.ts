@@ -9,7 +9,7 @@
 import { getBrowserSiteFile, type BrowserProfile } from "@platform/lib/api";
 import { browserProfileUi, defaultProfileId, noteProfileUsed, profilesChanged } from "@platform/lib/browser-profiles";
 import { copyToClipboard } from "@platform/lib/clipboard";
-import { maybeSiteDir } from "@platform/lib/web-chat";
+import { maybeSiteDir, siteDoor } from "@platform/lib/web-chat";
 import { basename } from "@platform/lib/format";
 import { notify } from "@platform/lib/notifications";
 import { chatUrl } from "@platform/lib/queue";
@@ -18,7 +18,7 @@ import { openInNewTab, topWorkspaceHost, workspaceHost, type WorkspaceHostApi } 
 import type { MenuEntry } from "@platform/ui/ContextMenu";
 import { MenuIcons } from "@platform/ui/MenuIcons";
 import { recordRecentOpen } from "@apps/explorer/lib/recents";
-import { isSiteName, SITE_FOLDER_SEARCH, siteDeleteAsk, siteLabel, siteOpenUrl, type SiteHeld } from "@apps/explorer/lib/browser-entries";
+import { isSiteName, siteDeleteAsk, siteLabel, siteOpenUrl, type SiteHeld } from "@apps/explorer/lib/browser-entries";
 
 /** The window's host: this document's, else the top's. */
 function host(): WorkspaceHostApi | null {
@@ -91,7 +91,7 @@ export function askSiteDelete(
 /** A site enters Recents when it is opened, or a chat is started or opened
  *  on it (default D8) — never on a page visit. Its row shows the site key. */
 export function noteSiteOpened(path: string): void {
-  void recordRecentOpen(urlForFsPath(path), siteLabel(basename(path)));
+  void recordRecentOpen(siteDoor(path), siteLabel(basename(path)));
 }
 
 /** The chat door on `target` (`session` empty: a new chat), in the panel. */
@@ -115,6 +115,29 @@ export function openSiteChat(path: string, session: string): void {
   openChat(isSiteName(path) ? path.slice(0, path.lastIndexOf("/")) || "/" : path, session);
 }
 
+/** WHAT A SITE'S FOLDER ADDS TO A FOLDER'S MENU (D1816), its row's and its own:
+ *  the site itself, first. */
+export function siteFolderRows(path: string): MenuEntry[] {
+  const external = async () => {
+    const url = await siteFileUrl(path);
+    if (url) openInDefaultBrowser(url);
+  };
+  return [
+    ...(browserTabsLive() ? [{ label: "Open site", icon: MenuIcons.open, onClick: () => void openSite(path) }] : []),
+    { label: "Open in default browser", icon: MenuIcons.openWith, onClick: () => void external() },
+  ];
+}
+
+/** The site at `path` in a browser tab, on its last page. */
+async function openSite(path: string): Promise<void> {
+  const data = await getBrowserSiteFile(path).catch(() => null);
+  const url = siteOpenUrl(data, basename(path));
+  if (!url) return;
+  noteSiteOpened(path);
+  openSiteInTab(url, data?.profile?.id ?? null);
+}
+
+/** An old site FILE's rows. */
 export function siteMenuRows(path: string): { open: MenuEntry[]; link: MenuEntry[] } {
   const href = urlForFsPath(path);
   const external = async () => {
@@ -138,15 +161,6 @@ export function siteMenuRows(path: string): { open: MenuEntry[]; link: MenuEntry
         },
       },
       { label: "Open in default browser", icon: MenuIcons.openWith, onClick: () => void external() },
-      ...(isSiteName(path)
-        ? []
-        : [
-            {
-              label: "Open folder",
-              icon: MenuIcons.folder,
-              onClick: () => void navigateUrl(urlForFsPath(path, SITE_FOLDER_SEARCH), { isDir: true }),
-            },
-          ]),
       { label: "New task here", icon: MenuIcons.sparkle, onClick: () => newTaskOnSite(path) },
     ],
     link: [{ label: "Copy link", icon: MenuIcons.copyPath, onClick: () => void copy() }],

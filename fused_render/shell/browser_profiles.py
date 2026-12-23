@@ -201,6 +201,11 @@ def is_profile_folder(path) -> bool:
     return at is not None and os.path.abspath(path) == at[0]
 
 
+#: The query that makes a link to a site's folder open the SITE; without it the
+#: folder opens as any folder (D1816; frontend browser-entries `SITE_OPEN_SEARCH`).
+SITE_DOOR = "?_site=1"
+
+
 def is_site_folder(path) -> bool:
     """Is `path` a web site's folder, directly in a profile (D1816)? With the
     Browser off there are none: a plain folder (D1803)."""

@@ -869,9 +869,10 @@ def _file_row(path: str, is_dir: bool) -> dict:
     name = os.path.basename(path) or path
     if not is_dir and name.lower().endswith(_SITE_EXT) and len(name) > len(_SITE_EXT) and _browser_on():
         name = name[:-len(_SITE_EXT)]
+    site = is_dir and _is_site(path)
     return {
         "path": path,
-        "url": view_url_path(path),
+        "url": view_url_path(path) + (_site_door() if site else ""),
         "name": name,
         "title": name,
         "kind": "folder" if is_dir else "file",
@@ -879,7 +880,7 @@ def _file_row(path: str, is_dir: bool) -> dict:
         "recent": False,
         "running": False,
         "icon": None,
-        **({"site": True} if is_dir and _is_site(path) else {}),
+        **({"site": True} if site else {}),
     }
 
 
@@ -888,6 +889,12 @@ def _is_site(path: str) -> bool:
     from fused_render.shell import browser_profiles
 
     return browser_profiles.is_site_folder(path)
+
+
+def _site_door() -> str:
+    from fused_render.shell import browser_profiles
+
+    return browser_profiles.SITE_DOOR
 
 
 _DRIVE_RE = re.compile(r"^[A-Za-z]:[\\/]")

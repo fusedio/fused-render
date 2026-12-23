@@ -1,5 +1,5 @@
 // THE SITE CARD (D1742, D1816, SPEC BT-16): what a site's folder (or an old
-// site file) shows instead of its files — its name, title, last page and visit,
+// site file) shows when it has no files to list — its name, title, last page and visit,
 // the chats started on it (each opens that chat), its recent pages, and the
 // ways to open it. One component, three homes: the site's own page when
 // browser tabs are not live here (App.tsx), its preview in the explorer
@@ -19,12 +19,13 @@ import { browserTabsLive, noteSiteOpened, openInDefaultBrowser, openSiteChat } f
 
 type Load = { status: "loading" } | { status: "ok"; data: BrowserSiteFile } | { status: "error" };
 
-/** Read a site (again when `path` or `epoch` changes). */
-export function useSiteFile(path: string, epoch = 0): Load {
+/** Read a site (again when `path` or `epoch` changes); null reads none. */
+export function useSiteFile(path: string | null, epoch = 0): Load {
   const [load, setLoad] = useState<Load>({ status: "loading" });
   useEffect(() => {
     let live = true;
     setLoad({ status: "loading" });
+    if (path === null) return;
     getBrowserSiteFile(path).then(
       (data) => live && setLoad(data && typeof data === "object" ? { status: "ok", data } : { status: "error" }),
       () => live && setLoad({ status: "error" }),

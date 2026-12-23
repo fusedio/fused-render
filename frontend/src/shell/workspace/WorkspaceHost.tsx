@@ -109,6 +109,7 @@ import { noteSiteOpened } from "@apps/explorer/lib/browser-rows";
 import { attachBrowserChat } from "@platform/lib/api";
 import { stagePillFollowUp } from "@platform/lib/pill-run";
 import { browserPageUrl, chatOf, isStartPage, keptOf, profileOf, runningChats, webUrlOf } from "./browser/browser-lib";
+import { historyProfileOf } from "./browser/history-lib";
 import { BrowserHostController } from "./browser/browser-host";
 import { useListenOffered } from "./browser/ListenControl";
 import type { PanelListen } from "./browser/ListenLive";
@@ -3285,6 +3286,8 @@ export default function WorkspaceHost({
       attach: (sid) => attachWebChat(id, sid, profile, web, placeNow.dir),
     };
   };
+  // A profile's History page: its home is the profile's, by name alone.
+  const onHistory = historyProfileOf(st.tabs.get(st.active)?.url ?? "") !== null;
   const newTaskHere = useMemo(
     (): NewTaskHere => ({
       word: newTaskWord,
@@ -3292,8 +3295,9 @@ export default function WorkspaceHost({
       target: railNewTask.target || null,
       open: (carry, landed) => openHomeRef.current(false, carry, landed),
       webTab: () => webTabRef.current(),
+      history: onHistory,
     }),
-    [newTaskWord, railNewTask.target],
+    [newTaskWord, railNewTask.target, onHistory],
   );
 
   // THE PANEL'S STATE PICKS THE RAIL'S MODE (WS-41): open, the rail drives

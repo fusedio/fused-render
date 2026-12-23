@@ -1,16 +1,15 @@
-// OPENING A SITE (D1742, D1816, SPEC BT-16; contract §4): its folder in a
-// profile (or an old `<site>.fusedsite` file) opened anywhere in a tab — a
-// click in a listing, Recents, a typed path — unless its files were asked for
-// (`SITE_FOLDER_SEARCH`), where browser tabs are live in this window becomes a
+// OPENING A SITE (D1742, D1816, SPEC BT-16; contract §4): a link that means the
+// site (`siteDoor`: Recents, ⌘K, a Recent chats heading), or an old
+// `<site>.fusedsite` file, where browser tabs are live in this window becomes a
 // browser tab IN PLACE:
 // this tab turns into `/browser?url=<its last page, else the site>&profile=
 // <the profile whose folder holds it, else the default>`. Elsewhere (browser
-// tabs off, a plain browser, a WebKit window, a peek or an embed) the site's
-// own page shows, which renders the site card (Preview.tsx).
+// tabs off, a plain browser, a WebKit window, a peek or an embed) the folder's
+// own page shows, or the old file's card (Preview.tsx). A site's folder opened
+// as a folder, from the file list or the path bar, never comes here.
 //
 // The same interception as `.fused` / `.fusedbot` (App.tsx): before the view
-// mounts, so nothing flashes. A folder in a profile that is no site (the
-// person's own) is the server's 404 and lists as ever.
+// mounts, so nothing flashes.
 import { useEffect, useState, type ReactNode } from "react";
 import { getBrowserSiteFile } from "@platform/lib/api";
 import {
@@ -23,14 +22,14 @@ import {
 } from "@platform/lib/browser-profiles";
 import { basename } from "@platform/lib/format";
 import { IS_EMBED, IS_PREVIEW, IS_SNAPSHOT, navigateUrl } from "@platform/lib/router";
-import { asksListing, siteLabel, siteOpenUrl, isSiteName } from "@apps/explorer/lib/browser-entries";
+import { asksSite, siteLabel, siteOpenUrl, isSiteName } from "@apps/explorer/lib/browser-entries";
 import { browserTabsLive, noteSiteOpened } from "@apps/explorer/lib/browser-rows";
 import { maybeSiteDir } from "@platform/lib/web-chat";
 
 /** Might this open become a browser tab (decided once the profiles are known)? */
 export function siteFileMayRedirect(fsPath: string | null): boolean {
   if (!fsPath || IS_EMBED || IS_PREVIEW || IS_SNAPSHOT) return false;
-  return (isSiteName(basename(fsPath)) || (maybeSiteDir(fsPath) && !asksListing(location.search))) && browserTabsLive();
+  return (isSiteName(basename(fsPath)) || (maybeSiteDir(fsPath) && asksSite(location.search))) && browserTabsLive();
 }
 
 /** Where `fsPath` opens as a browser tab, or null (the card shows instead). */

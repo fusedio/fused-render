@@ -104,7 +104,7 @@ export interface FsEntry {
   // entry (for a folder: anything beneath it). Independent of `git`. Absent
   // when zero, no upstream, or not in a repo.
   git_ahead?: number;
-  /** A web site's folder in a browser profile: it opens as the site (D1816). */
+  /** A web site's folder in a browser profile: its menu opens the site (D1816). */
   site?: boolean;
 }
 
@@ -179,8 +179,6 @@ export interface StatResult {
   // first kind, and the search box's "indexing…" caption follows the same
   // rule rather than guessing (lib/index-freshness).
   created?: boolean;
-  /** A web site's folder (`FsEntry.site`). */
-  site?: boolean;
   templates: TemplateEntry[];
   template_error?: string;
 }

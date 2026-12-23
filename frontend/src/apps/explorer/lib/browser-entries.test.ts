@@ -3,7 +3,7 @@ import { expect, test } from "bun:test";
 
 import type { BrowserProfile } from "@platform/lib/api";
 import {
-  asksListing,
+  asksSite,
   siteDeleteAsk,
   browserDirOf,
   inProfileFolder,
@@ -12,7 +12,7 @@ import {
   isUnderBrowserDir,
   profileOfFolder,
   recentPages,
-  SITE_FOLDER_SEARCH,
+  SITE_OPEN_SEARCH,
   siteChats,
   siteLabel,
   siteOpenUrl,
@@ -65,10 +65,10 @@ test("a profile is a listed, present, direct child of the browser folder", () =>
   expect(inProfileFolder(`${FUSED}/notes/x.com`, FUSED, list)).toBe(false);
 });
 
-test("a site folder's files are asked for by its listing's address", () => {
-  expect(asksListing(SITE_FOLDER_SEARCH)).toBe(true);
-  expect(asksListing("")).toBe(false);
-  expect(asksListing("?_mode=claude")).toBe(false);
+test("a link to a site's folder opens the site only when it says so", () => {
+  expect(asksSite(SITE_OPEN_SEARCH)).toBe(true);
+  expect(asksSite("")).toBe(false);
+  expect(asksSite("?_mode=_listing")).toBe(false);
 });
 
 test("deleting a site asks, saying what goes; anything else is not asked", () => {

@@ -65,6 +65,7 @@ describe("profile folders", () => {
   });
 
   test("a folder directly in a profile's is a site's place there (D1816)", () => {
+    setProfilesStateForTests({ status: "ready", data });
     const site = WORK + "/github.com";
     expect(maybeSiteDir(site)).toBe(true);
     expect(maybeSiteDir(WORK)).toBe(false);

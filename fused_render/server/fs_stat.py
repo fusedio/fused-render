@@ -3,7 +3,6 @@ import stat as stat_mod
 
 from fused_render.server.common import _error
 from fused_render.server import templates as _server_templates
-from fused_render.shell import browser_profiles
 
 
 
@@ -127,8 +126,6 @@ def _stat_payload(path: str, is_dir: bool, st: os.stat_result | None = None) -> 
         "writable": _writable(path),
         "templates": templates,
     }
-    if is_dir and browser_profiles.is_site_folder(path):
-        payload["site"] = True  # opens as the web site it is (D1816)
     if template_error:
         payload["template_error"] = template_error
     return payload
