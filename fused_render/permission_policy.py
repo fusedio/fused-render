@@ -818,6 +818,13 @@ def _lifecycle(seen: _Seen, tool: str, depth: int) -> None:
     _show_scripts(seen, _package_scripts(seen), keys, depth)
 
 
+#: Targets that configure make instead of naming something to build.
+_MAKE_SPECIAL = frozenset({".PHONY", ".SUFFIXES", ".DEFAULT", ".PRECIOUS", ".INTERMEDIATE", ".SECONDARY",
+                           ".SECONDEXPANSION", ".DELETE_ON_ERROR", ".IGNORE", ".LOW_RESOLUTION_TIME", ".SILENT",
+                           ".EXPORT_ALL_VARIABLES", ".NOTPARALLEL", ".ONESHELL", ".POSIX", ".WAIT"})
+_MAKE_IMPLICIT = re.compile(r"%|\.\w+(?:\.\w+)?\Z")
+
+
 def _make_rules(text: str) -> tuple:
     """`({target: (prerequisites, recipe lines)}, default target)` of a Makefile."""
     rules, default, current = {}, "", None
@@ -833,12 +840,12 @@ def _make_rules(text: str) -> tuple:
         if not match:
             continue
         targets = match.group(1).split()
-        if all(t.startswith(".") for t in targets):
+        if all(t in _MAKE_SPECIAL for t in targets):
             continue
         for target in targets:
             rules.setdefault(target, ([], []))
             rules[target][0].extend(match.group(2).split())
-        default = default or next((t for t in targets if not t.startswith(".")), "")
+        default = default or next((t for t in targets if not t.startswith(".") and "%" not in t), "")
         current = targets
     return rules, default
 
@@ -875,10 +882,18 @@ def _make(seen: _Seen, args: list, depth: int) -> None:
     rules, default = _make_rules(text)
     done: set = set()
 
+    implicit = any(_MAKE_IMPLICIT.match(t) for t in rules)      # pattern and suffix rules
+
     def visit(target: str, level: int) -> None:
-        if target in done or target not in rules:
-            if target not in rules and level == 0:
-                raise _Unseen("the Makefile has no target %r" % target)
+        if level and re.search(r"[$%*?\[\]|]", target):
+            raise _Unseen("a Makefile prerequisite is not a literal name: %s" % target[:60])
+        if target not in rules and level == 0:
+            raise _Unseen("the Makefile has no target %r" % target)
+        if target not in rules:
+            if implicit or not os.path.isfile(os.path.join(seen.cwd, target)):
+                raise _Unseen("a Makefile prerequisite has no rule that can be read: %s" % target[:60])
+            return
+        if target in done:
             return
         done.add(target)
         if level > _MAX_DEPTH:
