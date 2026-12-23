@@ -3,6 +3,7 @@ import { installDomShim } from "@platform/lib/testDomShim";
 installDomShim();
 import { describe, expect, it } from "bun:test";
 import type { Task } from "@platform/lib/api";
+import { seedBrowserOn } from "@platform/lib/browser-flag";
 
 const { homeSplit } = await import("@shell/claude-rail/claude-rail-lib");
 const { sortForList } = await import("@shell/tasks-lib");
@@ -126,6 +127,49 @@ describe("recentSections", () => {
     ]);
     // A plain folder that only looks like one keeps its path.
     expect(heads([chat("x", `${FUSED}/browser/src`, 1)], FUSED)).toEqual(["src /browser"]);
+  });
+});
+
+describe("recentSections: a web site is its chats' project", () => {
+  const profile = `${FUSED}/browser/Personal`;
+  const web = (provisional = false) => ({ profile: "p1", profile_name: "Personal", provisional }) as Task["web"];
+  const on = (key: string, site: string, ago: number, over: Partial<Task> = {}) =>
+    chat(key, profile, ago, { target: `${profile}/${site}.fusedsite`, web: web(), ...over });
+  const rows = [
+    on("r1", "reddit.com", 1),
+    on("g", "google.com", 2, { web: web(true) }),
+    on("old", "google.com", 3, { web: null }),
+    on("h", "github.com", 4),
+    chat("p", profile, 5, { web: web() }),
+  ];
+  const shape = (got: ReturnType<typeof cut>) => got.map((s) => [s.label, s.path, keys(s.rows)]);
+
+  it("in the profile, from above it, and on one of its web tabs", () => {
+    seedBrowserOn({ browser_tabs_enabled: true });
+    try {
+      expect(shape(cut(rows, profile))).toEqual([
+        ["Personal", "", ["g", "old", "p"]],
+        ["reddit.com", "", ["r1"]],
+        ["github.com", "", ["h"]],
+      ]);
+      expect(shape(cut(rows, FUSED))).toEqual([
+        ["reddit.com", "Personal", ["r1"]],
+        ["Personal", "", ["g", "old", "p"]],
+        ["github.com", "Personal", ["h"]],
+      ]);
+      // The rows are the list's own, not copies filed under the site.
+      const given = listed(rows);
+      expect(recentSections(given, profile, null, NOW)![1]!.rows[0]).toBe(given.find((t) => t.key === "r1")!);
+      // On reddit's tab its chats head the list and are not listed again.
+      const split = homeSplit({ kind: "folder", dir: profile, file: `${profile}/reddit.com.fusedsite` });
+      expect(shape(cut(rows, profile, split))).toEqual([
+        ["reddit.com", "", ["r1"]],
+        ["Personal", "", ["g", "old", "p"]],
+        ["github.com", "", ["h"]],
+      ]);
+    } finally {
+      seedBrowserOn(null);
+    }
   });
 });
 

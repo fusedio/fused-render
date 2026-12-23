@@ -4,7 +4,7 @@
 // the order are the Tasks page's (`groupRows`, `sortForList`), not a second set.
 import type { Task } from "@platform/lib/api";
 import type { ProfilesState } from "@platform/lib/browser-profiles";
-import { maybeProfileDir, profileFace, siteLabel } from "@platform/lib/web-chat";
+import { isSiteFile, maybeProfileDir, profileFace, siteLabel, siteOfPath } from "@platform/lib/web-chat";
 import { splitHome, type HomeSplit } from "@shell/claude-rail/claude-rail-lib";
 import { basename, groupRows, sortForList, taskColumn } from "@shell/tasks-lib";
 import { paneSlashes, taskBelowPane, taskInPane, trimSlash } from "./list-rows";
@@ -24,9 +24,10 @@ export interface RecentSection {
   kind: "ours" | "folder" | "project";
   label: string;
   /** `project` only: the parent's path from the current folder, "/apps"; ""
-   *  for a direct child and inside a browser profile. */
+   *  for a direct child and inside a browser profile. A web site seen from
+   *  outside its profile: the profile's name. */
   path: string;
-  /** `project` only: the folder, in full. */
+  /** `project` only: the folder, in full (a web site's: its site file). */
   folder: string;
   /** Inside a browser profile: the place in names (`Personal/github.com`),
    *  which stands in for the path wherever one would be printed. */
@@ -54,13 +55,23 @@ function profileAt(dir: string, task: Task | undefined, s: ProfilesState): { dir
   return null;
 }
 
+/** THE SITE A WEB CHAT IS FILED UNDER: its origin site file, directly inside
+ *  its profile folder, read as that chat's project. Null, so the profile's own:
+ *  a chat with no site, or one still on the search page it began on
+ *  (`web.provisional`; google.com on a row without those facts). */
+function siteProject(t: Task): string | null {
+  const target = trimSlash(t.target || "");
+  if (!isSiteFile(target) || target.slice(0, target.lastIndexOf("/")) !== trimSlash(t.project || "")) return null;
+  return (t.web ? t.web.provisional : siteOfPath(target) === "google.com") ? null : target;
+}
+
 /**
  * The list's sections, top to bottom, or null when `pane` is no folder and has
  * no split: one plain list, as ever. `rows` are in the List's order
  * (`sortForList`) and stay in it inside each section, so a section reads
  * status first, then newest; the projects are ordered by their top rows under
- * that same sort, ties by name. A row's project is `task.project`, each row in
- * one section. Archived rows are left out, but for the file's or node's own
+ * that same sort, ties by name. A row's project is `task.project`, a web chat's
+ * its site (`siteProject`); each row is in one section. Archived rows are left out, but for the file's or node's own
  * section, which is D1682's as it was. Empty sections are not returned.
  */
 export function recentSections(
@@ -78,10 +89,17 @@ export function recentSections(
   if (!split && !rows.some((t) => trimSlash(t.project || "") === at || taskBelowPane(t, at))) return null;
 
   const own: Task[] = [];
+  // The rows as `groupRows` files them: a web chat stands in with its site for
+  // a project, and `real` gives its own row back.
   const below: Task[] = [];
+  const real = new Map<Task, Task>();
   for (const t of cut.rest) {
     if (taskColumn(t) === "archived") continue;
-    (taskBelowPane(t, at) && !taskInPane(t, at) ? below : own).push(t);
+    const site = siteProject(t);
+    const filed = site ? { ...t, project: site } : t;
+    if (site) real.set(filed, t);
+    if (taskBelowPane(filed, at) && (site || !taskInPane(t, at))) below.push(filed);
+    else own.push(t);
   }
   const out: RecentSection[] = [];
   const plain = { path: "", folder: "", place: null };
@@ -110,10 +128,10 @@ export function recentSections(
       key: `project:${folder}`,
       kind: "project",
       label: profile && !rest ? profile.name : g.label,
-      path: profile ? "" : folder.slice(at.length, folder.lastIndexOf("/")),
+      path: profile ? (isSiteFile(folder) && profile.dir !== at ? profile.name : "") : folder.slice(at.length, folder.lastIndexOf("/")),
       folder: paneSlashes(g.folder ?? g.key),
       place: profile ? profile.name + rest.split("/").map(siteLabel).join("/") : null,
-      rows: g.rows,
+      rows: g.rows.map((t) => real.get(t) ?? t),
     });
   }
   return out;

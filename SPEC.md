@@ -13808,7 +13808,10 @@ off side.
   each headed "Recent chats · <name>"; then one section per folder below it
   that is some chat's project, headed by its name and its parent's path from
   here ("app2 /Fused/apps"; the name alone for a direct child and inside a
-  browser profile), a door to that folder. A section shows five chats, then
+  browser profile), a door to that folder. A web chat's project is its site
+  (`reddit.com`, a door to the site's tab; its profile's name beside it from
+  outside the profile); one with no site, or still on the search page it
+  began on, is the profile's own. A section shows five chats, then
   "See more"; past eight projects, "See more projects". Rows are in the Tasks
   page's order, the projects in the order of their top rows; archived chats
   are left out of all but the file's or node's section, and an empty section
