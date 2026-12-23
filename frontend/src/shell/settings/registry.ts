@@ -392,7 +392,7 @@ const ENTRIES = [
     section: "Running",
     label: "Default approvals for new chats",
     description: "Each chat's own pick still wins and is remembered.",
-    keywords: "approvals permission mode default auto plan ask accept edits",
+    keywords: "approvals permission mode default auto plan ask accept edits risky when risky",
   },
   {
     id: "claude-max-sessions",
