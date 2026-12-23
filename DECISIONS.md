@@ -6531,10 +6531,17 @@ Amended by D1808.
 
 ## D1808: Ask when risky rates the code a command runs; startup files always ask (2026-12-23)
 Amends D1805, D1806.
+Amended by D1810.
 - **Decision.** A shell command that starts a script (`python x.py`, `./x`), a package script, a make target or a test run is rated with the code it starts, shown to the model in its own untrusted block that is part of the cache key. Test runs show setup files and untracked or uncommitted test files; every file is marked with its git state. Only files inside the folder are read, never credentials. A file that is missing, outside, binary or over 6000 characters asks; so does a script entry that trips a hard rule. Low means the code shown is reversible and project-local. Editing shell startup, autostart, `.local/bin`, git config, `.pth` and cron files always asks (`permission_policy.code_the_command_runs`). A card's badge and summary and the blocked-by-auto line are read with the same code and working folder (`agent._risk_kwargs`).
 - **Why.** Owner: rate what code runs, not the command name. The permission server runs from the host code copy so its policy loads.
 
 ## D1809: A plain `rm` of clean, git-tracked project files is on the safe list (2026-12-23)
 Amends D1805.
+Amended by D1810.
 - **Decision.** `rm` with only `-f`, `-v` or `--` and no other flag skips the model when every operand is a literal path (no glob, `$` or `~`), a regular non-link file inside the folder that git tracks with no staged or unstaged change (`permission_policy._safe_rm`). It must be the whole command, not a chain stage. Recursive `rm` and credential paths still ask by rule; untracked, modified, outside, missing or any git error or timeout falls to the model.
 - **Why.** Deleting a clean tracked file is one `git checkout` from undone, so a model read for it only adds latency.
+
+## D1810: A delete outside the safe list always asks; shell bodies get the rules; a moved shell is not read (2026-12-23)
+Amends D1808, D1809.
+- **Decision.** `rm`, `unlink`, `shred`, `truncate` and `find -delete` that miss the D1809 safe list ask by rule ("deletes files git can't restore") and never reach the model; the safe list accepts only git's `H` tag. Shell script files, package scripts and make recipe lines get the hard command rules and the delete rule, judged in the folder they run in; Python and JS bodies still go to the model. The Claude CLI runs with `CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR=1` so each call starts in the project folder. A `cd`, `-C`/`--cwd`/`--prefix`/`--dir`, a package runner that works elsewhere (`--filter`, `-r`, `workspace`, `exec`, `dlx`, `npx`), a make override or `include`, an `-I` path or a load-env prefix makes the code unseen, so it asks. Installs show their lifecycle scripts; preload flags show the files they load. Non-Claude hosts forward a call's own folder, which must be inside the project.
+- **Why.** Live runs showed deletes and script bodies reaching the model, and a drifted shell or another package hiding the code that would run.
