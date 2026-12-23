@@ -304,6 +304,16 @@
   padding: 0;
 }
 
+/* The narrow settings body is a column that sizes to its content: the list
+   keeps the page's width, and its rows cut the title and the address. */
+.browser-history .settings-main {
+  align-self: stretch;
+}
+
+.browser-history .lv-palette .lv-sub {
+  flex: 1 1 30%;
+}
+
 .browser-history-rows {
   list-style: none;
   margin: 0;

@@ -48,6 +48,8 @@ const LIST_ID = "browser-omnibox-list";
 const optionId = (i: number) => `browser-omnibox-opt-${i}`;
 /** The list's gap under the bar. */
 const GAP = 4;
+/** The list is never narrower than this while the page has the room. */
+const MIN_WIDTH = 360;
 
 export interface OmniPick {
   /** ⌘↩ (Ctrl+↩ off a Mac), or a ⌘-click: a new tab. */
@@ -500,7 +502,7 @@ export function useOmnibox(opts: OmniboxOptions): Omnibox {
     };
   }, [opts.enabled]);
 
-  // WHERE IT STANDS: its edges on the field's, its top 4px under the bar —
+  // WHERE IT STANDS: its left edge on the field's, its top 4px under the bar —
   // never over the bar. Measured when it opens and on a resize.
   const up = opts.enabled && editing && st.open && rows.length > 0;
   useLayoutEffect(() => {
@@ -511,7 +513,11 @@ export function useOmnibox(opts: OmniboxOptions): Omnibox {
       const field = input.getBoundingClientRect();
       const bar = input.closest("#breadcrumb")?.getBoundingClientRect() ?? field;
       setPos((was) => {
-        const next = { left: field.left, top: bar.bottom + GAP, width: field.width };
+        // A squeezed field (the side panel open) keeps readable rows: at least
+        // MIN_WIDTH, moved left only as far as the page's edge asks.
+        const room = document.documentElement.clientWidth - 2 * GAP;
+        const width = Math.max(field.width, Math.min(MIN_WIDTH, room));
+        const next = { left: Math.max(GAP, Math.min(field.left, GAP + room - width)), top: bar.bottom + GAP, width };
         return was && was.left === next.left && was.top === next.top && was.width === next.width ? was : next;
       });
     };
