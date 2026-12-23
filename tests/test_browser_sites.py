@@ -560,6 +560,7 @@ def projects(tmp_path, monkeypatch):
     monkeypatch.setattr(claude_session_move, "SESSIONS_DIR", str(tmp_path / "sessions"))
     monkeypatch.setattr(claude_session_move.roots, "projects_roots", lambda d: [("claude", d)])
     monkeypatch.setattr(claude_session_move.roots, "sessions_roots", lambda d: [("claude", d)])
+    monkeypatch.setattr(claude_session_move, "_hosted_sessions", set)
     return root
 
 
@@ -595,8 +596,9 @@ def test_migrate_makes_folders_and_moves_the_chats(profile, projects):
     (src.parent / "s1").mkdir()
     (src.parent / "s1" / "big.txt").write_text("tool result")
     carried = []
+    os.mkdir(os.path.join(folder, ".fused"))
     assert sites.migrate_folder(profile["id"], folder, lambda o, n: carried.append((o, n))) is True
-    assert os.listdir(folder) == ["reddit.com"] and carried == [(file, home)]
+    assert sorted(os.listdir(folder)) == [".fused", "reddit.com"] and carried == [(file, home)]
     data = sites.read_file(home)
     assert data["v"] == 2 and data["visits"] and data["chats"].keys() == {"s1"}
     assert data["last_url"] == SITE["last_url"] and data["title"] == "Reddit"
@@ -659,22 +661,6 @@ def test_migrate_waits_for_a_running_chat(profile, projects, monkeypatch):
     assert sites.move_chats(profile["path"]) == ["s1"] and not src.exists()
 
 
-def test_a_move_cut_short_is_finished_without_losing_a_line(profile, projects):
-    home = sites.ensure_file(profile["path"], "a.com")
-    src = _transcript(projects, "s1", profile["path"])
-    whole = src.read_text()
-    assert claude_session_move.move_session("s1", profile["path"], home)
-    dst = projects / claude_session_move.munge(home) / "s1.jsonl"
-    # The copy was made, the source not yet deleted; the chat went on since.
-    src.write_text(whole)
-    with open(dst, "a") as fh:
-        fh.write('{"type": "user"}\n')
-    assert claude_session_move.move_session("s1", profile["path"], home) and not src.exists()
-    # The source holds something the other does not: both are kept.
-    src.write_text(whole + '{"type": "other"}\n')
-    assert claude_session_move.move_session("s1", profile["path"], home) and src.exists()
-
-
 def test_a_provisional_chat_stays_the_profiles(profile, projects):
     file = _old(profile, {"site": "google.com", "last": 1})
     _web(s2={"profile": profile["id"], "origin": file, "provisional": True, "updated": 1})
@@ -712,7 +698,7 @@ def test_migrate_never_touches_a_folder_of_the_persons_own(profile, projects):
 def test_a_file_that_does_not_read_is_left_alone(profile, projects):
     path = _dir(profile, "broken.com.fusedsite")
     open(path, "w").write("{not json")
-    assert sites.migrate_folder(profile["id"], profile["path"]) is True
+    assert sites.migrate_folder(profile["id"], profile["path"]) is False, "tried again, never called done"
     assert os.listdir(profile["path"]) == ["broken.com.fusedsite"]
     assert sites.read_file(path)["site"] == "broken.com", "still opens as a site file"
     assert sites.write_file(path, {}) is False, "never written"
@@ -722,3 +708,89 @@ def test_a_chat_whose_file_was_deleted_is_the_profiles(profile, projects):
     _web(s4={"profile": profile["id"], "origin": _dir(profile, "gone.com.fusedsite"), "updated": 1})
     sites.migrate_folder(profile["id"], profile["path"])
     assert sites.web_record("s4")["origin"] == profile["path"]
+
+
+def _waiting(profile, *sids, site="a.com"):
+    home = sites.ensure_file(profile["path"], site)
+    _web(**{sid: {"profile": profile["id"], "origin": home, "site": site, "moving": profile["path"],
+                  "updated": 1} for sid in sids})
+    return home
+
+
+def test_the_map_is_written_before_any_chat_moves(profile, projects, monkeypatch):
+    home = _waiting(profile, "s1", "s2")
+    src = {s: _transcript(projects, s, profile["path"]) for s in ("s1", "s2")}
+    real, seen = claude_session_move.move_session, []
+
+    def move(sid, a, b):
+        [name] = [n for n in os.listdir(os.path.join(profile["path"], ".fused")) if n.startswith("migration-")]
+        with open(os.path.join(profile["path"], ".fused", name)) as fh:
+            seen.append(json.load(fh))
+        return real(sid, a, b)
+    monkeypatch.setattr(claude_session_move, "move_session", move)
+    assert sorted(sites.move_chats(profile["path"])) == ["s1", "s2"]
+    bucket = projects / claude_session_move.munge(home)
+    assert seen[0]["chats"] == {s: [{"from": str(src[s]), "to": str(bucket / f"{s}.jsonl")}] for s in src}
+    # It cannot be written: nothing moves.
+    _waiting(profile, "s3")
+    s3 = _transcript(projects, "s3", profile["path"])
+    monkeypatch.setattr(sites.storage, "write_json", lambda *a: (_ for _ in ()).throw(OSError("full")))
+    assert sites.move_chats(profile["path"]) == [] and s3.exists()
+
+
+def test_only_a_moved_or_a_vanished_chat_is_settled(profile, projects):
+    _waiting(profile, "gone", "dark", "astray")
+    dark = _transcript(projects, "dark", profile["path"])
+    dark.chmod(0)
+    _transcript(projects, "astray", "/some/worktree")
+    try:
+        assert sites.move_chats(profile["path"]) == ["gone"]
+        assert sites.web_record("dark")["moving"] and sites.web_record("astray")["moving"]
+    finally:
+        dark.chmod(0o600)
+    assert sites.move_chats(profile["path"]) == ["dark"]
+
+
+def test_a_chat_whose_file_is_a_folder_already_goes_to_it(profile, projects):
+    """Another install migrated the workspace; this one's web.json is behind."""
+    home = sites.ensure_file(profile["path"], "a.com")
+    _web(s1={"profile": profile["id"], "origin": home + ".fusedsite", "provisional": False, "updated": 1})
+    _transcript(projects, "s1", profile["path"])
+    sites.migrate_folder(profile["id"], profile["path"])
+    rec = sites.web_record("s1")
+    assert (rec["origin"], rec["site"], rec["moving"]) == (home, "a.com", profile["path"])
+    assert sites.move_chats(profile["path"]) == ["s1"]
+
+
+def test_a_cleared_site_a_chat_is_on_its_way_to_stays(profile, projects):
+    home = _waiting(profile, "s1")
+    assert sites.remove_file(home) is False and sites.is_site(home)
+    tasks_store._update(sites.WEB_FILE, lambda s: (s.clear(), True))
+    open(os.path.join(home, ".DS_Store"), "w").close()
+    assert sites.remove_file(home) is False, "anything in it at all"
+    os.unlink(os.path.join(home, ".DS_Store"))
+    assert sites.remove_file(home) is True and not os.path.exists(home)
+
+
+def test_a_store_that_would_not_follow_keeps_the_old_file(profile, projects):
+    file = _old(profile)
+    assert sites.migrate_folder(profile["id"], profile["path"], lambda o, n: False) is False
+    assert os.path.isfile(file)
+    assert sites.migrate_folder(profile["id"], profile["path"], lambda o, n: True) is True
+    assert not os.path.exists(file)
+
+
+def test_one_chat_in_both_records_keeps_both_trails(profile, projects):
+    home = sites.ensure_file(profile["path"], "reddit.com")
+
+    def chat(*steps):
+        return {"started": 6, "origin_url": "https://www.reddit.com/", "last_url": steps[-1][0],
+                "trail": [{"url": u, "title": "", "t": t} for u, t in steps]}
+    a, b, c = "https://www.reddit.com/a", "https://www.reddit.com/b", "https://www.reddit.com/c"
+    data = sites.read_file(home)
+    data["chats"]["s1"] = chat((b, 2), (c, 3))
+    sites.write_file(home, data)
+    _old(profile, {**SITE, "chats": {"s1": chat((a, 1), (b, 2))}})
+    sites.migrate_folder(profile["id"], profile["path"])
+    got = sites.read_file(home)["chats"]["s1"]
+    assert [x["url"] for x in got["trail"]] == [a, b, c] and got["last_url"] == c

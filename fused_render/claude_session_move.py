@@ -49,11 +49,13 @@ temp tree instead of the machine's real store.
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import os
 import re
 import shutil
+import tempfile
 import time
 import urllib.parse
 
@@ -212,17 +214,8 @@ def _path_rewrites(old_root: str, new_root: str) -> list:
     return out
 
 
-def _cwd_rewrites(old: str, new: str) -> list:
-    """`_path_rewrites`' shape for ONE chat leaving a folder that stays where
-    it is (`move_session`): only the `cwd` fields that name `old` itself. Any
-    other mention of it (`old/notes.md`) is still true."""
-    ob, nb = (json.dumps(os.path.abspath(p), ensure_ascii=False).encode("utf-8") for p in (old, new))
-    return [(re.compile(rb'("cwd"\s*:\s*)' + re.escape(ob)), rb"\1" + nb.replace(b"\\", b"\\\\"))]
-
-
-def _rewrite_cwd(src: str, dst: str, old_root: str, new_root: str, rewrites: list | None = None) -> None:
-    """Copy `src` to `dst`, repointing every spelling of `old_root` (or what
-    `rewrites` names).
+def _rewrite_cwd(src: str, dst: str, old_root: str, new_root: str) -> None:
+    """Copy `src` to `dst`, repointing every spelling of `old_root`.
 
     Only a line that mentions the old path is touched; everything else —
     unparseable lines included — is copied byte for byte, so a transcript
@@ -233,8 +226,7 @@ def _rewrite_cwd(src: str, dst: str, old_root: str, new_root: str, rewrites: lis
     nothing JSON escapes (`re.escape` guards the pattern side), so a valid
     line stays valid.
     """
-    if rewrites is None:
-        rewrites = _path_rewrites(old_root, new_root)
+    rewrites = _path_rewrites(old_root, new_root)
     tmp = dst + ".tmp"
     with open(src, "rb") as fin, open(tmp, "wb") as fout:
         for raw in fin:
@@ -409,56 +401,365 @@ def relocate(old_root: str, new_root: str, *, projects_dir: str | None = None,
     return {"moved": moved, "pending": pending, "complete": not pending}
 
 
-def _carried(src: str, dst: str, rewrites: list) -> bool:
-    """Does `dst` open with everything `src` holds, line for line as rewritten:
-    a move cut short between its copy and its delete?"""
-    with open(src, "rb") as fin, open(dst, "rb") as there:
-        for raw in fin:
-            for pattern, replacement in rewrites:
-                raw = pattern.sub(replacement, raw)
-            if there.readline() != raw:
+# ---- one session to another folder (D1816) ------------------------------------
+#
+# `relocate` follows a folder that MOVED. `move_session` takes one chat out of
+# a folder that stays. It works on real histories nobody has a copy of, so
+# nothing goes until its copy is verified on disk:
+#
+#   lock the session -> refuse a running one -> copy to a temp file, fsync ->
+#   copy its side folder -> publish the transcript -> look again: running, or
+#   grown since? -> set the source aside by a rename, look once more -> delete.
+#
+# Cut short anywhere, both files are there or the new one is whole, and the
+# next call takes it up from what it finds.
+
+#: What a `move_session` call came to.
+MOVED = "moved"      #: the transcript and its side folder are in the new place
+ABSENT = "absent"    #: no transcript of this session exists anywhere
+WAITING = "waiting"  #: running, unreadable, diverged or a write failed: ask again
+
+#: The source between "copied" and "deleted": no reader takes it for a transcript.
+_ASIDE = ".moving"
+#: Sessions whose two transcripts say different things -> what the pair looked
+#: like then: logged once, compared again only when one of them changed.
+_DIVERGED: dict = {}
+#: Run dirs seen without a live host. One never gets it back: a follow-up to a
+#: chat whose host is gone starts a new run.
+_DEAD_RUNS: set = set()
+
+
+class _Busy(Exception):
+    """The source changed, or its chat started, while it was being moved."""
+
+
+@contextlib.contextmanager
+def session_lock(session_id: str, blocking: bool = True):
+    """Hold one session's lock across processes: a move, and the start of a
+    turn on a web chat (`claude_agent/agent.py` `_web_resume`, which spells the
+    same path), never overlap. Yields False when `blocking` is off and another
+    holds it."""
+    from fused_render import tasks_store
+
+    folder = os.path.join(tasks_store.STATE_DIR, "session-moves")
+    os.makedirs(folder, exist_ok=True)
+    with open(os.path.join(folder, session_id + ".lock"), "a+") as handle:
+        yield _platform.flock(handle, blocking=blocking) is not False
+
+
+def _hosted_sessions() -> set:
+    """Sessions one of this app's own hosts holds (idle between turns counts:
+    a follow-up goes to it with no new start). A run whose host has not
+    written `host.json` yet is told by its fresh `pid`."""
+    from fused_render.claude_agent import agent
+
+    out = set()
+    try:
+        names = os.listdir(agent.RUNS)
+    except OSError:
+        return out
+    for name in names:
+        run_dir = os.path.join(agent.RUNS, name)
+        if run_dir in _DEAD_RUNS:
+            continue
+        try:
+            fresh = time.time() - os.stat(run_dir).st_mtime < 600
+            if os.path.isfile(os.path.join(run_dir, "host.json")):
+                up = agent._host_alive(run_dir)
+            else:
+                up = fresh and agent._alive(run_dir)
+            if not up:
+                if not fresh:
+                    _DEAD_RUNS.add(run_dir)
+                continue
+            with open(os.path.join(run_dir, "meta.json"), encoding="utf-8") as fh:
+                meta = json.load(fh)
+        except (OSError, ValueError):
+            continue
+        out |= {str(meta.get("resumed_from") or ""), agent._run_own_session(run_dir, meta)}
+    return out - {""}
+
+
+def _held(session_id: str, path: str, hosts: bool = True) -> bool:
+    """Is this session running, by any sign there is? `hosts` off: not asked
+    again of this app's hosts, which start under the lock held here."""
+    live = _hosted_sessions() if hosts else set()
+    for _b, sessions_dir in roots.sessions_roots(SESSIONS_DIR):
+        live |= _live_session_ids(sessions_dir)
+    return session_id in live or session_liveness.transcript_turn_open(
+        path, time.time(), interrupt_closes=False)
+
+
+def _line_rewrite(session_id: str, old_cwd: str, new_cwd: str, bucket: str, target: str):
+    """`line -> line` for a chat leaving a folder that stays: the row's OWN
+    `cwd` when it names `old_cwd` itself (never a `cwd` inside a tool's input
+    or result), and the paths of its own side folder. Every other mention of
+    the old folder (`old/notes.md`) is still true and stays."""
+    def spelled(path: str) -> bytes:
+        return json.dumps(path, ensure_ascii=False).encode("utf-8")
+
+    old, new = os.path.abspath(old_cwd), os.path.abspath(new_cwd)
+    field = re.compile(rb'("cwd"\s*:\s*)' + re.escape(spelled(old)))
+    side_old = spelled(os.path.join(bucket, session_id))[1:-1]
+    side_new = spelled(os.path.join(target, session_id))[1:-1]
+    side = re.compile(re.escape(side_old) + rb"(?=$|[/\\\"'\s])")
+
+    def rewrite(raw: bytes) -> bytes:
+        for m in field.finditer(raw):
+            out = raw[:m.start()] + m.group(1) + spelled(new) + raw[m.end():]
+            try:
+                row = json.loads(out)
+            except ValueError:
+                break  # not a row: copied as it is
+            if isinstance(row, dict) and row.get("cwd") == new:
+                raw = out
+                break
+        return side.sub(lambda _m: side_new, raw) if side_old in raw else raw
+    return rewrite
+
+
+def _fsync_dir(path: str) -> None:
+    try:
+        fd = os.open(path, os.O_RDONLY)
+    except OSError:
+        return  # no such thing here (Windows)
+    try:
+        os.fsync(fd)
+    except OSError:
+        pass
+    finally:
+        os.close(fd)
+
+
+def _staged(src: str, folder: str, rewrite=None) -> str:
+    """`src` as a finished temp file in `folder`: each line through `rewrite`,
+    on disk, with the source's mode and times. The caller publishes or
+    removes it."""
+    fd, tmp = tempfile.mkstemp(dir=folder, prefix=".move-", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "wb") as fout, open(src, "rb") as fin:
+            if rewrite is None:
+                shutil.copyfileobj(fin, fout)
+            else:
+                for raw in fin:
+                    fout.write(rewrite(raw))
+            fout.flush()
+            os.fsync(fout.fileno())
+        shutil.copystat(src, tmp)
+        return tmp
+    except BaseException:
+        _unlink(tmp)
+        raise
+
+
+def _unlink(path: str) -> None:
+    try:
+        os.unlink(path)
+    except OSError:
+        pass
+
+
+def _opens_with(path: str, head: str) -> bool:
+    """Does file `path` begin with every byte of file `head`?"""
+    if os.path.getsize(path) < os.path.getsize(head):
+        return False
+    with open(path, "rb") as a, open(head, "rb") as b:
+        while chunk := b.read(1 << 20):
+            if a.read(len(chunk)) != chunk:
                 return False
     return True
 
 
-def move_session(session_id: str, old_cwd: str, new_cwd: str) -> bool:
-    """Move ONE session from folder `old_cwd`, which stays, to `new_cwd` (a web
-    chat to its site's folder, D1816). True when nothing of it is left to
-    move; False when it is running, or a write failed: ask again later. The
-    copy is whole before the source goes, so the transcript is never lost."""
-    live: set = set()
-    for _b, sessions_dir in roots.sessions_roots(SESSIONS_DIR):
-        live |= _live_session_ids(sessions_dir)
-    done = True
-    for _b, projects_dir in roots.projects_roots(PROJECTS_DIR):
-        bucket = os.path.join(projects_dir, munge(old_cwd))
-        target = os.path.join(projects_dir, munge(new_cwd))
-        src = os.path.join(bucket, session_id + ".jsonl")
-        dst = os.path.join(target, session_id + ".jsonl")
-        if not os.path.isfile(src):
-            continue
-        cwd = transcript_cwd(src)
-        if not cwd or _norm(cwd) != _norm(old_cwd):
-            continue  # another folder's chat sharing the bucket's name
+def _put(src: str, dst: str, rewrite=None) -> bool:
+    """`src` at `dst`, whole. A `dst` that already holds all of it stays; one
+    cut short is replaced; one that says something else is left (False)."""
+    tmp = _staged(src, os.path.dirname(dst), rewrite)
+    try:
+        if os.path.lexists(dst):
+            if _opens_with(dst, tmp):
+                return True
+            if not _opens_with(tmp, dst):
+                return False
+        os.replace(tmp, dst)
+        _fsync_dir(os.path.dirname(dst))
+        return True
+    finally:
+        _unlink(tmp)
+
+
+def _walk_side(side: str):
+    """`(relative path, full path)` of every file of a side folder. Raises
+    OSError when a part of it cannot be listed: nothing is then called done."""
+    def fail(e):
+        raise e
+
+    for root, dirs, files in os.walk(side, onerror=fail):
+        for name in files + [d for d in dirs if os.path.islink(os.path.join(root, d))]:
+            path = os.path.join(root, name)
+            yield os.path.relpath(path, side), path
+
+
+def _carry_side(old: str, new: str, rewrite) -> bool:
+    """Every file of the session's side folder (`subagents/`, `tool-results/`)
+    in the new one too, merged into what is there. False when a file there
+    says something else."""
+    if not os.path.isdir(old):
+        return True
+    whole = True
+    os.makedirs(new, mode=0o700, exist_ok=True)
+    for rel, src in _walk_side(old):
+        dst = os.path.join(new, rel)
+        os.makedirs(os.path.dirname(dst), mode=0o700, exist_ok=True)
+        if os.path.islink(src):
+            if not os.path.lexists(dst):
+                os.symlink(os.readlink(src), dst)
+            elif not os.path.islink(dst) or os.readlink(dst) != os.readlink(src):
+                whole = False
+        elif not _put(src, dst, rewrite if src.endswith(".jsonl") else None):
+            whole = False
+    return whole
+
+
+def _drop_side(old: str, new: str, rewrite) -> bool:
+    """Remove the old side folder once `new` holds all of it (carried again
+    first, so a file written since the last look goes too)."""
+    if not os.path.isdir(old):
+        return True
+    if not _carry_side(old, new, rewrite):
+        return False
+    shutil.rmtree(old)
+    return True
+
+
+def _sweep(folder: str) -> None:
+    """Temp files a crash left here (an hour old: another move's are younger)."""
+    for name in os.listdir(folder):
+        path = os.path.join(folder, name)
+        if name.startswith(".move-") and name.endswith(".tmp") and time.time() - os.lstat(path).st_ctime > 3600:
+            _unlink(path)
+
+
+def _sign(path: str) -> tuple:
+    st = os.stat(path)
+    return st.st_ino, st.st_size, st.st_mtime_ns
+
+
+def _back(aside: str, src: str) -> bool:
+    """The set-aside source under its own name again. False when someone wrote
+    a new one there: that is never written over, and both stay."""
+    try:
+        os.link(aside, src)
+    except FileExistsError:
+        return False
+    except OSError:  # a disk with no hard links
+        if os.path.lexists(src):
+            return False
+        os.rename(aside, src)
+        return True
+    os.unlink(aside)
+    return True
+
+
+def _elsewhere(session_id: str) -> bool:
+    """Is there a transcript of this session in any folder's bucket?"""
+    for _b, root in roots.projects_roots(PROJECTS_DIR):
         try:
-            if session_id in live or session_liveness.transcript_turn_open(
-                    src, time.time(), interrupt_closes=False):
-                done = False
-                continue
-            rewrites = _cwd_rewrites(old_cwd, new_cwd)
-            if os.path.exists(dst):
-                # Carried already: the one there wins (`relocate`). The source
-                # goes only when the other holds all of it.
-                if not _carried(src, dst, rewrites):
-                    continue
-            else:
-                os.makedirs(target, exist_ok=True)
-                _rewrite_cwd(src, dst, old_cwd, new_cwd, rewrites)
-            os.remove(src)
-            _move_aside(os.path.join(bucket, session_id), os.path.join(target, session_id))
+            names = os.listdir(root)
         except FileNotFoundError:
-            continue  # a concurrent move got there first
-        except OSError:
-            done = False
-            logger.debug("moving session %s failed", session_id, exc_info=True)
-    return done
+            continue
+        if any(os.path.lexists(os.path.join(root, n, session_id + ".jsonl")) for n in names):
+            return True
+    return False
+
+
+def session_paths(session_id: str, old_cwd: str, new_cwd: str) -> list:
+    """`[(old transcript, new transcript)]` `move_session` would move."""
+    out = []
+    for _b, root in roots.projects_roots(PROJECTS_DIR):
+        src, dst = (os.path.join(root, munge(c), session_id + ".jsonl") for c in (old_cwd, new_cwd))
+        if os.path.lexists(src):
+            out.append((src, dst))
+    return out
+
+
+def move_session(session_id: str, old_cwd: str, new_cwd: str) -> str:
+    """Move ONE session from folder `old_cwd`, which stays, to `new_cwd` (a web
+    chat to its site's folder, D1816): MOVED, ABSENT or WAITING. Never raises."""
+    try:
+        with session_lock(session_id, blocking=False) as mine:
+            if not mine:
+                return WAITING
+            found = [_move_in(root, session_id, old_cwd, new_cwd)
+                     for _b, root in roots.projects_roots(PROJECTS_DIR)]
+            if WAITING in found:
+                return WAITING
+            if MOVED in found:
+                return MOVED
+            # In neither place: gone for good, or in a folder that is not ours
+            # to judge (a worktree the CLI went to).
+            return WAITING if _elsewhere(session_id) else ABSENT
+    except _Busy:
+        return WAITING
+    except Exception:  # noqa: BLE001 — asked again on the next pass
+        logger.warning("moving session %s failed; it stays where it is", session_id, exc_info=True)
+        return WAITING
+
+
+def _move_in(root: str, session_id: str, old_cwd: str, new_cwd: str) -> str:
+    """`move_session` within one backend's store. The session's lock is held."""
+    bucket, target = os.path.join(root, munge(old_cwd)), os.path.join(root, munge(new_cwd))
+    src, dst = (os.path.join(d, session_id + ".jsonl") for d in (bucket, target))
+    side, new_side = (os.path.join(d, session_id) for d in (bucket, target))
+    aside = src + _ASIDE
+    rewrite = _line_rewrite(session_id, old_cwd, new_cwd, bucket, target)
+
+    if os.path.lexists(aside):
+        # Cut short between the two last steps: whole again, then judged below.
+        if os.path.lexists(src):
+            # Someone wrote the source anew meanwhile. The set-aside one's
+            # lines are in `dst`, or it stays.
+            if not (os.path.isfile(dst) and _put(aside, dst, rewrite)):
+                return WAITING
+            os.unlink(aside)
+        elif not _back(aside, src):
+            return WAITING
+    if not os.path.lexists(src):
+        if not os.path.isfile(dst):
+            return ABSENT
+        # Moved before; its side folder may not have been.
+        return MOVED if _drop_side(side, new_side, rewrite) else WAITING
+
+    before = _sign(src)
+    cwd = transcript_cwd(src)
+    if not cwd or _norm(cwd) != _norm(old_cwd) or _held(session_id, src):
+        return WAITING
+    os.makedirs(target, mode=0o700, exist_ok=True)
+    _sweep(target)
+    had = os.path.lexists(dst)
+    pair = (before, _sign(dst) if had else None)
+    if _DIVERGED.get(session_id) == pair:
+        return WAITING
+    if not _carry_side(side, new_side, rewrite) or not _put(src, dst, rewrite):
+        if session_id not in _DIVERGED:
+            logger.warning("session %s says different things in %s and %s; both are kept",
+                           session_id, bucket, target)
+        _DIVERGED[session_id] = pair
+        return WAITING
+    put = _sign(dst)
+
+    # THE LAST LOOKS: a terminal's `claude --resume` takes no lock of ours.
+    try:
+        if _sign(src) != before or _held(session_id, src, hosts=False):
+            raise _Busy
+        os.rename(src, aside)
+        if os.path.lexists(src) or _sign(aside) != before:
+            # Begun anew just now, `dst` holds the lines before it: it stays.
+            had = had or not _back(aside, src)
+            raise _Busy
+    except _Busy:
+        if not had and _sign(dst) == put:
+            _unlink(dst)
+        raise
+    os.unlink(aside)
+    _fsync_dir(bucket)
+    return MOVED if _drop_side(side, new_side, rewrite) else WAITING

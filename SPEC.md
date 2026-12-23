@@ -15369,8 +15369,12 @@ nothing of this section is drawn.
   turns such files into folders (when both are there the newer facts win and
   every page and chat is kept), points favourites, recents and scheduled
   tasks at them, and gives each chat of a real site its site's folder: listed
-  there at once, its transcript carried once the chat is not running, tried
-  again on the next pass, and until then opened where it is. A chat still on
+  there at once, its transcript and side folder carried once the chat is not
+  running (copied and checked before the old one goes; one that changed
+  meanwhile, does not read, or differs from a copy already there stays and is
+  tried again), and until then opened where it is. `.fused/migration-<date>.json`
+  in the profile lists each chat's old and new transcript, written before any
+  moves. A chat still on
   a search or sign-in page becomes the profile's own. A file that does not
   read stays and opens as a site card; none is ever written (D1742, D1816).
 - **BT-17 History per profile.** While profiles are live (BT-15) a
@@ -16025,9 +16029,9 @@ nothing of this section is drawn.
   rail lists that folder's chats and an inactive tab adds its own, faded; two
   tabs on one site are one place, the same host in two profiles two. The one
   addition: the chat attached to a tab (`chat=`) is always listed on that
-  tab, whichever folder it lives in. A tab keeps its folder until the server
-  names the next one (`GET /api/browser/site`, `home`), and across a restart.
-  Running, blocked and unread chats still show from anywhere. In the Tasks
-  page's Project filter a site is a project like any other. A web chat wears
-  one place tag, "Personal / reddit.com", on every Tasks view and in every
+  tab, whichever folder it lives in. On another site a tab stands on the
+  profile until the server names the site's folder (`GET /api/browser/site`,
+  `home`). Running, blocked and unread chats still show from anywhere. In the
+  Tasks page's Project filter a site is a project like any other, named with
+  its profile. A web chat wears one place tag, "Personal / reddit.com", on every Tasks view and in every
   chat head; the profile's own chat says "Personal" (D1816).

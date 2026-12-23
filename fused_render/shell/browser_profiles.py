@@ -459,27 +459,32 @@ def _settle_sites(live: dict[str, str]) -> None:
 
 
 def _carry_site(folder: str):
-    """`carry(old file, new folder)`: favourites, recents, scheduled tasks and
-    the pin that name the file follow it. The stores are read once, and only
-    a site they name is rewritten (a profile has hundreds)."""
+    """`carry(old file, new folder)`, False when a store failed: favourites, recents, scheduled tasks and
+    the pin that name the file follow it. The stores are read once, on the
+    first site, and only one they name is rewritten (a profile has hundreds)."""
     from urllib.parse import quote
 
     from fused_render import pin_store, schedule, workspace_migration
 
-    text = ""
-    for path in (os.path.join(storage.home_dir(), "bookmarks.json"),
-                 os.path.join(storage.home_dir(), "recents.json"), schedule.store_path(),
-                 os.path.join(workspace_migration._app_support_dir(), pin_store.PIN_FILENAME)):
-        try:
-            with open(path, encoding="utf-8", errors="replace") as fh:
-                text += fh.read()
-        except OSError:
-            pass
+    seen: list[str] = []
 
-    def carry(old: str, new: str) -> None:
+    def stores():
+        for path in (os.path.join(storage.home_dir(), "bookmarks.json"),
+                     os.path.join(storage.home_dir(), "recents.json"), schedule.store_path(),
+                     os.path.join(workspace_migration._app_support_dir(), pin_store.PIN_FILENAME)):
+            try:
+                with open(path, encoding="utf-8", errors="replace") as fh:
+                    yield fh.read()
+            except OSError:
+                pass
+
+    def carry(old: str, new: str) -> bool:
+        if not seen:
+            seen.append("\n".join(stores()))
         name = os.path.basename(old)
-        if name in text or quote(name) in text:
-            workspace_migration.rewrite_absolute_paths(old, new)
+        if name in seen[0] or quote(name) in seen[0]:
+            return workspace_migration.rewrite_absolute_paths(old, new)
+        return True
     return carry
 
 

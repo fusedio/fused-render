@@ -35,6 +35,7 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setattr(sessions_mod, "PROJECTS_DIR", str(projects))
     monkeypatch.setattr(claude_session_move, "PROJECTS_DIR", str(projects))
     monkeypatch.setattr(claude_session_move, "SESSIONS_DIR", str(tmp_path / "claude-sessions"))
+    monkeypatch.setattr(claude_session_move, "_hosted_sessions", set)
     state = tmp_path / "state" / "claude-sessions"
     state.mkdir(parents=True)
     monkeypatch.setattr(tasks_store, "STATE_DIR", str(state))

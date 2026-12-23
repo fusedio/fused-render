@@ -55,6 +55,7 @@ import unicodedata
 from urllib.parse import unquote_plus, urlsplit, urlunsplit
 
 from fused_render import tasks_store
+from fused_render.shell import storage
 
 logger = logging.getLogger(__name__)
 
@@ -501,16 +502,25 @@ def _has_chats(path: str) -> bool:
     return False
 
 
+def _is_home(path: str) -> bool:
+    """Does `web.json` name this folder as any chat's home?"""
+    return any(isinstance(r, dict) and path in (r.get("origin"), r.get("moving"))
+               for r in web_state().values())
+
+
 def remove_file(path: str) -> bool:
     """Take away a site whose history was cleared (D1743): its folder, only
-    when it holds nothing but its record and no chat works in it. False when
-    it stays (the caller keeps an empty record in it)."""
+    when it holds nothing but its record and no chat works in it or is on its
+    way there. False when it stays (the caller keeps an empty record in it)."""
     try:
-        if set(os.listdir(path)) - {".fused", ".DS_Store"} or _has_chats(path):
+        own = os.path.join(path, ".fused")
+        if (os.listdir(path) != [".fused"] or os.listdir(own) != ["site.json"]
+                or _has_chats(path) or _is_home(path)):
             return False
-        if set(os.listdir(os.path.join(path, ".fused"))) - {"site.json", ".DS_Store"}:
-            return False
-        shutil.rmtree(path)
+        # Piece by piece: a folder something was put in meanwhile stays.
+        os.unlink(record_path(path))
+        os.rmdir(own)
+        os.rmdir(path)
     except FileNotFoundError:
         return True
     except OSError:
@@ -890,7 +900,15 @@ def _merge(new: dict, old: dict) -> dict:
             "url": v["url"], "title": v["title"] or was["title"],
             "count": max(v["count"], was["count"]), "typed": max(v["typed"], was["typed"]),
             "last": max(v["last"], was["last"])}
-    out = {**new, "visits": list(pages.values()), "chats": {**old["chats"], **new["chats"]},
+    chats = {**old["chats"], **new["chats"]}
+    for sid in old["chats"].keys() & new["chats"].keys():
+        a, b = old["chats"][sid], new["chats"][sid]
+        steps = {(x["t"], x["url"]): x for x in a["trail"] + b["trail"]}
+        last = max((a, b), key=_chat_at)
+        chats[sid] = {**last, "started": min(x["started"] for x in (a, b)),
+                      "origin_url": a["origin_url"] or b["origin_url"],
+                      "trail": [steps[k] for k in sorted(steps, key=lambda k: k[0])]}
+    out = {**new, "visits": list(pages.values()), "chats": chats,
            "first": min((x["first"] for x in (new, old) if x["first"]), default=0),
            "last_url": new["last_url"] or old["last_url"]}
     if not new["title_root"] and old["title_root"]:
@@ -910,9 +928,9 @@ def old_files(folder: str) -> list[str]:
 
 def migrate_folder(profile_id: str, folder: str, carry=None) -> bool:
     """Every old site file of profile `folder` as a site folder. `carry(old,
-    new)`: the app's other stores that name the file follow it. A file that
-    does not read is left as it is (it still opens as a site file). True when
-    nothing that could be migrated is left."""
+    new)`: the app's other stores that name the file follow it; False keeps
+    the file for the next pass. A file that does not read is left as it is (it
+    still opens as a site file) and tried again. True when none is left."""
     files = old_files(folder)
     done = True
     with _LOCK:
@@ -920,6 +938,7 @@ def migrate_folder(profile_id: str, folder: str, carry=None) -> bool:
         for file in files:
             raw = _load(file)
             if not isinstance(raw, dict):
+                done = False
                 continue
             data = normalize(raw, site_of(file))
             path = site_path(folder, data["site"])
@@ -927,13 +946,14 @@ def migrate_folder(profile_id: str, folder: str, carry=None) -> bool:
                 moved[file] = path
             else:
                 done = False
-        # …and a chat whose file was deleted before: the profile's.
+        # …and a chat whose file went before: to another app's migration, or deleted.
         if moved or any(isinstance(r, dict) and str(r.get("origin") or "").endswith(EXT)
                         for r in web_state().values()):
             _rehome(profile_id, folder, moved)
         for file, path in moved.items():
-            if carry is not None:
-                carry(file, path)
+            if carry is not None and carry(file, path) is False:
+                done = False
+                continue
             try:
                 os.unlink(file)
             except FileNotFoundError:
@@ -964,6 +984,11 @@ def _rehome(profile_id: str, folder: str, moved: dict[str, str]) -> None:
             path = moved.get(file)
             if path is None and os.path.isfile(file):
                 continue  # did not read: left as it was
+            if path is None:
+                # Already a folder (another install on this workspace, a
+                # `web.json` from a backup): that is the chat's site.
+                there = site_path(folder, site_of(file))
+                path = there if is_site(there) else None
             if path is None or rec.get("provisional"):
                 rec.update(origin=folder, site=None)
             else:
@@ -1005,18 +1030,59 @@ def _chats_on_files(folder: str) -> dict[str, str]:
     return out
 
 
+def _note_moves(folder: str, waiting: dict[str, str]) -> bool:
+    """The map someone needs to put transcripts back by hand, written BEFORE
+    any of them moves: `<profile>/.fused/migration-<date>.json`, each session's
+    old and new transcript. False when it could not be: nothing moves then."""
+    from fused_render import claude_session_move as move
+
+    path = os.path.join(folder, ".fused", time.strftime("migration-%Y-%m-%d.json"))
+    try:
+        with open(path, encoding="utf-8") as fh:
+            data = json.load(fh)
+        chats = data["chats"]
+    except FileNotFoundError:
+        data = {"v": 1, "profile": folder, "chats": {}}
+        chats = data["chats"]
+    except (OSError, ValueError, KeyError, TypeError):
+        logger.warning("browser: %s does not read; no chat is moved", path)
+        return False
+    new = {sid: [{"from": a, "to": b} for a, b in move.session_paths(sid, folder, home)]
+           for sid, home in waiting.items() if sid not in chats}
+    new = {sid: moves for sid, moves in new.items() if moves}
+    if not new:
+        return True
+    chats.update(new)
+    try:
+        storage.write_json(path, data)
+    except OSError:
+        logger.warning("browser: could not write %s; no chat is moved", path, exc_info=True)
+        return False
+    return True
+
+
+#: How long one pass carries transcripts (it runs inside a Tasks listing); the
+#: rest go on the next, listed under their sites meanwhile.
+MOVE_BUDGET_S = 3.0
+
+
 def move_chats(folder: str) -> list[str]:
     """Carry the transcripts of profile `folder`'s chats that have a site for
-    a home into it (`claude_session_move.move_session`). A running chat waits
-    for the next pass. Answers the ones settled now."""
+    a home into it (`claude_session_move.move_session`). One that is running,
+    or could not be moved whole, waits for the next pass; one with no
+    transcript anywhere has nothing to carry. Answers the ones settled now."""
     waiting = {sid: rec["origin"] for sid, rec in web_state().items()
                if isinstance(rec, dict) and rec.get("moving") == folder and is_site(rec["origin"])}
-    if not waiting:
+    if not waiting or not _note_moves(folder, waiting):
         return []
-    from fused_render import claude_session_move
+    from fused_render import claude_session_move as move
 
-    settled = [sid for sid, home in waiting.items()
-               if claude_session_move.move_session(sid, folder, home)]
+    settled, until = [], time.monotonic() + MOVE_BUDGET_S
+    for sid, home in waiting.items():
+        if move.move_session(sid, folder, home) != move.WAITING:
+            settled.append(sid)
+        if time.monotonic() > until:
+            break
 
     def mutate(store):
         for sid in settled:

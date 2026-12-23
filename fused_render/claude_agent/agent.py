@@ -90,6 +90,7 @@ Actions:
   main(action="cancel", run_id=...)   -> {"cancelled": ...}
 """
 import datetime
+import functools
 import glob
 import io
 import hashlib
@@ -8606,6 +8607,41 @@ def _web_home(file: str, session_id: str) -> str:
     return next((f for f in pair if os.path.isdir(f) and holds(f)), file)
 
 
+def _web_resume(start):
+    """A resumed WEB CHAT starts under its session's lock, where its transcript
+    is (`_web_home`). The lock is the one the move to its site's folder holds
+    (`claude_session_move.session_lock`, the same path): the move waits out a
+    start, and after it sees the run (its host, its `pid`); a start waits out
+    a move, and finds the transcript in its new place. Every other chat, and
+    one whose lock cannot be had, starts as ever."""
+    @functools.wraps(start)
+    def run(file, message, session_id="", *args, **kw):
+        if not session_id or _bad_id(session_id):
+            return start(file, message, session_id, *args, **kw)
+        try:
+            with open(_state_file("claude-sessions", "web.json"), encoding="utf-8") as fh:
+                web = session_id in json.load(fh)
+        except (OSError, ValueError, TypeError):
+            web = False
+        if not web:
+            return start(file, message, session_id, *args, **kw)
+        path = _state_file("claude-sessions", "session-moves", session_id + ".lock")
+        lock = None
+        try:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            lock = open(path, "a+")
+            _platform.flock(lock)
+        except OSError:
+            pass
+        try:
+            return start(_web_home(os.path.abspath(file), session_id), message, session_id, *args, **kw)
+        finally:
+            if lock is not None:
+                lock.close()
+    return run
+
+
+@_web_resume
 def _start(file: str, message: str, session_id: str, model: str,
            effort: str, permission_mode: str = "",
            message_via_stdin: bool = False,
@@ -8635,8 +8671,6 @@ def _start(file: str, message: str, session_id: str, model: str,
                 and parent and os.path.isdir(parent)):
             return {"error": f"target not found: {file}"}
         file = parent
-
-    file = _web_home(file, session_id) if session_id else file
 
     # WHICH AGENT RUNS THIS TURN — settled before anything touches disk, so a
     # refusal leaves no run dir behind. A RESUME is owned by the session: the

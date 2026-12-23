@@ -679,7 +679,8 @@ def test_the_reconcile_migrates_the_old_site_files(tmp_path, monkeypatch):
     storage.write_json(recents, {"entries": [{"url": "/explorer/view" + old, "title": "reddit.com"}]})
     asked = []
     monkeypatch.setattr(claude_session_move, "move_session",
-                        lambda sid, a, b: asked.append((sid, a, b)) or len(asked) > 1)
+                        lambda sid, a, b: asked.append((sid, a, b)) or (
+                            claude_session_move.MOVED if len(asked) > 1 else claude_session_move.WAITING))
     bp.reconcile(force=True)
     assert not os.path.exists(old) and sites.is_site(home)
     assert storage.read_json(recents)["entries"][0]["url"] == "/explorer/view" + home
