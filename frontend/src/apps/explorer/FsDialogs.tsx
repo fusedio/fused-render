@@ -173,6 +173,7 @@ export function ConfirmDialog({
   title,
   message,
   confirmLabel = "OK",
+  cancelLabel = "Cancel",
   danger = false,
   onConfirm,
   onCancel,
@@ -180,6 +181,7 @@ export function ConfirmDialog({
   title: string;
   message: ReactNode;
   confirmLabel?: string;
+  cancelLabel?: string;
   danger?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
@@ -223,7 +225,7 @@ export function ConfirmDialog({
         <p>{message}</p>
         <div className="fs-dialog-actions">
           <button type="button" className="btn btn-secondary" onClick={cancel}>
-            Cancel
+            {cancelLabel}
           </button>
           <button
             ref={confirmRef}

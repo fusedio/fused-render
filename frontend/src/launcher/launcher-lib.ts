@@ -173,6 +173,13 @@ export function formatAge(epochSeconds: number | null | undefined, nowMs: number
   return `${Math.floor(s / 86400)}d`;
 }
 
+/** A browser site's row (its profile's `<site>.fusedsite`): the server names it by its site only while Browser is on
+ *  (launcher.py `_file_row`); off, it is a plain file. */
+export function isSiteRow(row: LauncherRow): boolean {
+  const ext = /\.fusedsite$/i;
+  return row.kind === "file" && ext.test(row.path) && !!row.name && !ext.test(row.name);
+}
+
 /** The word the palette's meta column says for a row in a mixed list. */
 export function typeLabel(row: LauncherRow): string {
   if (row.home) return "";
@@ -181,7 +188,7 @@ export function typeLabel(row: LauncherRow): string {
     case "canvas": case "new-canvas": return "Canvas";
     case "task": return "Task";
     case "bot": return "Bot";
-    case "file": return "File";
+    case "file": return isSiteRow(row) ? "Site" : "File";
     case "folder": return "Folder";
     case "s3": return "S3";
     case "page": return "Page";
@@ -276,7 +283,8 @@ export function paletteRows(data: LauncherReply, text: string, filter: FilterTyp
   if (text.trim()) return { rows: Array.isArray(data.mixed) ? data.mixed : orderRows(data, text).rows, sections };
   const rows: LauncherRow[] = [];
   const rec = data.recents || {};
-  for (const [title, group] of [["Canvases", rec.canvases], ["Files", rec.files], ["Apps", rec.apps], ["Tasks", rec.tasks]] as const) {
+  const files = list(rec.files);
+  for (const [title, group] of [["Canvases", rec.canvases], ["Files", files.filter((r) => !isSiteRow(r))], ["Sites", files.filter(isSiteRow)], ["Apps", rec.apps], ["Tasks", rec.tasks]] as const) {
     const g = list(group);
     if (!g.length) continue;
     sections.set(rows.length, title);
@@ -329,6 +337,8 @@ export function rowSubtitle(app: LauncherRow, home?: string | null): string {
   if (app.kind === "task") return [app.id, taskStatusWord(app.status)].filter(Boolean).join(" · ");
   // A page: its path, or the settings it sits under.
   if (app.kind === "page") return app.subtitle || app.url || "";
+  // A site names its browser profile (its folder's name), never a path.
+  if (isSiteRow(app)) return parentPath(app.path).replace(/^.*\//, "");
   // A file row names its folder: the name is already the title.
   if (app.kind === "file" || app.kind === "folder") return tildePath(parentPath(app.path), home);
   // A bucket row names the folder it sits in, as an address: the bucket's own row reads as the bucket.

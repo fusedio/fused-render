@@ -3,6 +3,7 @@
 //   2. else                      -> fallback metadata card
 // No file-type checks live in the shell — html arrives through stat.templates
 // like everything else, via the "_render" sentinel (SPEC PT-12).
+import { webPlaceWords } from "@platform/lib/web-chat";
 import { canonFsPath } from "@platform/lib/path-url";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -100,7 +101,7 @@ import { subscribeTopbarSlot, topbarSlot } from "@apps/explorer/topbar-slot";
 import ContextMenu, { type MenuEntry } from "@platform/ui/ContextMenu";
 import { MenuIcons } from "@platform/ui/MenuIcons";
 import { SiteCard } from "@apps/explorer/SiteCard";
-import { isSiteName, siteLabel } from "@apps/explorer/lib/browser-entries";
+import { isSiteName, siteDeleteAsk, siteLabel } from "@apps/explorer/lib/browser-entries";
 import { openSiteInTab, siteMenuRows } from "@apps/explorer/lib/browser-rows";
 import { ErrorBanner } from "@platform/ui/ErrorBanner";
 import { Button } from "@platform/shadcn/ui/button";
@@ -138,7 +139,7 @@ function Header({ fsPath, stat, children, afterName, onContextMenu }: HeaderProp
   return (
     <div className="preview-header" onContextMenu={onContextMenu}>
       <div className="preview-title">
-        <h1 title={fsPath}>{stat.name}</h1>
+        <h1 title={webPlaceWords(fsPath) ?? fsPath}>{siteLabel(stat.name)}</h1>
         {afterName}
       </div>
       <div className="preview-actions">{children}</div>
@@ -352,7 +353,13 @@ function usePreviewFileMenu(
       },
     });
 
-  const doTrash = () => {
+  // `asked`: a site file's own question was answered yes (as in the listing).
+  const doTrash = (asked = false) => {
+    const ask = asked ? null : siteDeleteAsk([{ path: fsPath, name: stat.name, isDir: stat.is_dir }]);
+    if (ask) {
+      setDialog({ kind: "confirm", ...ask, confirmLabel: "Delete", danger: true, onConfirm: () => doTrash(true) });
+      return;
+    }
     trashEntry(fsPath, stat.is_dir).then((r) => {
       if (r.status === "trashed") {
         // Undoable, exactly as the rename below is and for the same reason: the
@@ -445,7 +452,7 @@ function usePreviewFileMenu(
         { label: "Cut", icon: MenuIcons.cut, onClick: () => setClipboard({ paths: [fsPath], op: "cut" }) },
         { label: "Copy", icon: MenuIcons.copy, onClick: () => setClipboard({ paths: [fsPath], op: "copy" }) },
       ],
-      remove: [{ label: "Delete", icon: MenuIcons.trash, onClick: doTrash }],
+      remove: [{ label: "Delete", icon: MenuIcons.trash, onClick: () => doTrash() }],
     });
   };
 
@@ -2187,7 +2194,7 @@ function SitePreview({ fsPath, stat, actionsInTopbar, onRenderedTitle }: Preview
   const buildMenu = (): MenuEntry[] =>
     entryMenu("site", {
       ...siteMenuRows(fsPath),
-      remove: [{ label: "Delete", icon: MenuIcons.trash, onClick: fileOps.doTrash }],
+      remove: [{ label: "Delete", icon: MenuIcons.trash, onClick: () => fileOps.doTrash() }],
     });
   fileMenuRef.current = buildMenu;
   const ownsBar = !!actionsInTopbar;

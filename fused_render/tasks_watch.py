@@ -47,6 +47,7 @@ import collections
 import json
 import logging
 import os
+import sys
 import threading
 import time
 
@@ -1000,6 +1001,12 @@ def mark_turn_ended(session_id: str, run_id: str = "",
             _mark_turns.pop(session_id, None)
             _mark_busy_seen.discard(session_id)
     _bump({session_id})
+    # The browser tabs the chat drove are let go (D1818). Looked up, not
+    # imported: only the server process has them. On a thread: it waits for
+    # the app's main thread.
+    drive = sys.modules.get("fused_render.browser_drive")
+    if drive is not None:
+        threading.Thread(target=drive.turn_over, args=(session_id,), daemon=True).start()
 
 
 def mark_turn_started(session_id: str, run_id: str = "",

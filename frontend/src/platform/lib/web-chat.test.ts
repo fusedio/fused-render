@@ -4,7 +4,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { TaskWeb } from "./api";
 import { setProfilesStateForTests, type BrowserProfiles } from "./browser-profiles";
-import { isSiteFile, maybeProfileDir, profileFace, profileOfDir, siteLabel, siteOfPath, webStartFor, type WebTabStart } from "./web-chat";
+import { isSiteFile, maybeProfileDir, profileFace, profileOfDir, siteLabel, siteOfPath, webPlaceWords, webStartFor, type WebTabStart } from "./web-chat";
 
 const WORK = "/ws/browser/Work";
 const data: BrowserProfiles = {
@@ -57,6 +57,10 @@ describe("profile folders", () => {
     expect(profileOfDir("/ws/projects/Work")).toBeNull();
     expect(profileFace(WORK)).toEqual({ name: "Work", colour: "green" });
     expect(profileFace("/ws/projects/Work")).toBeNull();
+    expect(webPlaceWords(WORK)).toBe("Work");
+    expect(webPlaceWords(WORK + "/reddit.com.fusedsite")).toBe("Work / reddit.com");
+    expect(webPlaceWords("/ws/projects/Work")).toBeNull();
+    expect(webPlaceWords("/ws/reddit.com.fusedsite")).toBeNull();
   });
 
   test("before the store has loaded, a folder is plain; a task's own facts still name it", () => {
