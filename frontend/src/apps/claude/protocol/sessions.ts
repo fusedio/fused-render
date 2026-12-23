@@ -125,6 +125,10 @@ export function subscribeTasks(
    * meant the header's ring never heard about its own session's changes.
    */
   watchId: string | null = null,
+  /** A FOLDER WHOSE PROJECTS BELOW IT ARE LISTED TOO (D1819): a change in one
+   *  of them is this subscription's, where `file` alone hears only its own
+   *  folder and the ones above. */
+  under: string | null = null,
 ): () => void {
   let stopped = false;
   /** The task keys the list last painted — what a `gone` key has to be one of
@@ -143,6 +147,7 @@ export function subscribeTasks(
   // Captured after the guard: `file` is a parameter, and TS drops the narrowing
   // inside the closures below.
   const target: string = file;
+  const root = (under ?? "").replace(/\/+$/, "");
 
   // NO ORDER OF ITS OWN (.claude-design/design.md §B). The feed hands the
   // listing over exactly as `/api/tasks` sent it; the ONE sort the chat's list
@@ -187,6 +192,7 @@ export function subscribeTasks(
         ev.delta.rows.some(
           (row) =>
             changeIsHere(row?.project, target) ||
+            (typeof row?.project === "string" && changeIsHere(root, row.project)) ||
             (!!watchId && (row?.key === watchId || row?.session_id === watchId)),
         ) || ev.delta.gone.some((k) => ids.has(k) || (!!watchId && k === watchId));
       if (!mine) return;

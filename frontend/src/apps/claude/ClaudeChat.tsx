@@ -3485,7 +3485,8 @@ function ChatBody(props: ChatBodyProps) {
    * panel, a home whose target IS the active tab's (`PanelHomeContext`, the
    * workspace host's) lists the rail's two sections: the open file's chats,
    * then its folder's; the selected node's, then the canvas's
-   * (claude-rail-lib `homeSplit`). The list reads the second pane's rows too
+   * (claude-rail-lib `homeSplit`). Every home lists the projects below its
+   * folder after that (D1819), so the list reads that whole folder's rows
    * (`also`); `recent` stays this target's own — the held draft, the landing
    * reads and the ready gate below are about the target, not the folder.
    */
@@ -3499,11 +3500,11 @@ function ChatBody(props: ChatBodyProps) {
     file,
     undefined,
     leftLive,
-    homeCut?.wide ?? null,
+    homeCut?.wide ?? file,
   );
   const recent = useMemo(
-    () => (homeCut && recentWide ? recentWide.filter((t) => taskInPane(t, file)) : recentWide),
-    [homeCut, recentWide, file],
+    () => recentWide?.filter((t) => taskInPane(t, file)) ?? null,
+    [recentWide, file],
   );
   /**
    * THE DRAFT THE LANDING COMPOSER HOLDS (Akshil, 2026-09-17).
@@ -8658,7 +8659,8 @@ function ChatBody(props: ChatBodyProps) {
             {...(homeWeb ? (homeWeb.site ? { path: homeWeb.site } : {}) : file && !homeHistory ? { path: file } : {})}
             placeholder={homePlaceholderFor(homeWeb ? "page" : homeHistory ? "" : pane.noun, agentLabel(chatBackend))}
             recent={recent}
-            {...(homeCut ? { split: homeCut, splitRows: recentWide } : {})}
+            listed={recentWide}
+            split={homeCut}
             onOpenSession={onOpenSession}
             onFillDraft={onFillDraft}
             listsDisabled={ann.locked}

@@ -176,6 +176,27 @@ describe("subscribeTasks", () => {
     expect(reads).toBe(2); // the first load, plus the one the /proj row caused
   });
 
+  test("a row in a project below `under` re-reads too (D1819); without `under` it does not", async () => {
+    const reads = async (under: string | null) => {
+      resetListingFeedForTests();
+      const e = env(
+        [
+          { generation: 1 },
+          { generation: 2, rows: [{ project: "/project-two" }] },
+          { generation: 3, rows: [{ project: "/proj/apps/pin" }] },
+        ],
+        [{ tasks: [row("a")] }],
+      );
+      let n = 0;
+      const off = subscribeTasks("/proj", (r) => void (r && n++), e, false, null, under);
+      await settle();
+      off();
+      return n;
+    };
+    expect(await reads(null)).toBe(1);
+    expect(await reads("/proj/")).toBe(2);
+  });
+
   test("a `gone` key only counts when the list was showing it (T:18352)", async () => {
     const e = env(
       [{ generation: 1 }, { generation: 2, gone: ["nope"] }, { generation: 3, gone: ["a"] }],

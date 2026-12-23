@@ -41,7 +41,7 @@ export function paneSlashes(path: string): string {
 
 /** Trailing slashes off, so a folder that arrives spelled either way compares
  *  equal to itself (tasks-lib.taskFile asks the same of the same two fields). */
-function trimSlash(path: string): string {
+export function trimSlash(path: string): string {
   return paneSlashes(path || "").replace(/\/+$/, "");
 }
 
@@ -86,6 +86,13 @@ export function taskInPane(
   const here = trimSlash(pane || "");
   if (!here) return false;
   return trimSlash(task.target || "") === here || trimSlash(task.project || "") === here;
+}
+
+/** Is this task's project a folder BELOW the pane, at any depth — a chat of
+ *  one of the project sections under a folder's own (D1819)? */
+export function taskBelowPane(task: { project?: string }, pane: string | null): boolean {
+  const here = trimSlash(pane || "");
+  return !!here && trimSlash(task.project || "").startsWith(here + "/");
 }
 
 /** One file in the host's left pane with one session in the Claude side — the
