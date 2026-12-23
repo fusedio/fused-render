@@ -6509,7 +6509,7 @@ Amends D1801.
 - **Why.** Owner, 2026-12-23: "hide all the issues that happen when we turn off the browser flag". Each feature gated its own drawing, so reads, history writes, search and the expert leaked.
 ## D1804: Ask when risky: an approval mode that cards only what the rules or the model call risky (2026-12-23)
 Amends D1409.
-Amended by D1807.
+Amended by D1807, D1808.
 - **Decision.** One mode, `risky`, offered on every backend: it cards only high-severity and hard-rule calls; low and medium run on their own (`permission_policy.AUTO_RUN_MAX`). The CLI runs in `default`, so every call reaches one shared policy (`permission_policy.decide`): hard always-ask rules, then a deterministic safe list, then the severity read. Anything unreadable, slow or unmapped parks a card, never an allow. Auto-approved calls are filed as an already-decided pair shown as a note on the tool chip, not a card. A stored `riskyStrict` (a retired stricter second mode) loads as `risky`.
 - **Why.** Owner brief: ask when risky, show how risky; later, one mode, no strict variant. A per-call gate file (not a spawn-time env var) because the session host outlives picker changes.
 
@@ -6527,3 +6527,8 @@ Amended by D1807.
 Amends D1804, D1805.
 - **Decision.** A shell command that starts a script (`python x.py`, `./x`), a package script, a make target or a test run is rated with the code it starts, shown to the model in its own untrusted block that is part of the cache key. Test runs show setup files and untracked or uncommitted test files; every file is marked with its git state. Only files inside the folder are read, never credentials. A file that is missing, outside, binary or over 6000 characters asks; so does a script entry that trips a hard rule. Low means the code shown is reversible and project-local. Editing shell startup, autostart, `.local/bin`, git config, `.pth` and cron files always asks (`permission_policy.code_the_command_runs`).
 - **Why.** Owner: rate what code runs, not the command name. The permission server runs from the host code copy so its policy loads.
+
+## D1808: A plain `rm` of clean, git-tracked project files is on the safe list (2026-12-23)
+Amends D1804.
+- **Decision.** `rm` with only `-f`, `-v` or `--` and no other flag skips the model when every operand is a literal path (no glob, `$` or `~`), a regular non-link file inside the folder that git tracks with no staged or unstaged change (`permission_policy._safe_rm`). It must be the whole command, not a chain stage. Recursive `rm` and credential paths still ask by rule; untracked, modified, outside, missing or any git error or timeout falls to the model.
+- **Why.** Deleting a clean tracked file is one `git checkout` from undone, so a model read for it only adds latency.

@@ -447,3 +447,104 @@ def test_ordinary_files_in_a_home_folder_project_still_pass(tmp_path):
     (tmp_path / "notes.txt").write_text("x")
     for name in ("notes.txt", "src/app.py", "bin/tool", "my.config"):
         assert pp.decide("Write", {"file_path": name}, cwd=str(tmp_path), severity_fn=no_model)["why"] == "safe", name
+
+
+# --- rm of clean, git-tracked project files (D1808) --------------------------------
+def _git(repo, *args):
+    import subprocess
+    subprocess.run(["git", "-C", str(repo), "-c", "user.email=t@t", "-c", "user.name=t",
+                    "-c", "commit.gpgsign=false", *args], check=True, capture_output=True)
+
+
+@pytest.fixture
+def repo(tmp_path):
+    root = tmp_path / "repo"
+    (root / "sub").mkdir(parents=True)
+    for name in ("a.txt", "b.txt", "sub/c.txt", ".env"):
+        (root / name).write_text("x\n")
+    _git(root, "init", "-q")
+    _git(root, "add", "-A")
+    _git(root, "commit", "-q", "-m", "init")
+    return root
+
+
+def rm_decide(repo, command):
+    return pp.decide(*bash(command), cwd=str(repo), severity_fn=no_model)
+
+
+def test_rm_of_a_clean_tracked_file_is_safe(repo):
+    for command in ("rm a.txt", "rm -f a.txt", "rm -v -f a.txt", "rm -fv sub/c.txt", "rm -- a.txt",
+                    "rm a.txt b.txt", "rm %s" % (repo / "a.txt")):
+        d = rm_decide(repo, command)
+        assert d["action"] == "allow" and d["why"] == "safe", command
+        assert d["note"] == "Auto-approved · safe command"
+
+
+def _asks_the_model(repo, command):
+    asked = []
+    d = pp.decide(*bash(command), cwd=str(repo), severity_fn=lambda *a: asked.append(1) or "high")
+    return asked == [1] and d["action"] == "ask"
+
+
+def test_rm_of_an_untracked_file_goes_to_the_model(repo):
+    (repo / "new.txt").write_text("x\n")
+    assert _asks_the_model(repo, "rm new.txt")
+    assert _asks_the_model(repo, "rm a.txt new.txt")
+
+
+def test_rm_of_a_modified_file_goes_to_the_model(repo):
+    (repo / "a.txt").write_text("changed\n")
+    assert _asks_the_model(repo, "rm a.txt")
+
+
+def test_rm_of_a_staged_file_goes_to_the_model(repo):
+    (repo / "a.txt").write_text("changed\n")
+    _git(repo, "add", "a.txt")
+    assert _asks_the_model(repo, "rm a.txt")
+
+
+def test_rm_of_an_ignored_untracked_file_goes_to_the_model(repo):
+    (repo / ".gitignore").write_text("junk.txt\n")
+    (repo / "junk.txt").write_text("x\n")
+    assert _asks_the_model(repo, "rm junk.txt")
+
+
+@pytest.mark.parametrize("command", [
+    "rm ../outside.txt", "rm /etc/hosts", "rm ~/a.txt", "rm *.txt", "rm a.tx?", "rm [ab].txt", "rm $HOME/a",
+    "rm sub", "rm missing.txt", "rm -i a.txt", "rm -d sub", "rm --force a.txt", "rm -- -a.txt", "rm",
+    "rm a.txt && rm b.txt", "rm a.txt; ls", "rm a.txt | cat",
+])
+def test_rm_that_is_not_a_literal_clean_tracked_file_goes_to_the_model(repo, command):
+    assert _asks_the_model(repo, command)
+
+
+def test_rm_through_a_symlink_out_of_the_folder_goes_to_the_model(repo, tmp_path):
+    outside = tmp_path / "outside.txt"
+    outside.write_text("x\n")
+    os.symlink(outside, repo / "link.txt")
+    _git(repo, "add", "link.txt")
+    _git(repo, "commit", "-q", "-m", "link")
+    assert _asks_the_model(repo, "rm link.txt")
+
+
+def test_recursive_rm_of_a_clean_file_still_asks_by_rule(repo):
+    for command in ("rm -rf a.txt", "rm -r a.txt", "rm --recursive a.txt"):
+        d = rm_decide(repo, command)
+        assert d["action"] == "ask" and d["why"] == "rule", command
+
+
+def test_rm_of_a_secret_path_still_asks_by_rule(repo):
+    d = rm_decide(repo, "rm .env")
+    assert d["action"] == "ask" and d["why"] == "rule"
+
+
+def test_rm_outside_a_git_repo_goes_to_the_model(tmp_path):
+    (tmp_path / "a.txt").write_text("x\n")
+    assert _asks_the_model(tmp_path, "rm a.txt")
+
+
+def test_rm_asks_when_git_cannot_answer(repo, monkeypatch):
+    def boom(*a, **k):
+        raise pp.subprocess.TimeoutExpired("git", 3)
+    monkeypatch.setattr(pp.subprocess, "run", boom)
+    assert _asks_the_model(repo, "rm a.txt")

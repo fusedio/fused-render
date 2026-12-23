@@ -226,6 +226,51 @@ def _safe_stage(argv: list, cwd: str) -> bool:
     return _operands_in_project(args, cwd)
 
 
+_RM_FLAGS = re.compile(r"-[fv]+\Z")
+_RM_GLOB_CHARS = re.compile(r"[*?\[\]{}~!]")
+
+
+def _clean_tracked_files(files: list, cwd: str) -> bool:
+    """Whether git tracks every file in `files` and none has a staged or unstaged
+    change. Any git failure or timeout is "no"."""
+    env = dict(os.environ, GIT_OPTIONAL_LOCKS="0")
+    base = ["git", "--literal-pathspecs", "-c", "core.fsmonitor=false", "-C", cwd]
+    try:
+        tracked = subprocess.run(base + ["ls-files", "--error-unmatch", "--"] + files,
+                                 capture_output=True, timeout=_GIT_TIMEOUT, env=env)
+        if tracked.returncode != 0:
+            return False
+        status = subprocess.run(base + ["status", "--porcelain", "--"] + files,
+                                capture_output=True, timeout=_GIT_TIMEOUT, env=env)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return status.returncode == 0 and not status.stdout.strip()
+
+
+def _safe_rm(args: list, cwd: str) -> bool:
+    """`rm` of literal paths that are regular files inside `cwd`, tracked by git
+    and unchanged, so a removal is one `git checkout` from undone (D1808). Only `-f`/`-v`
+    and `--` are understood; a recursive flag is a hard rule before this runs."""
+    files, flags_done = [], False
+    for arg in args:
+        if not flags_done and arg == "--":
+            flags_done = True
+        elif not flags_done and arg.startswith("-"):
+            if not _RM_FLAGS.match(arg):
+                return False
+        elif not arg or _RM_GLOB_CHARS.search(arg):
+            return False
+        else:
+            files.append(arg)
+    if not files:
+        return False
+    for arg in files:
+        full = arg if os.path.isabs(arg) else os.path.join(cwd, arg)
+        if not _within(arg, cwd) or os.path.islink(full) or not os.path.isfile(full):
+            return False
+    return _clean_tracked_files(files, cwd)
+
+
 def _safe_command(command, cwd: str) -> bool:
     if not isinstance(command, str) or not 0 < len(command) <= 2000:
         return False
@@ -252,6 +297,8 @@ def _safe_command(command, cwd: str) -> bool:
     if not words:
         return False
     stages.append(words)
+    if stages[0][0] == "rm":
+        return len(stages) == 1 and _safe_rm(stages[0][1:], cwd)
     return _safe_stage(stages[0], cwd) and all(_filter_stage_ok(s) for s in stages[1:])
 
 
