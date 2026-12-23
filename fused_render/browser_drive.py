@@ -55,7 +55,9 @@ binding to another tab of the window, in any profile, on the person's word
 only: the chat cannot make or switch profiles, only use a tab already open
 in one; its own home (folder) never changes. Another chat drives a tab it was
 started on or is bound to only while its turn runs (`_chat_busy`, D1795): a
-finished chat's tab may be taken.
+finished chat's tab may be taken. The turn's end (done, cancelled, failed, a
+limit) ends the hold at once: `turn_over` takes the mark off (D1818). The
+binding stays only as where the chat finds its tab on its next turn.
 
 A TAB IN THE BACKGROUND ANSWERS AS A SHOWN ONE. The engine hides a view the
 person is not shown, and the system then backgrounds its renderer (on a
@@ -939,9 +941,20 @@ class Marks:
         self._busy.pop(key, None)
         return True
 
+    def on(self, key) -> bool:
+        """A call runs on it, or its tail does."""
+        return key in self._gen
+
+    def drop(self, key) -> bool:
+        """The mark goes now, without its tail; False while a call runs."""
+        return self.expire(key, self._gen.get(key, 0))
+
 
 _MARKS = Marks()
 _MARKS_LOCK = threading.Lock()
+#: Tab key -> (chat, weakref to its window's `BrowserViews`, view id, main) it
+#: was last marked for, till that chat moves on or its turn is over (`_let_go`).
+_MARKED: dict = {}
 _LOCK = threading.Lock()
 #: Per tab, the AX backend node of each ref of its last snapshot (refs the DOM
 #: scan cannot reach: shadow roots, frames).
@@ -960,15 +973,24 @@ class _Tab:
     def mark(self, chat: str = ""):
         """Put the mark on this tab for this call (naming ``chat``, the session
         driving it); call `unmark` after."""
+        import weakref
+
         with _MARKS_LOCK:
-            fresh = _MARKS.start(self.key)
+            _MARKS.start(self.key)
+            _MARKED.pop(self.key, None)
+            if chat:
+                _MARKED[self.key] = (chat, weakref.ref(self.owner), self.vid, self._main)
+                while len(_MARKED) > MAX_BOUND:
+                    _MARKED.pop(next(iter(_MARKED)))
         self.chat = chat or None
-        if fresh:
-            # The strip's outline only: the page keeps its size, so nothing
-            # waits. A tab in the background is kept awake for the stretch
-            # (`BrowserViews.keep_awake`): its page answers as a shown one's.
-            owner, vid = self.owner, self.vid
-            self._main(lambda: (owner.keep_awake(vid, True), owner.tell_drive(vid, True, self.chat)))
+        if chat:
+            _let_go(chat, keep=self.key)  # it works on one tab at a time
+        # The strip's mark only: the page keeps its size, so nothing waits. A
+        # tab in the background is kept awake for the stretch
+        # (`BrowserViews.keep_awake`): its page answers as a shown one's. Said
+        # on every call: a turn's end may have taken it off mid-stretch.
+        owner, vid = self.owner, self.vid
+        self._main(lambda: (owner.keep_awake(vid, True), owner.tell_drive(vid, True, self.chat)))
 
     def unmark(self):
         with _MARKS_LOCK:
@@ -976,12 +998,19 @@ class _Tab:
         owner, vid, key, main = self.owner, self.vid, self.key, self._main
         chat = getattr(self, "chat", None)
 
+        def tell():
+            with _MARKS_LOCK:
+                if _MARKS.on(key):
+                    return  # marked again on the way here
+            owner.tell_drive(vid, False, chat)
+            owner.keep_awake(vid, False)
+
         def off():
             with _MARKS_LOCK:
                 due = _MARKS.expire(key, gen)
             if due:
                 try:
-                    main(lambda: (owner.tell_drive(vid, False, chat), owner.keep_awake(vid, False)))
+                    main(tell)
                 except Exception:  # noqa: BLE001 — the window went away: no mark left either
                     pass
 
@@ -1395,9 +1424,55 @@ def public_rows(rows: list) -> list:
     return [{k: v for k, v in r.items() if not k.startswith("_")} for r in rows]
 
 
+def _turn_ended(chat: str) -> bool:
+    from fused_render import tasks_watch
+
+    return tasks_watch.is_turn_ended(chat)
+
+
+def _let_go(chat: str, keep=None) -> None:
+    """The mark comes off every tab ``chat`` drove (but ``keep``), now, and a
+    background one may sleep again."""
+    with _MARKS_LOCK:
+        gone = [(key, row) for key, row in _MARKED.items() if row[0] == chat and key != keep]
+        idle = {key: _MARKS.drop(key) for key, _row in gone}
+        for key, _row in gone:
+            _MARKED.pop(key, None)
+    for key, (_chat, ref, vid, main) in gone:
+        def off(key=key, ref=ref, vid=vid):
+            with _MARKS_LOCK:
+                if key in _MARKED or (idle[key] and _MARKS.on(key)):
+                    return  # marked again on the way here
+            owner = ref()
+            if owner is None:
+                return
+            owner.tell_drive(vid, False, chat, over=True)
+            if idle[key]:  # else its last call's own tail does it
+                owner.keep_awake(vid, False)
+        try:
+            main(off)
+        except Exception:  # noqa: BLE001 — the window went away: no mark left either
+            pass
+
+
+def turn_over(chat: str) -> None:
+    """``chat``'s turn ended, however it did (`tasks_watch.mark_turn_ended`,
+    D1818): its tab is let go. Does nothing while a newer turn is open."""
+    with _MARKS_LOCK:
+        if not any(row[0] == chat for row in _MARKED.values()):
+            return
+    if _turn_ended(chat):
+        _let_go(chat)
+
+
 def _chat_busy(chat: str, now: float) -> bool:
-    """Is ``chat`` still in its turn (D1795)? The task list's word: running, or
-    waiting on a card. A chat with no row leaves it to its last call's age."""
+    """Is ``chat`` still in its turn (D1795)? Once its host said the turn ended
+    (D1818), only while a later call of it (a background agent's) is at work;
+    else the task list's word: running, or waiting on a card. A chat with no
+    row leaves it to its last call's age."""
+    if _turn_ended(chat):
+        with _MARKS_LOCK:
+            return any(row[0] == chat and _MARKS.on(key) for key, row in _MARKED.items())
     since = now - _LAST_CALL.get(chat, -1e9)
     if since < JUST_CALLED_S:
         return True  # the list may be a moment behind
@@ -1408,7 +1483,7 @@ def _chat_busy(chat: str, now: float) -> bool:
         if rows:
             status = rows[0].get("status")
             # Blocked is a card nobody answered, or a run that failed: only the first still runs.
-            return status == "in_progress" or (status == "blocked" and chat in tasks._parked_runs())
+            return status in ("in_progress", "needs_attention") or (status == "blocked" and chat in tasks._parked_runs())
     except Exception:  # noqa: BLE001 — no list: the call's age decides
         pass
     return since < DRIVING_S
@@ -1659,6 +1734,9 @@ def run(body: dict, main=None, own_origin: str | None = None) -> dict:
                     _PREV[chat] = (acted.owner, acted.vid)
                 tab = fresh
             _report(acted, out)
+            if tab.key != acted.key:  # the call moved the chat: the mark goes with it
+                tab.mark(chat)
+                tab.unmark()
             _bind(chat, tab)
             _point_expert(chat)
             notes = _notes_for(chat or tab.key, out.get("url") or "")

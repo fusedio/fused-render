@@ -35,8 +35,9 @@ export const PANE_SKIP_MODES = new Set(["claude"]);
 export type PaneKind = "project" | "folder" | "file" | "none";
 
 /** The page's ONE answer to "what kind of thing is this chat about" (T:5350).
- *  `""` until the decision lands; the markup's kind-free copy stands until then. */
-export type TargetNoun = "" | "project" | "folder" | "file";
+ *  `""` until the decision lands; the markup's kind-free copy stands until then.
+ *  "page" is a web tab's (D1742), said by the composer's placeholder alone. */
+export type TargetNoun = "" | "project" | "folder" | "file" | "page";
 
 /** What to CALL the pane's document, which is a DIFFERENT question from what to
  *  call the target (T:5352-5360): an app folder's pane is the user's own running

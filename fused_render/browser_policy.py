@@ -495,12 +495,15 @@ def open_event(url, view: str | None, source: str | None, profile: str | None = 
     return out
 
 
-def drive_event(vid: str, on: bool, chat: str | None = None) -> dict:
+def drive_event(vid: str, on: bool, chat: str | None = None, over: bool = False) -> dict:
     """The chat's browser tools are driving view ``vid`` (``on``), or have let
     go; ``chat``: the session driving it, whose Stop the tab's bar offers and
-    whose turn keeps the mark on (D1745)."""
-    return {"type": "drive", "id": vid, "on": bool(on),
-            "chat": chat if isinstance(chat, str) and _CHAT_ID.match(chat) else None}
+    whose turn keeps the mark on (D1745); ``over``: that turn ended (D1818)."""
+    out = {"type": "drive", "id": vid, "on": bool(on),
+           "chat": chat if isinstance(chat, str) and _CHAT_ID.match(chat) else None}
+    if over:
+        out["over"] = True
+    return out
 
 
 LISTEN_STATES = ("off", "starting", "listening", "error")

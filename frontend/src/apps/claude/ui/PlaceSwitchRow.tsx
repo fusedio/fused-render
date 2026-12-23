@@ -17,7 +17,7 @@ import { ArrowUpRight, MessageCircle, SquarePen } from "lucide-react";
 
 import ContextMenu, { type MenuEntry } from "@platform/ui/ContextMenu";
 import { MidName } from "@shell/claude-rail/PlaceTags";
-import { siteLabel } from "@platform/lib/web-chat";
+import { siteLabel, useProfileFace, webPlaceWords } from "@platform/lib/web-chat";
 
 export type PlaceSwitchVariant = "always" | "composer" | "panel" | "quiet";
 
@@ -130,6 +130,9 @@ export function PlaceSwitchRow({ tone, switchBack, placePath, here, hereIsFallba
   // WHAT A SHORT RUNG LEAVES OUT, in plain words, on hover (Akshil,
   // 2026-12-15): on the row itself.
   const chatName = placeName(placePath);
+  // …the whole place: a path, or a web place's profile and site.
+  useProfileFace(placePath);
+  const whole = webPlaceWords(placePath) ?? placePath;
   // The same place, another part of it, says so as gently.
   const plain =
     tone === "where"
@@ -175,7 +178,7 @@ export function PlaceSwitchRow({ tone, switchBack, placePath, here, hereIsFallba
       className={`c-place-switch is-${variant} tone-${tone}`}
       data-rung="0"
       role="note"
-      aria-label={`This chat is in ${placePath}, ${tail}.`}
+      aria-label={`This chat is in ${whole}, ${tail}.`}
       data-hint={plain}
       data-testid="place-switch-row"
       onContextMenu={onContextMenu}
@@ -195,7 +198,7 @@ export function PlaceSwitchRow({ tone, switchBack, placePath, here, hereIsFallba
           {switchBack}
           {/* No door to the place: its name in plain (composer.css hides this
               one after a door). */}
-          <span className="c-place-switch-plain" data-hint={placePath}>
+          <span className="c-place-switch-plain" data-hint={whole}>
             <MidName name={chatName} />
           </span>
           <span className="c-place-switch-tail">· {tail}</span>
