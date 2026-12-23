@@ -3879,15 +3879,40 @@ def _risk_path(perm_dir: str, request_id: str) -> str:
     return os.path.join(perm_dir, request_id + ".risk.json")
 
 
-def _risk_worker(perm_dir: str, request_id: str, tool: str, tool_input: dict) -> None:
+def _read_risk(perm_dir: str, request_id: str) -> dict:
     try:
+        with open(_risk_path(perm_dir, request_id), encoding="utf-8") as fh:
+            got = json.load(fh)
+    except (OSError, ValueError):
+        return {}
+    return got if isinstance(got, dict) else {}
+
+
+def _risk_worker(perm_dir: str, request_id: str, tool: str, tool_input: dict) -> None:
+    """Severity first (unless the sidecar already has one: the permission
+    server's risk gate writes it before parking), written as soon as it is
+    known; then the summary. Each failure is recorded so it is not retried."""
+    try:
+        risk = _risk_module()
+        path = _risk_path(perm_dir, request_id)
+        data = _read_risk(perm_dir, request_id)
         try:
-            got = _risk_module().assess(tool, tool_input)
-        except Exception:  # noqa: BLE001 — no score is the documented failure mode
-            got = None
-        data = {"severity": got["severity"], "summary": got["summary"]} if got else {"failed": True}
-        try:
-            _write_json_atomic(_risk_path(perm_dir, request_id), data)
+            if data.get("severity") not in ("low", "medium", "high"):
+                try:
+                    sev = risk.severity(tool, tool_input)
+                except Exception:  # noqa: BLE001 — no score is the documented failure mode
+                    sev = None
+                if not sev:
+                    _write_json_atomic(path, {"failed": True})
+                    return
+                data = {"severity": sev}
+                _write_json_atomic(path, data)
+            try:
+                why = risk.summary(tool, tool_input)
+            except Exception:  # noqa: BLE001
+                why = None
+            data = dict(data, summary=why) if why else dict(data, summary_failed=True)
+            _write_json_atomic(path, data)
         except OSError:
             pass  # the run dir went away; nothing to show it on
     finally:
@@ -3896,21 +3921,21 @@ def _risk_worker(perm_dir: str, request_id: str, tool: str, tool_input: dict) ->
 
 
 def _risk_fields(perm_dir: str, request_id: str, tool: str, tool_input: dict, decided: bool) -> dict:
-    """`severity` / `risk_summary` / `risk_state` for one row. state: "ready",
-    "failed", "pending" (an undecided request whose read is in flight; started
-    here the first time it is seen) or "" (nothing to say: a decided or
-    non-approval request with no read on disk)."""
-    try:
-        with open(_risk_path(perm_dir, request_id), encoding="utf-8") as fh:
-            got = json.load(fh)
-    except (OSError, ValueError):
-        got = None
-    if isinstance(got, dict):
-        sev, why = got.get("severity"), got.get("summary")
-        if sev in ("low", "medium", "high") and isinstance(why, str) and why:
-            return {"severity": sev, "risk_summary": why, "risk_state": "ready"}
+    """`severity` / `risk_summary` / `risk_state` for one row. state: "ready"
+    (severity, and the summary unless it failed), "severity" (severity known,
+    summary in flight), "failed", "pending" (an undecided request whose read is
+    in flight; started here the first time it is seen) or "" (nothing to say: a
+    decided or non-approval request with no read on disk)."""
+    got = _read_risk(perm_dir, request_id)
+    sev, why = got.get("severity"), got.get("summary")
+    sev = sev if sev in ("low", "medium", "high") else ""
+    if got and not sev:
         return {"severity": "", "risk_summary": "", "risk_state": "failed"}
-    if decided or tool in _RISK_SKIP or os.environ.get("FUSED_RENDER_PERMISSION_RISK") == "0":
+    if sev and isinstance(why, str) and why:
+        return {"severity": sev, "risk_summary": why, "risk_state": "ready"}
+    if sev and (got.get("summary_failed") or decided):
+        return {"severity": sev, "risk_summary": "", "risk_state": "ready"}
+    if not sev and (decided or tool in _RISK_SKIP or os.environ.get("FUSED_RENDER_PERMISSION_RISK") == "0"):
         return {"severity": "", "risk_summary": "", "risk_state": ""}
     key = (perm_dir, request_id)
     with _RISK_LOCK:
@@ -3924,8 +3949,8 @@ def _risk_fields(perm_dir: str, request_id: str, tool: str, tool_input: dict, de
         except RuntimeError:
             with _RISK_LOCK:
                 _RISK_INFLIGHT.discard(key)
-            return {"severity": "", "risk_summary": "", "risk_state": "failed"}
-    return {"severity": "", "risk_summary": "", "risk_state": "pending"}
+            return {"severity": sev, "risk_summary": "", "risk_state": "ready" if sev else "failed"}
+    return {"severity": sev, "risk_summary": "", "risk_state": "severity" if sev else "pending"}
 
 
 def _permissions(run_dir: str) -> list:

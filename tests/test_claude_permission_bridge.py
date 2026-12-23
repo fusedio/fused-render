@@ -2682,11 +2682,14 @@ class _RiskStub:
     def __init__(self, result, gate=None):
         self.result, self.gate, self.calls = result, gate, []
 
-    def assess(self, tool, tool_input, **kw):
+    def severity(self, tool, tool_input, **kw):
         self.calls.append((tool, tool_input))
+        return self.result["severity"] if self.result else None
+
+    def summary(self, tool, tool_input, **kw):
         if self.gate is not None:
             self.gate.wait(5)
-        return self.result
+        return self.result["summary"] if self.result else None
 
 
 def _wait_risk_file(agent, run_dir, rid="req-q", timeout=5.0):
@@ -2712,6 +2715,40 @@ def test_a_failed_read_is_written_once_and_not_retried(agent, tmp_path, monkeypa
         (row,) = agent._permissions(run_dir)
     assert row["risk_state"] == "failed" and row["severity"] == ""
     assert len(stub.calls) == 1
+
+
+def test_severity_lands_before_the_summary(agent, tmp_path, monkeypatch):
+    monkeypatch.delenv("FUSED_RENDER_PERMISSION_RISK", raising=False)
+    gate = threading.Event()
+    agent._RISK_MOD = _RiskStub({"severity": "high", "summary": "Deletes it."}, gate=gate)
+    run_dir = _park_a_question(agent, tmp_path, tool="Bash", tool_input={"command": "rm -rf x"})
+    (row,) = agent._permissions(run_dir)
+    assert row["risk_state"] == "pending"
+    deadline = time.monotonic() + 5
+    while row["risk_state"] != "severity" and time.monotonic() < deadline:
+        time.sleep(0.02)
+        (row,) = agent._permissions(run_dir)
+    assert (row["risk_state"], row["severity"], row["risk_summary"]) == ("severity", "high", "")
+    gate.set()
+    while row["risk_state"] != "ready" and time.monotonic() < deadline:
+        time.sleep(0.02)
+        (row,) = agent._permissions(run_dir)
+    assert (row["risk_state"], row["severity"], row["risk_summary"]) == ("ready", "high", "Deletes it.")
+
+
+def test_a_severity_written_by_the_gate_is_kept_and_only_the_summary_is_fetched(agent, tmp_path, monkeypatch):
+    monkeypatch.delenv("FUSED_RENDER_PERMISSION_RISK", raising=False)
+    stub = _RiskStub({"severity": "low", "summary": "Fetches it."})
+    agent._RISK_MOD = stub
+    run_dir = _park_a_question(agent, tmp_path, tool="Bash", tool_input={"command": "curl x"})
+    agent._write_json_atomic(agent._risk_path(agent._perm_dir(run_dir), "req-q"), {"severity": "medium"})
+    deadline = time.monotonic() + 5
+    (row,) = agent._permissions(run_dir)
+    while row["risk_state"] != "ready" and time.monotonic() < deadline:
+        time.sleep(0.02)
+        (row,) = agent._permissions(run_dir)
+    assert (row["severity"], row["risk_summary"]) == ("medium", "Fetches it.")
+    assert stub.calls == []  # severity() never called
 
 
 def test_questions_and_decided_cards_start_no_read(agent, tmp_path, monkeypatch):

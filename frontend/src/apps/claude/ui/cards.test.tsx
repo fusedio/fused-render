@@ -172,6 +172,18 @@ test("PermCard shows the model's risk read above the payload, a placeholder whil
   }
 });
 
+test("PermCard shows the severity as soon as it is known and the summary when it arrives", () => {
+  const sev = mount(<PermCard row={row({ severity: "medium", risk_state: "severity" })} onDecide={noop} />);
+  expect(textOf(withClass(sev, "gate-pill")[0])).toBe("Medium risk");
+  expect(textOf(withClass(sev, "gate-sum")[0])).toBe("Describing…");
+  const done = mount(
+    <PermCard row={row({ severity: "medium", risk_summary: "Runs tests.", risk_state: "ready" })} onDecide={noop} />,
+  );
+  expect(textOf(withClass(done, "gate-sum")[0])).toBe("Runs tests.");
+  const noSummary = mount(<PermCard row={row({ severity: "low", risk_state: "ready" })} onDecide={noop} />);
+  expect(withClass(noSummary, "gate-sum")).toHaveLength(0);
+});
+
 test("PermCard puts the leftover input in a collapsed Details disclosure, under the payload", () => {
   const r = mount(
     <PermCard row={row({ tool: "Bash", input: { command: "ls", timeout: 600000 } })} onDecide={noop} />,
