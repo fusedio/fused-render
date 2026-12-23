@@ -3,6 +3,7 @@
 //   2. else                      -> fallback metadata card
 // No file-type checks live in the shell — html arrives through stat.templates
 // like everything else, via the "_render" sentinel (SPEC PT-12).
+import { webPlaceWords } from "@platform/lib/web-chat";
 import { canonFsPath } from "@platform/lib/path-url";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -138,7 +139,7 @@ function Header({ fsPath, stat, children, afterName, onContextMenu }: HeaderProp
   return (
     <div className="preview-header" onContextMenu={onContextMenu}>
       <div className="preview-title">
-        <h1 title={fsPath}>{stat.name}</h1>
+        <h1 title={webPlaceWords(fsPath) ?? fsPath}>{siteLabel(stat.name)}</h1>
         {afterName}
       </div>
       <div className="preview-actions">{children}</div>

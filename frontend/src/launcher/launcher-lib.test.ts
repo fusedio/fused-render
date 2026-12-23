@@ -293,6 +293,16 @@ describe("paletteRows", () => {
     expect(rows.map((x) => x.name)).toEqual(["c1", "f1", "f2", "a1", "t1", "t2"]);
     expect([...sections]).toEqual([[0, "Canvases"], [1, "Files"], [3, "Apps"], [4, "Tasks"]]);
   });
+  test("a browser site: under Sites, by its profile, never a path or the extension", () => {
+    const site: LauncherRow = { kind: "file", path: "/Users/me/Fused/browser/Personal/reddit.com.fusedsite", name: "reddit.com" };
+    const { rows, sections } = paletteRows({ recents: { files: [site, r("f1")] } } as typeof data, "", null);
+    expect(rows.map((x) => x.name)).toEqual(["f1", "reddit.com"]);
+    expect([...sections]).toEqual([[0, "Files"], [1, "Sites"]]);
+    expect(rowSubtitle(site)).toBe("Personal");
+    expect(typeLabel(site)).toBe("Site");
+    // Browser off: the server keeps the whole name, a plain file.
+    expect(rowSubtitle({ ...site, name: "reddit.com.fusedsite" })).toBe("~/Fused/browser/Personal");
+  });
   test("an empty group draws no head", () => {
     const { sections } = paletteRows(data, "  ", null);
     expect([...sections]).toEqual([[0, "Canvases"], [1, "Files"]]);
