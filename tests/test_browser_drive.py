@@ -859,6 +859,7 @@ def test_a_chat_is_busy_only_while_its_turn_runs(monkeypatch):
     drive._LAST_CALL.clear()
     _turns(monkeypatch, {"runs": "in_progress", "done": "done", "card": "blocked", "failed": "blocked"},
            parked={"card"})
+    monkeypatch.setattr(drive, "_turn_ended", lambda chat: False)
     drive._LAST_CALL.update(done=50.0, codex=50.0)
     assert drive._chat_busy("runs", 9999.0)              # one long tool: still its turn
     assert drive._chat_busy("card", 9999.0)              # waits on the person's approval
@@ -867,6 +868,99 @@ def test_a_chat_is_busy_only_while_its_turn_runs(monkeypatch):
     assert drive._chat_busy("done", 55.0)                # just now: the list may be behind
     assert drive._chat_busy("codex", 100.0) and not drive._chat_busy("codex", 500.0)   # no row
     drive._LAST_CALL.clear()
+
+
+class _MarkedOwner(_TabsOwner):
+    def __init__(self, raw):
+        super().__init__(raw)
+        self.told, self.awake = [], {}
+
+    def tell_drive(self, vid, on, chat=None, over=False):
+        self.told.append((vid, on, chat, over))
+
+    def keep_awake(self, vid, on):
+        self.awake[vid] = on
+
+
+@pytest.fixture
+def turns(monkeypatch):
+    """One chat, "me", that called on tab w1 a moment ago; the real turn ledger."""
+    import time as _time
+
+    from fused_render import tasks_watch
+
+    for held in (drive._BOUND, drive._LAST_CALL, drive._MARKED):
+        held.clear()
+    monkeypatch.setattr(drive, "_MARKS", drive.Marks())
+    monkeypatch.setattr(drive.threading, "Timer", lambda *a: _Idle())   # no tail in a test
+    for name in ("_ended", "_marks"):
+        monkeypatch.setattr(tasks_watch, name, {})
+    _turns(monkeypatch, {"me": "in_progress"})
+    owner = _MarkedOwner([dict(r) for r in _RAW[:2]])
+    tab = drive._Tab(owner, "w1", _main)
+    drive._bind("me", tab)
+    tab.mark("me")
+    drive._LAST_CALL["me"] = _time.monotonic()
+    yield owner, tab
+    for held in (drive._BOUND, drive._LAST_CALL, drive._MARKED):
+        held.clear()
+
+
+class _Idle:
+    daemon = False
+
+    def start(self):
+        pass
+
+
+def _over(tasks_watch, chat):
+    """The turn-end word as the server gets it, and the release it starts."""
+    import threading
+
+    before = set(threading.enumerate())
+    tasks_watch.mark_turn_ended(chat)
+    for t in set(threading.enumerate()) - before:
+        t.join(5)
+
+
+def test_the_turns_end_frees_the_tab_at_once(turns):
+    import time as _time
+
+    from fused_render import tasks_watch
+
+    owner, tab = turns
+    tab.unmark()
+    assert drive._chat_busy("me", _time.monotonic())
+    _over(tasks_watch, "me")
+    assert owner.told[-1] == ("w1", False, "me", True) and owner.awake["w1"] is False
+    # Free for another chat now, though the list still says running...
+    assert drive._driving(owner, "other", owner.tab_list(), _time.monotonic()) == set()
+    # ...and the chat finds its own tab on its next turn.
+    assert drive._bound_tab(_main, "me", "read").vid == "w1"
+    told = len(owner.told)
+    drive.turn_over("me")                                # said twice: nothing left to do
+    assert len(owner.told) == told
+
+
+def test_a_cancel_mid_call_frees_the_tab_and_the_call_ends_its_own_stretch(turns):
+    import time as _time
+
+    from fused_render import tasks_watch
+
+    owner, tab = turns                                   # its call still runs
+    _over(tasks_watch, "me")
+    assert owner.told[-1] == ("w1", False, "me", True) and owner.awake["w1"] is True
+    drive._LAST_CALL["me"] = _time.monotonic()           # the call ends after the Stop
+    assert not drive._chat_busy("me", _time.monotonic())
+
+
+def test_a_chat_waiting_on_a_card_keeps_its_tab(turns, monkeypatch):
+    owner, tab = turns
+    tab.unmark()
+    _turns(monkeypatch, {"me": "needs_attention"}, parked={"me"})
+    drive.turn_over("me")                                # no turn end was said
+    assert drive._chat_busy("me", 1e12) and owner.told[-1] == ("w1", True, "me", False)
+    assert drive._MARKED
 
 
 def test_use_tab_takes_a_finished_chats_own_tab_and_tells_it(monkeypatch):

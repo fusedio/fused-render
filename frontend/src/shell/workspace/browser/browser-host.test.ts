@@ -579,6 +579,17 @@ describe("the drive mark (D1745)", () => {
     ctl.dispose();
   });
 
+  test("the turn's end takes the mark off at once, whatever the task list still says", () => {
+    const { ctl, port, frameWin } = H();
+    ctl.attach(frameWin, port);
+    ctl.onNative(drive(true, "s1"));
+    ctl.onNative({ ...drive(false, "s1"), over: true });
+    expect(ctl.drivenTabs(new Set(["s1"])).size).toBe(0);
+    ctl.onNative(drive(false, "s1"));
+    expect(ctl.drivenTabs(new Set(["s1"])).size).toBe(0);
+    ctl.dispose();
+  });
+
   test("a closed or detached view leaves no mark behind", () => {
     const { ctl, port, frameWin } = H();
     ctl.attach(frameWin, port);

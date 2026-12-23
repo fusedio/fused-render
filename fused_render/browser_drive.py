@@ -55,7 +55,9 @@ binding to another tab of the window, in any profile, on the person's word
 only: the chat cannot make or switch profiles, only use a tab already open
 in one; its own home (folder) never changes. Another chat drives a tab it was
 started on or is bound to only while its turn runs (`_chat_busy`, D1795): a
-finished chat's tab may be taken.
+finished chat's tab may be taken. The turn's end (done, cancelled, failed, a
+limit) ends the hold at once: `turn_over` takes the mark off (D1818). The
+binding stays only as where the chat finds its tab on its next turn.
 
 A TAB IN THE BACKGROUND ANSWERS AS A SHOWN ONE. The engine hides a view the
 person is not shown, and the system then backgrounds its renderer (on a
@@ -939,9 +941,16 @@ class Marks:
         self._busy.pop(key, None)
         return True
 
+    def drop(self, key) -> bool:
+        """The mark goes now, without its tail; False while a call runs."""
+        return self.expire(key, self._gen.get(key, 0))
+
 
 _MARKS = Marks()
 _MARKS_LOCK = threading.Lock()
+#: Tab key -> (chat, `_Tab`) it was last marked for in that chat's turn, till
+#: the turn is over (`turn_over`).
+_MARKED: dict = {}
 _LOCK = threading.Lock()
 #: Per tab, the AX backend node of each ref of its last snapshot (refs the DOM
 #: scan cannot reach: shadow roots, frames).
@@ -962,6 +971,11 @@ class _Tab:
         driving it); call `unmark` after."""
         with _MARKS_LOCK:
             fresh = _MARKS.start(self.key)
+            _MARKED.pop(self.key, None)
+            if chat:
+                _MARKED[self.key] = (chat, self)
+                while len(_MARKED) > MAX_BOUND:
+                    _MARKED.pop(next(iter(_MARKED)))
         self.chat = chat or None
         if fresh:
             # The strip's outline only: the page keeps its size, so nothing
@@ -1395,9 +1409,43 @@ def public_rows(rows: list) -> list:
     return [{k: v for k, v in r.items() if not k.startswith("_")} for r in rows]
 
 
+def _turn_ended(chat: str) -> bool:
+    from fused_render import tasks_watch
+
+    return tasks_watch.is_turn_ended(chat)
+
+
+def turn_over(chat: str) -> None:
+    """``chat``'s turn ended, however it did (`tasks_watch.mark_turn_ended`,
+    D1818): the mark comes off every tab it drove, now, and a background one
+    may sleep again. Does nothing while a newer turn is open."""
+    with _MARKS_LOCK:
+        if not any(c == chat for c, _tab in _MARKED.values()):
+            return
+    if not _turn_ended(chat):
+        return
+    with _MARKS_LOCK:
+        gone = [(key, tab) for key, (c, tab) in _MARKED.items() if c == chat]
+        idle = {key: _MARKS.drop(key) for key, _tab in gone}
+        for key, _tab in gone:
+            _MARKED.pop(key, None)
+    for key, tab in gone:
+        def off(tab=tab, sleep=idle[key]):
+            tab.owner.tell_drive(tab.vid, False, chat, over=True)
+            if sleep:  # else its last call's own tail does it
+                tab.owner.keep_awake(tab.vid, False)
+        try:
+            tab._main(off)
+        except Exception:  # noqa: BLE001 — the window went away: no mark left either
+            pass
+
+
 def _chat_busy(chat: str, now: float) -> bool:
-    """Is ``chat`` still in its turn (D1795)? The task list's word: running, or
-    waiting on a card. A chat with no row leaves it to its last call's age."""
+    """Is ``chat`` still in its turn (D1795)? Never once its host said the turn
+    ended (D1818); else the task list's word: running, or waiting on a card. A
+    chat with no row leaves it to its last call's age."""
+    if _turn_ended(chat):
+        return False
     since = now - _LAST_CALL.get(chat, -1e9)
     if since < JUST_CALLED_S:
         return True  # the list may be a moment behind
@@ -1408,7 +1456,7 @@ def _chat_busy(chat: str, now: float) -> bool:
         if rows:
             status = rows[0].get("status")
             # Blocked is a card nobody answered, or a run that failed: only the first still runs.
-            return status == "in_progress" or (status == "blocked" and chat in tasks._parked_runs())
+            return status in ("in_progress", "needs_attention") or (status == "blocked" and chat in tasks._parked_runs())
     except Exception:  # noqa: BLE001 — no list: the call's age decides
         pass
     return since < DRIVING_S
