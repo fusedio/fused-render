@@ -47,13 +47,15 @@ def test_caps_per_site_per_day_and_waiting():
     assert bw.VISIT_MAX_STEPS == 60 and bw.VISIT_IDLE_S == 300 and bw.MIN_MEANINGFUL == 3
 
 
-def test_learning_follows_the_browser_switch(monkeypatch):
-    # One switch carries learning (D1801); the old key means nothing.
+def test_learning_follows_calls_and_suggestions(monkeypatch):
+    # "Assisted calls and suggested actions" carries learning (D1815); the old key means nothing.
     from fused_render.shell import prefs
 
     monkeypatch.setattr(prefs, "read_prefs", lambda: {})
     assert prefs.browser_learn_enabled() is False
-    monkeypatch.setattr(prefs, "read_prefs", lambda: {"browser_enabled": True, "browser_learn_enabled": False})
+    monkeypatch.setattr(prefs, "read_prefs", lambda: {"browser_enabled": True, "browser_learn_enabled": True})
+    assert prefs.browser_learn_enabled() is False
+    monkeypatch.setattr(prefs, "read_prefs", lambda: {"browser_enabled": True, "browser_assist_enabled": True})
     assert prefs.browser_learn_enabled() is True
 
 

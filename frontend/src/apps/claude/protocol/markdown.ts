@@ -5,7 +5,7 @@ import DOMPurify from "dompurify";
 import hljs from "highlight.js/lib/common";
 import { Marked, type Tokenizer, type Tokens } from "marked";
 
-import { browserFeatureOn } from "@platform/lib/browser-flag";
+import { browserAssistOn } from "@platform/lib/browser-flag";
 import { callIdFromHref } from "@platform/lib/call-breakouts";
 import { canRunInTerminal, openTerminal } from "@platform/lib/terminalDockStore";
 
@@ -101,7 +101,7 @@ function mdSetup(): (t: string) => string {
         // call's breakout windows.
         const callId = callIdFromHref(href);
         // The Browser switch off: the words, no dead control (D1803).
-        if (callId && !browserFeatureOn()) return text;
+        if (callId && !browserAssistOn()) return text;
         if (callId) return `<a class="c-call-breakouts" href="#" role="button" data-call-breakouts="${attr(callId)}">${text}</a>`;
         const local = localPathFromHref(href);
         const cls = textIsUrl(text, href || "") ? ` class="c-link-url"` : "";

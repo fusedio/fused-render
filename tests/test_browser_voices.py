@@ -253,6 +253,7 @@ def profiles_env(tmp_path, monkeypatch):
     from fused_render.shell import prefs
 
     prefs.write_pref("browser_enabled", True)
+    prefs.write_pref("browser_assist_enabled", True)
     personal = bp.ensure_default()
     work, _ = bp.create("Work", "teal")
     return TestClient(create_app(start_dir=str(tmp_path))), bp, personal, work
@@ -287,6 +288,37 @@ def test_clear_browsing_data_and_deleting_the_profile_remove_its_voices(profiles
     assert client.delete(f"/api/browser/profiles/{work['id']}", headers=H).status_code == 200
     assert not os.path.exists(path)
     assert not [f for _, _, fs in os.walk(trash) for f in fs if f == bv.FILE]   # not even in the Trash
+
+
+def test_saved_voices_are_listed_and_deleted_while_calls_and_suggestions_is_off(profiles_env):
+    """D1815: parking the calls never puts other people's signatures out of
+    reach; only Browser off closes the doors (D1803)."""
+    from fused_render.shell import prefs
+
+    client, _bp, personal, work = profiles_env
+    H = {"X-Fused": "1"}
+    paths = [_plant(personal["path"]), _plant(work["path"])]
+    voices = lambda: client.get("/api/prefs").json()["browser_listen_voices"]  # noqa: E731
+    listed = lambda: [(r["profile"], r["name"]) for r in client.get("/api/browser/listen/voices").json()["voices"]]  # noqa: E731
+    forget = lambda body: client.post("/api/browser/listen/voices/forget", json=body, headers=H)  # noqa: E731
+    prefs.write_pref("browser_listen_voices_enabled", True)
+    assert voices() == {"enabled": True}
+    prefs.write_pref("browser_assist_enabled", False)
+    assert voices() == {"enabled": False, "stored": True} and not bv.enabled()
+    assert sorted(listed()) == sorted([(personal["id"], "Ada"), (work["id"], "Ada")])
+    assert forget({"profile": work["id"], "name": "Ada"}).json() == {"forgotten": 1}
+    assert not os.path.exists(paths[1]) and voices() == {"enabled": False, "stored": True}
+    assert forget({}).json() == {"forgotten": 1}
+    assert not os.path.exists(paths[0]) and voices() == {"enabled": False} and listed() == []
+    # Remembering itself off: nothing is read, everything can still go.
+    prefs.write_pref("browser_listen_voices_enabled", False)
+    _plant(work["path"])
+    assert listed() == [] and voices() == {"enabled": False, "stored": True}
+    assert forget({}).json() == {"forgotten": 1} and voices() == {"enabled": False}
+    _plant(work["path"])
+    prefs.write_pref("browser_enabled", False)
+    assert voices() == {"enabled": False}
+    assert client.get("/api/browser/listen/voices").status_code == 409 and forget({}).status_code == 409
 
 
 def test_the_voices_file_is_never_exported_zipped_or_shared(tmp_path, monkeypatch):
