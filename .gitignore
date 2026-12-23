@@ -16,6 +16,9 @@ uv.lock
 # Same for the Bots sub-app's starter apps (fused_render/bots/starters/<key>/),
 # copied into ~/Fused/app on install and run in their own project venv.
 !fused_render/bots/starters/*/uv.lock
+# Same for the AI runners (D1821): without a shipped lock each user's Mac picks
+# the newest versions on PyPI, and a release that drops their macOS breaks them.
+!fused_render/ai/runners/*/uv.lock
 build/
 dist/
 *.egg-info/

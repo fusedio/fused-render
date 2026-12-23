@@ -484,6 +484,8 @@ artifacts = [
     # negated in .gitignore like the templates' own, listed here as well so a
     # change to that negation cannot silently drop them from the wheel.
     "fused_render/bots/starters/**/uv.lock",
+    # Same for the AI runners' locks (D1821).
+    "fused_render/ai/runners/*/uv.lock",
 ]
 
 # Builds frontend/ -> fused_render/static/shell-dist/ at package-build time
