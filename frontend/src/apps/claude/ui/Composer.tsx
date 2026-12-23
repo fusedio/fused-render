@@ -83,6 +83,7 @@ import { scheduleMessage } from "@platform/lib/api";
 import { AttachButton } from "./AttachButton";
 import { MicButton } from "./MicButton";
 import { insertAt, useDictation } from "@platform/lib/dictation";
+import { VoiceFailedBanner, type VoiceFailedBannerProps } from "@platform/ui/VoiceFailedBanner";
 import { outboxHint } from "./outbox";
 import { registerDraftHold } from "@platform/lib/router";
 
@@ -733,6 +734,9 @@ export interface ComposerCardProps {
    * paperclip and the camera seat follow).
    */
   dictate?: boolean;
+  /** A spoken walkthrough whose words never came (D1825), said in the seat the
+   *  mic's own failure uses. */
+  walkthroughFailed?: VoiceFailedBannerProps | null;
   /**
    * THE CAMERA'S OLD SEAT, immediately left of Schedule (T:4166-4171). The
    * screenshot button lived here as a pill and moved into the `#anncta` strip on
@@ -900,6 +904,7 @@ export function ComposerCard({
   onPaste,
   onAttachFiles,
   dictate,
+  walkthroughFailed,
   camera,
   lead,
   fitRevision,
@@ -3039,6 +3044,8 @@ export function ComposerCard({
           the same y on both sides either way; what changes is which side of the
           border the chip is on. */}
       {chips}
+      <VoiceFailedBanner failed={mic.failed} retry={mic.retry} dismiss={mic.dismiss} />
+      {walkthroughFailed ? <VoiceFailedBanner {...walkthroughFailed} /> : null}
       {/* THE ONE LINE THE CLI PRINTS ABOVE ITS PROMPT (spec §4), in the same
           seat: directly over the box, outside the card, where the tray chips
           and the schedule block already say the things a reader needs BEFORE

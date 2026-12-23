@@ -102,6 +102,7 @@ import {
   type Recorder,
 } from "./ann";
 import { captureAudio, captureSources } from "@platform/lib/capture-audio";
+import { voiceFailedLine, type VoiceFailure } from "@platform/lib/dictation";
 import { terminalHintObject } from "@platform/lib/terminalFocus";
 import { annPageName, breakoutContextIn, composeOutgoing, formatAnnotations, isInterruptMark, type AnnotationWire } from "./protocol/wire";
 import { getStream, isNativeOff, noteSourcesProbe, shotsDir } from "./shots";
@@ -2442,8 +2443,21 @@ function ChatBody(props: ChatBodyProps) {
    * the one place that speaks both. The anchor's own `text` (the element digest)
    * is NOT that field and rides through in `rest`: two facts, two names.
    */
+  const [walkFailed, setWalkFailed] = useState<(VoiceFailure & { retry: () => Promise<void> }) | null>(null);
   const [recorder] = useState<Recorder>(() =>
     createRecorder({
+      failed: ({ error, path, retry }) => {
+        if ((error as { type?: string } | null)?.type === "cancelled") return;
+        setWalkFailed({
+          line: voiceFailedLine(error),
+          detail: (error as Error | null)?.message || String(error),
+          path,
+          retry: async () => {
+            await retry();
+            setWalkFailed(null);
+          },
+        });
+      },
       capture: (o) => captureAudio(o),
       // Fire-and-forget by contract: the model load overlaps the recording, so
       // the stop is not the first thing that ever asks for it (T:7814).
@@ -2534,6 +2548,19 @@ function ChatBody(props: ChatBodyProps) {
     }),
   );
   const recSnap = useSyncExternalStore(recorder.subscribe, recorder.snapshot, recorder.snapshot);
+  const walkLive = recSnap.state !== "off";
+  // Another walkthrough, or another conversation, is past the last one's
+  // failure. ("" → id is this conversation getting its id, not a switch.)
+  const walkChat = useRef({ sid: state.sessionId, file });
+  useEffect(() => {
+    const was = walkChat.current;
+    walkChat.current = { sid: state.sessionId, file };
+    if (walkLive || was.file !== file || (!!was.sid && was.sid !== state.sessionId)) setWalkFailed(null);
+  }, [walkLive, state.sessionId, file]);
+  const walkthroughFailed = useMemo(
+    () => walkFailed && { failed: walkFailed, retry: walkFailed.retry, dismiss: () => setWalkFailed(null) },
+    [walkFailed],
+  );
   /** The mode machine's own view of the mic: four questions, no microphone. */
   const annRecorder = useMemo<AnnRecorder>(
     () => ({
@@ -7253,6 +7280,7 @@ function ChatBody(props: ChatBodyProps) {
       onPaste,
       onAttachFiles,
       dictate,
+      walkthroughFailed,
       // The chip row is ABOVE the control row and changes the composer's height,
       // never the row's width — but T re-measures on exactly this kind of change
       // (its MutationObserver watches the rows' subtree), and the footnote's
@@ -7357,6 +7385,7 @@ function ChatBody(props: ChatBodyProps) {
       onPaste,
       onAttachFiles,
       dictate,
+      walkthroughFailed,
       pane.paneNoun,
       ann.chips,
       ann.hasSendable,

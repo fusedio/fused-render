@@ -175,6 +175,7 @@ function makeWorld(over: Partial<FakeCapture> = {}, transcript?: Transcript | Er
 
   return {
     rec: createRecorder(deps),
+    deps,
     notes,
     log,
     delivered,
@@ -536,6 +537,26 @@ describe("end() (T:8132)", () => {
     // The marks survive the failure, stamped and editable by hand.
     expect(w.notes).toHaveLength(1);
     expect(w.delivered).toEqual([]);
+  });
+
+  test("a failed transcription says so, and its retry lands the words (D1825)", async () => {
+    let down = true;
+    const said: Array<{ path: string; retry: () => Promise<void> }> = [];
+    const w = makeWorld({}, transcriptOf([[1.2, "make"], [1.5, "blue"]]));
+    const real = w.deps.transcribe;
+    w.deps.transcribe = (path) => (down ? Promise.reject(new Error("no environment")) : real(path));
+    w.deps.failed = (why) => said.push(why);
+    await record(w);
+    w.advance(1000);
+    w.rec.mark({ kind: "element" });
+    await w.rec.end();
+    expect(said.map((x) => x.path)).toEqual(["/rec/a.m4a"]);
+    expect(w.delivered).toEqual([]);
+    await expect(said[0].retry()).rejects.toThrow("no environment");
+    down = false;
+    await said[0].retry();
+    expect(w.notes[0].spoken).toBe("make blue");
+    expect(w.delivered).toEqual([{ intro: "", spoke: true }]);
   });
 
   test("a stop that landed on the start's own beat is nothing to transcribe (T:8199)", async () => {

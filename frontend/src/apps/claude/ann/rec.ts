@@ -133,6 +133,9 @@ export interface RecorderDeps {
    *  The recorder decides WHETHER (words landed, on a note or as intro); the
    *  composer decides whether a live run makes it a follow-up. */
   deliver(intro: string, spoke: boolean): void;
+  /** The words never came (D1825): the marks stay, empty, and `retry` reads the
+   *  same recording again, landing its words as `end()` would have. */
+  failed?(why: { error: unknown; path: string; retry: () => Promise<void> }): void;
   /** `crypto.randomUUID()` (T:7954). */
   newId?(): string;
   /** `performance.now()` for the clock, `Date.now()` for `createdAt` — two
@@ -687,10 +690,11 @@ export function createRecorder(deps: RecorderDeps): Recorder {
       state = "transcribing";
       paint();
     }
-    try {
+    const { path } = out;
+    const land = async (): Promise<void> => {
       // Already on disk, written by the app — no upload leg, and no temp dir of
       // ours to prune (T:8245-8248).
-      const transcript = await deps.transcribe(out.path);
+      const transcript = await deps.transcribe(path);
       // ABANDONED WHILE THE TRANSCRIPTION WAS OUT (R1-final-a) — the window the
       // teardown actually lands in, since it is the long one. The words are
       // dropped whole: not assigned to notes nobody can see, and above all not
@@ -741,8 +745,12 @@ export function createRecorder(deps: RecorderDeps): Recorder {
         return !!(c && c.spoken && !c.sent);
       });
       if (spoke || intro) deps.deliver(intro, spoke);
+    };
+    try {
+      await land();
     } catch (err) {
       warn("spoken annotation transcription failed:", errText(err));
+      if (!dropped()) deps.failed?.({ error: err, path, retry: land });
     } finally {
       // A NEW session that began mid-transcription owns the seat — and this
       // stale finally must not repaint, re-name or re-enable any of it (Bugbot,

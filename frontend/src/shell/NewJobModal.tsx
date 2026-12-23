@@ -23,6 +23,7 @@ import { CommandMenu, acceptText, menuKey, menuQuery } from "@apps/claude/ui/Com
 import { AttachButton } from "@apps/claude/ui/AttachButton";
 import { MicButton } from "@apps/claude/ui/MicButton";
 import { insertAt, useCanDictate, useDictation } from "@platform/lib/dictation";
+import { VoiceFailedBanner } from "@platform/ui/VoiceFailedBanner";
 import { AgentMark } from "@platform/ui/AgentMark";
 import { Lists } from "@apps/claude/ui/Lists";
 import { paneChatUrl } from "@apps/claude/ui/list-rows";
@@ -5627,6 +5628,7 @@ export default function NewJobModal({
             {landingPath ? <div className="nt-landing-sub">{landingPath}</div> : null}
           </div>
         )}
+        {landing && <VoiceFailedBanner failed={mic.failed} retry={mic.retry} dismiss={mic.dismiss} />}
         <div
           className={landing ? "nt-composer" : "nt-plain"}
           onDragOver={(e) => {
