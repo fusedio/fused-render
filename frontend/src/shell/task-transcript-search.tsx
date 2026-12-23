@@ -371,6 +371,8 @@ export function matchReason(
   const compact = !!view.compact;
   const prints = new Set([...(compact ? CARD_PRINTS : LIST_PRINTS), ...(view.also ?? [])]);
   for (const f of view.hidden ?? []) prints.delete(f);
+  // A web chat's folder IS its site (D1816), named by the same place pill.
+  if (task.web?.site && !prints.has("site")) prints.delete("folder");
   const fields = searchFields(task);
   const printed = (t: SearchToken) => fields.some((f) => prints.has(f.field) && fieldMatches(f, t));
   let shown = hit && hit.snippet ? hit : null;

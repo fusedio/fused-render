@@ -307,9 +307,20 @@ export function browserRelaunchHref(): string {
   return `${deepLinkScheme()}://relaunch?reason=browser`;
 }
 
+/** Navigate the TOP window: the native windows hand a deep link to the app only
+ *  from their main frame (window_policy.navigation_action); in a frame (the
+ *  Preferences dialog, a tab's page) it loads as an error page. */
+function goTop(href: string): void {
+  try {
+    (window.top ?? window).location.assign(href);
+  } catch {
+    window.location.assign(href);
+  }
+}
+
 /** Ask the app to restart for profiles: the deep link, navigated (the OS
  *  hands it to the running app). `go` is the navigation, for a test. */
-export function restartForProfiles(go: (href: string) => void = (href) => window.location.assign(href)): void {
+export function restartForProfiles(go: (href: string) => void = goTop): void {
   go(browserRelaunchHref());
 }
 

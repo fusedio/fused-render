@@ -13,7 +13,8 @@ import type { NewTaskHere } from "./chat-focus";
 import { canonFsPath } from "./path-url";
 import { urlForFsPath } from "./router";
 import { browserFeatureOn } from "./browser-flag";
-import { profileList, profilesState, subscribeProfiles, type BrowserProfile, type ProfilesState } from "./browser-profiles";
+import { topWorkspaceHost, workspaceHost } from "./workspace-bridge";
+import { browserProfileUi, profileList, profilesState, subscribeProfiles, type BrowserProfile, type ProfilesState } from "./browser-profiles";
 
 /** The extension of a site file of before D1816; labels never show it. */
 export const SITE_EXT = ".fusedsite";
@@ -83,6 +84,26 @@ export function profileOfDir(dir: string | null | undefined, s: ProfilesState = 
   if (!maybeProfileDir(dir)) return null;
   const want = trimSlash(dir!);
   return profileList(s).find((p) => trimSlash(p.path) === want) ?? null;
+}
+
+/** Are browser tabs live in this window (the host has them and native did
+ *  not say it cannot keep profiles apart)? Off: a plain browser, a WebKit
+ *  window, the switch off. */
+export function browserTabsLive(): boolean {
+  try {
+    const b = (workspaceHost() ?? topWorkspaceHost())?.browser;
+    return !!b && b.profilesNative?.() !== false;
+  } catch {
+    return false;
+  }
+}
+
+/** The link a PROFILE's name opens (D1819): its start page in a browser tab, as
+ *  the profile menu's New browser tab. Null where `dir` is no profile's folder
+ *  or no browser tab opens here: the caller's folder link stands. */
+export function profileDoor(dir: string): string | null {
+  const p = profileOfDir(dir);
+  return p && workspaceHost() && browserTabsLive() ? (browserProfileUi()?.startUrl(p.id) ?? null) : null;
 }
 
 /** The site folder `dir` is, as labels say it: its profile and its name

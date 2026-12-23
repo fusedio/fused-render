@@ -37,7 +37,7 @@ import { CanvasIcon, nodeTypeIcon } from "@platform/ui/NodeTypeIcons";
 import { gitDoorTitle, gitPullCount, gitPushCount } from "@shell/git-dock-lib";
 import type { RailGitRepo, TaskWeb } from "@platform/lib/api";
 import { profileHue } from "@shell/workspace/browser/ProfileAvatar";
-import { useProfileFace, webPlaceWords, type ProfileFace } from "@platform/lib/web-chat";
+import { profileDoor, siteDoor, useProfileFace, webPlaceWords, type ProfileFace } from "@platform/lib/web-chat";
 import { placeRoot, placeTags, webChatHref, type PlaceTag, type RailPlace, type RailScope } from "./claude-rail-lib";
 import { midSplit, SITE_CUT_FROM } from "@platform/lib/mid-split";
 
@@ -154,7 +154,11 @@ export function PlaceTags({ scope, at, pageRoot, onSelectNode, sessionId, onNavi
     // (A file's tag stands after its folder: a site's, or the profile's.)
     const at_ = at.kind === "folder" && scope.kind !== "site" ? (webPlaceWords(at.dir) ?? face.name) : face.name;
     const words = t.kind === "place" ? at_ : `${at_} / ${t.label}`;
-    return { ...t, path: words, door: t.door && !t.door.web ? { ...t.door, title: `Open ${words}` } : t.door };
+    if (!t.door || t.door.web) return { ...t, path: words };
+    // With no chat's tab to open, a profile opens its start page and a site
+    // the site, never their folders (`t.path`).
+    const web_ = t.kind === "place" ? profileDoor(t.path) : t.kind === "site" ? siteDoor(t.path) : null;
+    return { ...t, path: words, door: { ...t.door, ...(web_ ? { href: web_, web: true } : {}), title: `Open ${words}` } };
   });
   const dot = face ? <ProfileDot face={face} /> : null;
   const tags = part && part !== "joined"
