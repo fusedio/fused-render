@@ -49,6 +49,8 @@ export interface Config {
   // not only in Prefs, because the shell decides before its first render.
   // Absent (older server) reads as off.
   browser_tabs_enabled?: boolean;
+  // "Assisted calls and suggested actions" under it (D1815), for the same reason.
+  browser_assist_enabled?: boolean;
   // Self-update state (fused_render/update/mac.py) — present only when the
   // packaged mac app started the update manager; absent on dev servers and
   // the Linux package (it updates through its supervisor).
@@ -1726,9 +1728,12 @@ export interface Prefs {
   // feature. `linux`: this Linux app's native windows draw the tabs.
   // Optional: absent (older server) reads as off.
   browser?: { enabled: boolean; linux?: boolean };
-  // Under Browser: remember voices across calls (`browser_listen_voices_enabled`, D1798; off by default).
-  browser_listen_voices?: { enabled: boolean };
-  // Under Browser: call lookups' model (`browser_call_lookup_model`, D1800).
+  // Under Browser: calls and suggestions (`browser_assist_enabled`, D1815; off by default).
+  browser_assist?: { enabled: boolean };
+  // Under that: remember voices across calls (`browser_listen_voices_enabled`, D1798; off by default).
+  // `stored`: sent only while Assisted calls and suggested actions is off and voices are still saved (D1815).
+  browser_listen_voices?: { enabled: boolean; stored?: boolean };
+  // Under that: call lookups' model (`browser_call_lookup_model`, D1800).
   browser_call_lookup?: { model: "fast" | "smarter" };
   // Stable AI titles: Tasks rows titled only by the stable `title` (`task_summary_titles_enabled`,
   // shell/prefs.py; off by default). Optional: absent reads as off.
@@ -2319,6 +2324,11 @@ export function putCanvasShotSlowFallbackEnabled(enabled: boolean): Promise<Pref
 /** The "Browser" switch (`browser_enabled`, D1801). */
 export function putBrowserEnabled(enabled: boolean): Promise<Prefs> {
   return putJson<Prefs>("/api/prefs", { browser_enabled: enabled });
+}
+
+/** "Assisted calls and suggested actions" under it (`browser_assist_enabled`, D1815). */
+export function putBrowserAssistEnabled(enabled: boolean): Promise<Prefs> {
+  return putJson<Prefs>("/api/prefs", { browser_assist_enabled: enabled });
 }
 
 /** "Call lookups: Fast / Smarter" (`browser_call_lookup_model`, D1800). */

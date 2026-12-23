@@ -644,3 +644,43 @@ def test_a_card_risk_read_gets_the_same_code_and_leaves_it_out_when_unreadable(a
     assert "print('wiping')" in seen[0]["code"] and seen[0] == seen[1]
     assert "code" not in seen[2] and seen[2] == seen[3]
     assert seen[2]["context"] == "working directory: %s" % proj
+
+
+def test_a_card_decided_by_a_rule_still_gets_the_script_body_and_the_rule(agent, tmp_path, monkeypatch):
+    proj = tmp_path / "proj"
+    proj.mkdir()
+    (proj / "wipe.sh").write_text('rm -rf "$HOME/does-not-exist-xyz"\n')
+    run_dir = _write_run(agent, tmp_path, [], file=str(proj))
+    seen = []
+
+    class Risk:
+        @staticmethod
+        def severity(tool, tool_input, **kw):
+            seen.append(kw)
+            return "high"
+
+        @staticmethod
+        def summary(tool, tool_input, **kw):
+            seen.append(kw)
+            return "Wipes."
+
+    monkeypatch.setattr(agent, "_risk_module", lambda: Risk)
+    agent._risk_worker(str(run_dir / "perm"), "p1", "Bash", {"command": "bash wipe.sh"})
+    assert "does-not-exist-xyz" in seen[0]["code"] and seen[0] == seen[1]
+    assert "recursive delete" in seen[0]["context"]
+
+
+def test_a_host_call_folder_is_where_the_card_code_is_read(agent, tmp_path, monkeypatch):
+    proj = tmp_path / "proj"
+    (proj / "sub").mkdir(parents=True)
+    (proj / "package.json").write_text('{"scripts": {"clean": "echo ROOT-CLEAN"}}')
+    (proj / "sub" / "package.json").write_text('{"scripts": {"clean": "echo SUB-CLEAN"}}')
+    run_dir = _write_run(agent, tmp_path, [], file=str(proj))
+    got = agent._risk_kwargs(str(run_dir), "Bash", {"command": "npm run clean", "_cwd": str(proj / "sub")})
+    assert "SUB-CLEAN" in got["code"] and "ROOT-CLEAN" not in got["code"]
+    assert got["context"].startswith("working directory: %s" % (proj / "sub"))
+    got = agent._risk_kwargs(str(run_dir), "Bash", {"command": "npm run clean"})
+    assert "ROOT-CLEAN" in got["code"]
+    # a folder outside the run's folder is not read from
+    got = agent._risk_kwargs(str(run_dir), "Bash", {"command": "npm run clean", "_cwd": str(tmp_path)})
+    assert "code" not in got

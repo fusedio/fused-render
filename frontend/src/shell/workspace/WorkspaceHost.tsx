@@ -2869,6 +2869,8 @@ export default function WorkspaceHost({
   // Only while Listen is offered (both switches on): either going off drops
   // every mark here at once, before native's own off events land.
   const listenOn = useListenOffered();
+  // A call question's dot goes with it, and does not come back (D1815).
+  if (!listenOn) R.attention.clear();
   const heardTabs = listenOn ? browserCtl.current?.listeningTabs() : undefined;
   const sharingTabs = browserCtl.current?.sharingTabs();
   // Tabs using the camera / microphone now, as the engine counts it (D1788).

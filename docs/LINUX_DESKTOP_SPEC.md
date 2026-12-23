@@ -231,7 +231,8 @@ SPEC §58 on Linux, same `fusedBrowser` protocol as macOS
 - **Not on Linux.** The chat's browser tools, the Browser expert, quick actions,
   and "Learn from my browsing" (they need the Chromium engine's DevTools).
 - **Gating.** `browser_enabled` (the one "Browser" switch, D1801), off by default; Settings shows the row
-  when native windows are usable.
+  when native windows are usable. Under it "Assisted calls and suggested actions" (`browser_assist_enabled`, D1815),
+  off by default: suggestion pills and the bar's ear are not drawn while it is off.
 
 ## Tree-kill mechanism — measurement & decision
 

@@ -6498,7 +6498,7 @@ Amended by D1801, D1802.
 - **Why.** Owner, 2026-12-23: "build the voice fingerprint"; signatures are other people's biometric data. Offline on 21 macOS voices: 77% of 3 s lines named clean, 67% with noise and codec, none wrongly.
 ## D1801: One Experimental switch, "Browser", turns every browser and call feature on and off together (2026-12-23)
 Amends D1578, D1747, D1780, D1781, D1782, D1791, D1792, D1800.
-Amended by D1803.
+Amended by D1803, D1815.
 - **Decision.** `browser_enabled` replaces the per-feature switches: browser tabs, the Chromium engine for new windows, learning from browsing, suggestion pills and every call feature (Listen in a tab's bar, live view, call pills, answers and breakouts, screen reads, "Claude, …", notes at the end). Off stops and purges all of it at once. Listening still starts per tab, by the person. Only "Remember voices across calls" (off) and "Call lookups" stay, as ordinary rows under it. Migration, once on first read: Browser = old `browser_tabs_enabled`; every other old key is dropped, so an individual "off" of pills, learning or a call feature, and Listen's own value, are lost. `chromium_windows_enabled` keeps no row: with Browser off its stored value (default on) is still honoured.
 - **Why.** Owner, 2026-12-23: "we have so many flags under browser tab, why should all of them be on a flag"; "all of them should be under the same browser flag".
 ## D1802: A typed question about a call is asked in the call's card, never the composer; an instant fact the app computes is Solid (2026-12-23)
@@ -6507,6 +6507,7 @@ Amends D1800.
 - **Why.** Owner, 2026-12-23: "it shouldn't be in composer it should be in questions card"; a current-time answer the app could compute read "Likely".
 ## D1803: Browser off means absent (2026-12-23)
 Amends D1801.
+Amended by D1815.
 - **Decision.** With `browser_enabled` off the app is as if the family were never built. One gate per layer: every `/api/browser/*` route answers 409 with one sentence (`server/browser_gate.py`); the shell asks `browserFeatureOn()` (`browser-flag.ts`, read once per document); native refuses a page's hello. What is left on disk stays and is plain: folders without avatars, `.fusedsite` as text, transcripts as markdown, still never shared. An old chat's call line keeps its file links and loses Open. Web tabs, pins and closed tabs are not shown. The shipped Browser expert is in no list and learns nothing until the switch is back. Settings search finds only the switch. Turning it off closes every window's web tabs, stops listening, pills and notes, and reloads the windows; no restart. New windows keep the engine `chromium_windows_enabled` says (D1801).
 - **Why.** Owner, 2026-12-23: "hide all the issues that happen when we turn off the browser flag". Each feature gated its own drawing, so reads, history writes, search and the expert leaked.
 ## D1804: Typed decisions on Linux and Windows through ONNX Runtime, without PyTorch (2026-12-23)
@@ -6531,15 +6532,27 @@ Amended by D1808.
 
 ## D1808: Ask when risky rates the code a command runs; startup files always ask (2026-12-23)
 Amends D1805, D1806.
+Amended by D1810.
 - **Decision.** A shell command that starts a script (`python x.py`, `./x`), a package script, a make target or a test run is rated with the code it starts, shown to the model in its own untrusted block that is part of the cache key. Test runs show setup files and untracked or uncommitted test files; every file is marked with its git state. Only files inside the folder are read, never credentials. A file that is missing, outside, binary or over 6000 characters asks; so does a script entry that trips a hard rule. Low means the code shown is reversible and project-local. Editing shell startup, autostart, `.local/bin`, git config, `.pth` and cron files always asks (`permission_policy.code_the_command_runs`). A card's badge and summary and the blocked-by-auto line are read with the same code and working folder (`agent._risk_kwargs`).
 - **Why.** Owner: rate what code runs, not the command name. The permission server runs from the host code copy so its policy loads.
 
 ## D1809: A plain `rm` of clean, git-tracked project files is on the safe list (2026-12-23)
 Amends D1805.
+Amended by D1810.
 - **Decision.** `rm` with only `-f`, `-v` or `--` and no other flag skips the model when every operand is a literal path (no glob, `$` or `~`), a regular non-link file inside the folder that git tracks with no staged or unstaged change (`permission_policy._safe_rm`). It must be the whole command, not a chain stage. Recursive `rm` and credential paths still ask by rule; untracked, modified, outside, missing or any git error or timeout falls to the model.
 - **Why.** Deleting a clean tracked file is one `git checkout` from undone, so a model read for it only adds latency.
+## D1810: A delete outside the safe list always asks; shell bodies get the rules; a moved shell is not read (2026-12-23)
+Amends D1808, D1809.
+- **Decision.** `rm`, `unlink`, `shred`, `truncate`, `find -delete`, `git clean -f`, `git rm -f`, `rsync --delete` and a bare `> file` that miss the D1809 safe list ask by rule ("deletes files git can't restore"), never reaching the model, also behind shell keywords, wrappers, `xargs`, `find -exec`, `eval`, `bash -c`. Shell script files, package scripts and make recipe lines get the hard rules and the delete rule, and what they start is followed in turn. Anything the policy cannot see whole asks as unseen: a `cd`, `env -C`, `find -execdir`/`-okdir`, `-C`/`--cwd`/`--prefix`, a wrapper option it does not know, a wrapper name at a local path, an opaque launcher, a package-manager option or sub-command it does not know, a make prerequisite that is not a literal file or rule, a command named by a variable, a shell reading stdin, a load-env or program-starting variable. The Claude CLI keeps each call in the project folder; other hosts forward a call's own folder, which must be inside it. A card decided by a rule still gets the code shown.
+- **Why.** Live runs showed deletes and script bodies reaching the model, and a drifted shell or package hiding the code that would run.
+
+## D1815: Assisted calls and suggested actions wait behind their own switch under Browser, off (2026-12-23)
+Amends D1801, D1803.
+- **Decision.** `browser_assist_enabled`, default off and counted only while Browser is on, parks learning from browsing, suggestion pills and every call feature (Listen, live view, cards, answers, breakouts, notes, voices). Browser alone is tabs, profiles, chats bound to a tab and chats driving one. Nobody is carried over: whoever had Browser on gets it off. Off means absent for these parts as D1803 says, through one gate per layer: `ASSIST_GATE` on their routes, `useBrowserAssist()` in the shell, `_listen_pref` for a chat's tools and prompt. It moves live, with no reload, so web tabs stay. Files and stored values are kept; saved voices can always be deleted while Browser is on, and are listed by name if remembering was left on.
+- **Why.** Owner, 2026-12-23: "de-prioritize, the suggestion and google meet recordings", "park that call and suggestions behind a flag"; make the first browser useful with its chats.
 ## D1816: A browser tab's site is its own folder on the rail (2026-12-23)
 Amends D1742.
 - **Decision.** The app treats a site as a folder; on disk it stays one `.fusedsite` file in its profile. A browser tab lists only the chats whose origin is its site (in its profile), plus the chat attached to the tab; a blank tab or start page has no site. The tab on screen also lists the profile's rows no site claims (drafts, waiting tasks, New task form chats). Two tabs on one site are one place; an inactive tab adds only its own site's chats, faded. The site is the exact host's file, as the server names it. The profile folder's own page still lists the whole profile, and running, blocked or unread chats still show from anywhere (D1734). The Tasks Project filter lists each profile's sites under it. A web chat wears one joined tag, `profile / site`, on every Tasks view and in every chat head.
 - **Why.** Owner, 2026-12-23: "my left rail get unusable and filled with many tasks, if i have even 1 browser tab open"; "consider each domain as folder". A web tab's place was its whole profile folder, so one tab listed every site's chats.
+
 

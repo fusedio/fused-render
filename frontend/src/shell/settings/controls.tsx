@@ -24,6 +24,7 @@ import {
 } from "./ai";
 import {
   CanvasesControl,
+  BrowserAssistControl,
   BrowserListenVoicesControl,
   BrowserCallLookupModelControl,
   BrowserControl,
@@ -114,6 +115,7 @@ export const CONTROLS: Record<SettingId, ComponentType<PrefControlProps>> = {
   "rebuild-index": RebuildIndexControl,
   canvases: CanvasesControl,
   browser: BrowserControl,
+  "browser-assist": BrowserAssistControl,
   "browser-listen-voices": BrowserListenVoicesControl,
   "browser-call-lookup-model": BrowserCallLookupModelControl,
   monitor: MonitorControl,

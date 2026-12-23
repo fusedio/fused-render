@@ -2948,16 +2948,9 @@ def _switch_on(prefs, key: str, legacy: str) -> bool:
 
 def _listen_tools_supported() -> bool:
     """Whether a run offered the browser tools also gets `browser_listen` /
-    `browser_transcript` (D1781): the Browser switch (`browser_enabled`,
-    D1801) stored True, read like `_browser_tools_supported`."""
-    if not _browser_tools_supported():
-        return False
-    try:
-        with open(os.path.join(_home_dir(), "prefs.json"), encoding="utf-8") as fh:
-            prefs = json.load(fh)
-    except (OSError, ValueError):
-        return False
-    return _switch_on(prefs, "browser_enabled", "browser_tabs_enabled")
+    `browser_transcript` (D1781): the "Assisted calls and suggested actions" switch under
+    Browser (`_listen_pref`, D1815)."""
+    return _browser_tools_supported() and _listen_pref()
 
 
 #: The tools a model must know by name to start browsing (a model that loads
@@ -2970,6 +2963,7 @@ def _browser_note(backend: str = "") -> str:
     """The appended prompt's browser paragraph (D1745): the chat drives a real
     browser tab for anything on the web, and does the steps itself. Only for a
     run offered the browser tools (`_browser_tools_supported`)."""
+    listen = _listen_tools_supported()
     names = ", ".join("mcp__%s__%s" % (PERMISSION_SERVER, n) for n in BROWSER_TOOL_NAMES)
     return (" BROWSER: this app has a real browser tab you control with the browser_* "
             "tools (%s, and the other browser_* tools). For anything on the web — looking "
@@ -2992,20 +2986,22 @@ def _browser_note(backend: str = "") -> str:
             "tab I'm looking at', 'my other profile's tab'), call browser_use_tab "
             "(which=on_screen for the one they are looking at), never on your own; you "
             "cannot create or switch browser profiles, only move to a tab already open in "
-            "one. Never join a video call yourself (Meet, Zoom, Teams: no Join now, Ask to join "
+            "one. Never join a video %s yourself (Meet, Zoom, Teams: no Join now, Ask to join "
             "or 'Join here too', and never from a second tab): the person is likely already in it "
             "on this Mac or another device, and a second session on one Mac echoes everyone's "
             "voices back to them (D1789); ask them instead. If these tools are not loaded yet, "
             "load them first."
             % (names, "Built-in web search or fetch tools are" if _non_claude(backend)
-               else "WebSearch and WebFetch are")
+               else "WebSearch and WebFetch are",
+               # The join rule (D1789) stays without the call features (D1815).
+               "call" if listen else "meeting")
             # D1781: one sentence, only where the listen tools are offered.
             + (" When the person asks you to join, sit in on or listen to a call in a browser "
                "tab, that means the tab they are already in the call on: call browser_listen there "
                "and reply in one short line; then answer questions about "
                "the call from browser_transcript, with a screenshot only when they ask about what "
                "is on screen. Only listen and show them things, never speak or post in the call."
-               if _listen_tools_supported() else ""))
+               if listen else ""))
 
 
 #: Call folders and this chat's own calls the calls paragraph names at most.
@@ -3014,12 +3010,15 @@ CALLS_NOTE_OWN = 5
 
 
 def _listen_pref() -> bool:
+    """"Assisted calls and suggested actions" (`browser_assist_enabled`, D1815) stored True
+    under Browser on, read with the stdlib like `_canvases_pref`."""
     try:
         with open(os.path.join(_home_dir(), "prefs.json"), encoding="utf-8") as fh:
             prefs = json.load(fh)
     except (OSError, ValueError):
         return False
-    return _switch_on(prefs, "browser_enabled", "browser_tabs_enabled")
+    return _switch_on(prefs, "browser_enabled", "browser_tabs_enabled") \
+        and prefs.get("browser_assist_enabled") is True
 
 
 def _call_folders(workspace: str) -> list:
@@ -3913,8 +3912,17 @@ def _risk_kwargs(run_dir: str, tool: str, tool_input: dict) -> dict:
     """The `context` and `code` `permission_policy.decide` hands the severity
     read, so a card's badge and summary and a blocked line describe the same
     thing the policy rated (D1808). `code` is left out when the command runs
-    none or it cannot be shown whole."""
+    none or it cannot be shown whole; code that tripped a hard rule is kept,
+    with the rule's reason added to the context."""
     cwd = _run_cwd(run_dir) if run_dir else ""
+    call_dir = tool_input.get("_cwd") if isinstance(tool_input, dict) else None
+    if cwd and isinstance(call_dir, str) and call_dir:
+        # A host's call names the folder it runs in: read the code from there,
+        # and only from inside the run's folder.
+        policy = _policy_module()
+        if not policy._within(call_dir, cwd):
+            return {"context": "working directory: %s" % cwd}
+        cwd = os.path.realpath(call_dir if os.path.isabs(call_dir) else os.path.join(cwd, call_dir))
     kwargs = {"context": "working directory: %s" % cwd} if cwd else {}
     if tool == "Bash" and cwd and isinstance(tool_input, dict):
         try:
@@ -3922,8 +3930,10 @@ def _risk_kwargs(run_dir: str, tool: str, tool_input: dict) -> dict:
                 str(tool_input.get("command") or ""), cwd)
         except Exception:  # noqa: BLE001 — no code is the documented fallback
             return kwargs
-        if code and not unseen:
+        if code:
             kwargs["code"] = code
+            if unseen:
+                kwargs["context"] = "%s\nthe policy asks because: %s" % (kwargs.get("context", ""), unseen)
     return kwargs
 
 
@@ -8181,6 +8191,9 @@ def _spawn_env(chat_id: str = "", backend: str = "", run_dir: str = "") -> dict:
                 env["COPILOT_GITHUB_TOKEN"] = token
         return env
     env.setdefault("CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING", "1")
+    # Every Bash call starts in the project folder, so the policy's reading of
+    # a command (which folder a script or a delete runs in) holds for the call.
+    env["CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR"] = "1"
     # `claude -p` runs as the sdk-cli entrypoint, where the CLI keeps the
     # Artifact tools off unless this is truthy. An explicit value wins.
     env.setdefault("CLAUDE_CODE_ARTIFACT", "1")

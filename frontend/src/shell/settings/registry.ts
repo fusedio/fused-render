@@ -171,6 +171,14 @@ export const browserOn = (prefs: Prefs): boolean =>
   prefs.browser?.enabled === true &&
   (prefs.browser.linux === true || prefs.chromium_windows?.engine?.state === "ready");
 
+/** "Assisted calls and suggested actions" reads on (D1815): its switch and Browser's. */
+const browserAssistRowOn = (prefs: Prefs): boolean => browserOn(prefs) && prefs.browser_assist?.enabled === true;
+
+/** "Remember voices" is drawn with it, and also while it is off for as long as
+ *  voices are saved, so they can always be deleted (D1815). */
+const voicesRowOn = (prefs: Prefs): boolean =>
+  browserAssistRowOn(prefs) || (browserOn(prefs) && prefs.browser_listen_voices?.stored === true);
+
 const ENTRIES = [
   // ── General ──────────────────────────────────────────────────────────────
   {
@@ -392,7 +400,7 @@ const ENTRIES = [
     section: "Running",
     label: "Default approvals for new chats",
     description: "Each chat's own pick still wins and is remembered.",
-    keywords: "approvals permission mode default auto plan ask accept edits",
+    keywords: "approvals permission mode default auto plan ask accept edits risky when risky",
   },
   {
     id: "claude-max-sessions",
@@ -518,14 +526,10 @@ const ENTRIES = [
     keywords: "read aloud speech tts listen accessibility pdf voice",
   },
   // ── Experimental flags ─────────────────────────────────────────────────────────────
-  // THE ONE BROWSER SWITCH (D1801): every browser feature on together and
-  // off together. Web links as tabs of the window (SPEC §58), each drawn by a
-  // second web view, in the macOS app's Chromium windows (the switch turns
-  // the engine on for new windows) and the Linux app's native windows; the
-  // Browser expert learns from the person's browsing (D1747); suggestion
-  // pills (D1780); and Claude on calls (D1781 and after): a tab's bar offers
-  // Listen, started per tab by the person. Read once per window load, so the
-  // switch reloads the window.
+  // THE BROWSER SWITCH (D1801): web links as tabs of the window (SPEC §58),
+  // each drawn by a second web view, in the macOS app's Chromium windows (the
+  // switch turns the engine on for new windows) and the Linux app's native
+  // windows. Read once per window load, so the switch reloads the window.
   {
     id: "browser",
     group: "features",
@@ -535,10 +539,26 @@ const ENTRIES = [
     keywords: "browser web tab tabs url link links github localhost dev server chromium engine open site page",
     available: ({ prefs }) => !!prefs.chromium_windows?.available || prefs.browser?.linux === true,
   },
+  // CALLS AND SUGGESTIONS (D1815): Listen in a tab's bar and every call
+  // feature after it (D1781), suggestion pills (D1780) and learning from
+  // browsing (D1747), parked together: off by default, drawn only while
+  // Browser is on, and moved live (no reload).
+  {
+    id: "browser-assist",
+    group: "features",
+    section: "Other",
+    label: "Assisted calls and suggested actions",
+    description: "AI listens to calls from a tab and suggests next steps. It transcribes meeting notes and suggests actions it can take, based on your patterns or common tasks on that website.",
+    keywords: "assisted call calls meeting listen transcript notes pills suggestions suggested actions suggest learn browsing ai",
+    available: ({ prefs }) => !!prefs.chromium_windows?.available || prefs.browser?.linux === true,
+    child: true,
+    parent: { id: "browser", on: browserOn },
+  },
   // REMEMBER VOICES (D1798, BT-33): a voice signature of the people on a
   // call is other people's biometric data, so off by default; the list and
   // Forget live in the row. Names from the page never need it. An ordinary
-  // setting under Browser (D1801), drawn only while it is on.
+  // setting under Assisted calls and suggested actions (D1815), drawn while it is on
+  // or voices are still saved.
   {
     id: "browser-listen-voices",
     group: "features",
@@ -549,21 +569,21 @@ const ENTRIES = [
     macOnly: true,
     available: ({ prefs }) => !!prefs.chromium_windows?.available,
     child: true,
-    parent: { id: "browser", on: browserOn },
+    parent: { id: "browser-assist", on: voicesRowOn },
   },
   // CALL LOOKUPS (D1800): the model a call question's breakout looks the
-  // answer up with. An ordinary setting under Browser (D1801).
+  // answer up with. An ordinary setting under Assisted calls and suggested actions (D1815).
   {
     id: "browser-call-lookup-model",
     group: "features",
     section: "Other",
-    label: "Call lookups",
-    description: "The model a call question's breakout looks the answer up with. Fast (Haiku) answers sooner; Smarter (Sonnet) reads more carefully.",
-    keywords: "call lookup model haiku sonnet fast smarter answer breakout",
+    label: "AI model that listens to your call",
+    description: "The AI model that answers questions during a call. Fast answers sooner. Smarter is more careful.",
+    keywords: "call lookup lookups ai model listens haiku sonnet fast smarter answer breakout",
     macOnly: true,
     available: ({ prefs }) => !!prefs.chromium_windows?.available,
     child: true,
-    parent: { id: "browser", on: browserOn },
+    parent: { id: "browser-assist", on: browserAssistRowOn },
   },
   {
     id: "spotlight-apps",
@@ -828,10 +848,10 @@ export function parentOff(entry: Pick<SettingEntry, "parent">, prefs: Prefs | nu
 }
 
 /** Everything search can find on this machine: child rows included even
- *  while their parent is off (2026-11-20) — but never Browser's, which with
- *  the switch off do not exist (D1803). */
+ *  while their parent is off (2026-11-20) — but never Browser's or Calls and
+ *  suggestions', which with their switch off do not exist (D1803, D1815). */
 export function searchableSettings(ctx: SettingsContext): (SettingEntry & { id: SettingId })[] {
-  return SETTINGS.filter((e) => isVisible(e, ctx) && !(e.parent?.id === "browser" && parentOff(e, ctx.prefs)));
+  return SETTINGS.filter((e) => isVisible(e, ctx) && !((e.parent?.id === "browser" || e.parent?.id === "browser-assist") && parentOff(e, ctx.prefs)));
 }
 
 /** The rows a group draws: what search can find, less the child rows whose

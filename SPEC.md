@@ -15035,17 +15035,21 @@ has both.
 In the desktop app a web page can be a tab of the window (§56): a dev server,
 a pull request, a doc. Off by default (`browser_enabled`; Settings ›
 Experimental › "Browser"; the window reloads on the switch). ONE SWITCH
-(D1801): Browser turns on, together, the tabs, the Chromium engine for new
-windows, BT-20 learning, BT-25 pills and every call feature (BT-26 Listen,
-BT-27, BT-28, BT-34, BT-35, "Claude, …"); off stops and purges all of them.
+(D1801): Browser turns on the tabs, profiles and the Chromium engine for new
+windows. BT-20 learning, BT-25 pills and every call feature (BT-26 Listen,
+BT-27, BT-28, BT-34, BT-35, "Claude, …") wait for a second switch under it,
+"Assisted calls and suggested actions", off by default (BT-41); Browser off stops and purges
+all of them.
 OFF MEANS ABSENT (D1803): every `/api/browser/*` route answers 409, the model
 is offered no browser or call tool and no word of them, nothing runs or is
 written, and what is on disk shows as plain files and folders (a `.fusedsite`
 is text, an old chat's call line keeps its file links only). Web tabs and pins
 are dropped from the strip and the shipped Browser expert from every list.
-Under it, drawn only while it is on, only "Remember voices across calls"
-(BT-33, off) and "Call lookups" (Fast / Smarter). Wherever this section says
-a feature's own switch or "Browser tabs" is on, read: Browser is on. On macOS
+Under it, drawn only while it is on, "Assisted calls and suggested actions" and, while that
+is on, "Remember voices across calls" (BT-33, off) and "AI model that listens to your call" (Fast /
+Smarter). Wherever this section says "Browser tabs" is on, read: Browser is
+on; where one of BT-41's features names its own switch or Browser, read:
+Assisted calls and suggested actions is on too. On macOS
 it exists only in a Chromium window, the switch disabled where no engine is
 on disk. On Linux it exists in a native window of
 the WebKitGTK host (D1762) with the switch on, and the row is drawn whenever
@@ -15801,7 +15805,7 @@ nothing of this section is drawn.
   voice; just under it the page's word is trusted and teaches), the page's
   name stays and nothing is learnt from that line. The live view's Details say "voices known: N".
   GUARDRAILS (other people's biometric data):
-  * Preferences → "Remember voices across calls" (under Browser, D1801; OFF
+  * Preferences → "Remember voices across calls" (under BT-41's switch; OFF
     by default; its sentence says on this Mac only, never the audio, never
     sent anywhere, and that remembering someone's voice may need their
     consent). Off: nothing is read or written; this call's signatures live
@@ -15809,7 +15813,9 @@ nothing of this section is drawn.
     (owner-only) keeps per name {vector, seconds, first, last, site}.
   * The row's "Forget all voices" deletes every profile's file at once (on
     or off); the row lists each remembered name with when last heard and
-    its Forget. Open calls forget too.
+    its Forget. Open calls forget too. With "Assisted calls and suggested actions" off the
+    row stays for as long as voices are saved, its switch off and disabled,
+    to delete them; the names are listed if remembering was left on (D1815).
   * Deleting the profile removes the file for good (not to the Trash);
     Clear browsing data's "Sign out everywhere and clear site data" and
     all-time history clear remove it.
@@ -16002,3 +16008,18 @@ nothing of this section is drawn.
   typeface, on every Tasks view and in every chat head; on the List and Cards
   its press toggles that site in the filter, and it is lit while the site or
   its whole profile is chosen (D1816).
+
+- **BT-41 Assisted calls and suggested actions.** Settings › Experimental flags, under
+  Browser and drawn only while it is on; off by default, also for whoever had
+  Browser on before (`browser_assist_enabled`). It carries BT-20 learning,
+  BT-21 and BT-25 pills (BT-29 on the page), and every call feature (BT-26 to
+  BT-28, BT-33 to BT-35). Off, with Browser on, they are ABSENT: no ear, live
+  view, card, pill, breakout window or mark on a tab; their routes answer 409
+  with one sentence, but the saved voices' list and Forget (BT-33); a chat is offered no `browser_listen`,
+  `browser_transcript` or `calls_list` and its prompt says nothing of calls;
+  nothing of them runs. Tabs, profiles, history, sign-in copy, the driving
+  tools, permissions and screen sharing (BT-30, BT-31) and the Browser expert
+  with the notes chats send it stay. Switched off in use, listening tabs stop
+  at once and what is on screen goes; switched on, it comes back; neither
+  reloads the window or touches a web tab. Files stay on disk; an old chat's
+  call line keeps its file links and loses Open (D1815).
