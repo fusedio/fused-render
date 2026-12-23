@@ -418,10 +418,10 @@ class _Win:
         # Browser tabs (SPEC §58): the window's controller and its GTK half.
         self.tabs = None
         self.browser = None
-        # Ctrl+W (WS-6): is it down, and the times of its last real presses
-        # (its auto-repeats left out).
+        # Ctrl+W (WS-6): is it down, and its last key events as (time, was it
+        # an auto-repeat), told apart when each first came.
         self.close_down = False
-        self.close_presses: deque = deque(maxlen=8)
+        self.close_seen: deque = deque(maxlen=64)
 
 
 # How long `run_on_main` (set_enabled, quit) waits for the GTK thread. Strictly
@@ -636,9 +636,9 @@ class GtkBackend:
         Gdk = self.tk.Gdk
         tabs = win.tabs
         closing = self._is_close_key(event)
-        if closing and not win.close_down and event.time not in win.close_presses:
+        if closing and event.time not in dict(win.close_seen):
+            win.close_seen.append((event.time, win.close_down))
             win.close_down = True
-            win.close_presses.append(event.time)
         held = closing and self._close_key_held(win, event)
         if tabs is not None and tabs.enabled:
             # The shell's own combos (Ctrl+T, Ctrl+W, Ctrl+L, the search key)
@@ -687,8 +687,8 @@ class GtkBackend:
     def _close_key_held(self, win: _Win, event) -> bool:
         """An auto-repeat of the held Ctrl+W. The page hands an unused press
         back as the same event, its time unchanged, and maybe after the key
-        was let go: that is the press itself, not a repeat or a new one."""
-        return event.time not in win.close_presses
+        was let go: it is still what it was when it first came."""
+        return dict(win.close_seen).get(event.time, False)
 
     def _on_key_up(self, win: _Win, event=None) -> bool:
         """W let go, or the window left (its release goes elsewhere): the next

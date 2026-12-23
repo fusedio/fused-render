@@ -1697,7 +1697,7 @@ class WindowManager:
             # A Close Tab on Home alone (WS-6): the window's own Close. Not a
             # window whose page has not arrived yet, asked for a strip of tabs
             # (the script read the blank document's address).
-            if window_policy.lists_tabs(self._host_url(win)):
+            if window_policy.lists_tabs(self._host_url(win) or win.current_url()):
                 return
             from PyObjCTools import AppHelper
 
