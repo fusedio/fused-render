@@ -577,7 +577,8 @@ _PKG_MANY = frozenset({"-r", "--recursive", "--workspaces", "-ws"})
 _MOVE_FLAGS = ("--prefix", "-C", "--cwd", "--dir", "--directory", "--cd", "--project")
 #: Sub-commands that run a package nobody has read, or a workspace's script.
 _PKG_UNSEEN = frozenset({"exec", "dlx", "x", "create", "workspace", "workspaces"})
-_INSTALLS = frozenset({"install", "i", "ci", "add", "install-test", "it"})
+_INSTALLS = frozenset({"install", "i", "ci", "add", "install-test", "it", "install-ci-test", "cit", "update", "up",
+                       "upgrade", "remove", "rm", "uninstall", "un", "unlink", "dedupe", "prune", "link", "ln"})
 _LIFECYCLE = ("preinstall", "install", "postinstall", "prepare")
 #: Variables that change what code a program loads.
 _LOAD_ENV = re.compile(
@@ -1016,6 +1017,23 @@ def _perl_module(seen: _Seen, spec: str) -> None:
                 return
 
 
+#: Options of a package manager that take no value. Any other option before the
+#: sub-command could hide the sub-command behind its value, so it is unseen.
+_PKG_FLAGS = frozenset({
+    "-s", "--silent", "-q", "--quiet", "-d", "-dd", "-ddd", "--verbose", "-v", "--if-present", "--ignore-scripts",
+    "--no-color", "--color", "-f", "--force", "-D", "--save-dev", "-S", "--save", "-E", "--save-exact", "-O",
+    "--save-optional", "-P", "--save-prod", "--no-save", "--production", "--prod", "--frozen-lockfile",
+    "--immutable", "--offline", "--prefer-offline", "--no-audit", "--no-fund", "--legacy-peer-deps", "-y", "--yes",
+    "--no-progress", "--dry-run", "--json", "--watch", "--hot", "--bun", "--bail", "--pure-lockfile", "--exact",
+    "--dev", "--optional"})
+#: After these a package manager's own options sit between its words, so they are checked too.
+_PKG_RUN = frozenset({"run", "run-script"})
+#: Sub-commands that only read.
+_PKG_READONLY = frozenset({"ls", "list", "ll", "la", "view", "v", "info", "show", "outdated", "why", "explain",
+                           "help", "whoami", "ping", "bin", "root", "prefix", "search", "s", "find", "fund", "get",
+                           "repo", "docs", "home", "bugs", "doctor", "pm"})
+
+
 def _package_runner(seen: _Seen, tool: str, args: list, depth: int) -> None:
     own = args[:args.index("--")] if "--" in args else args      # after `--` the words are the script's
     for arg in own:
@@ -1023,7 +1041,13 @@ def _package_runner(seen: _Seen, tool: str, args: list, depth: int) -> None:
                 len(f) == 2 and arg.startswith(f) and not arg.startswith("--"))
                 for f in _PKG_ELSEWHERE):
             raise _Unseen("%s runs in another folder or several workspaces" % tool)
-    words = _positionals(own)
+    words = []
+    for arg in own:
+        if arg.startswith("-") and arg != "-":
+            if arg not in _PKG_FLAGS and (not words or words[0] in _PKG_RUN):
+                raise _Unseen("%s is given an option that is not understood: %s" % (tool, arg[:40]))
+        else:
+            words.append(arg)
     if not words:
         if tool == "yarn":
             _lifecycle(seen, tool, depth)               # a bare `yarn` installs
@@ -1033,7 +1057,7 @@ def _package_runner(seen: _Seen, tool: str, args: list, depth: int) -> None:
         raise _Unseen("%s %s runs a package or workspace script that is not read" % (tool, first))
     if first in _INSTALLS:
         _lifecycle(seen, tool, depth)
-    elif first in ("run", "run-script"):
+    elif first in _PKG_RUN:
         if not rest:
             return
         name = rest[0]
@@ -1053,8 +1077,17 @@ def _package_runner(seen: _Seen, tool: str, args: list, depth: int) -> None:
     elif (tool != "npm" and os.path.isfile(os.path.join(seen.cwd, "package.json"))
           and first in _package_scripts(seen)):
         _package_script(seen, first, depth)
+    elif first not in _PKG_READONLY:
+        raise _Unseen("%s %s may run code that is not read" % (tool, first))
 
 
+#: `uv` options that take no value, and those that take one.
+_UV_FLAGS = frozenset({"--frozen", "--locked", "--no-sync", "--isolated", "--offline", "--no-project", "-q",
+                       "--quiet", "-v", "--verbose", "--no-dev", "--all-extras", "--active", "--no-cache",
+                       "--exact", "--inexact", "--no-editable", "--reinstall", "--refresh", "--all-groups",
+                       "--no-progress", "--no-env-file"})
+_UV_VALUED = frozenset({"--with", "--with-requirements", "-p", "--python", "--extra", "--group", "--package",
+                        "--env-file", "--index", "--directory", "--project"})
 _MOVING_PROGRAMS = frozenset({"make", "gmake", "uv", "cargo", "go", "deno"})
 
 
@@ -1124,14 +1157,25 @@ def _segment(seen: _Seen, argv: list, depth: int) -> None:
     elif name in ("npx", "bunx", "pnpx"):
         raise _Unseen("%s runs a package that is not read" % name)
     elif name == "uv":
-        words = _positionals(args, ("--with", "--with-requirements", "-p", "--python", "--extra",
-                                    "--group", "--package", "--env-file", "--index", "--directory", "--project"))
+        words, i = [], 0
+        while i < len(args) and len(words) < 2:      # the rest belongs to the program `uv run` starts
+            arg = args[i]
+            if arg.startswith("-") and arg != "-":
+                flag = arg.split("=", 1)[0]
+                if flag not in _UV_FLAGS and flag not in _UV_VALUED:
+                    raise _Unseen("uv is given an option that is not understood: %s" % arg[:40])
+                i += 2 if flag in _UV_VALUED and "=" not in arg else 1
+            else:
+                words.append(arg)
+                i += 1
         if words[:1] == ["run"]:
             rest = words[1:]
             if rest and (rest[0].endswith(".py") or os.path.isfile(os.path.join(seen.cwd, rest[0]))):
                 seen.file(rest[0], "script", depth=depth)
             elif rest:
-                _segment(seen, rest, depth)
+                _segment(seen, args[args.index(rest[0]):], depth)
+        elif words[:1] in (["tool"], ["x"]):
+            raise _Unseen("uv tool runs a package that is not read")
     elif name in ("make", "gmake"):
         _make(seen, args, depth)
     elif name in _TEST_RUNNERS:
