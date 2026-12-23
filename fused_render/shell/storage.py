@@ -42,7 +42,9 @@ def read_json(path: str):
     try:
         with open(path, "r", encoding="utf-8") as f:
             return json.load(f)
-    except (FileNotFoundError, ValueError):
+    # NotADirectoryError: a FILE sits where a folder of the path would be
+    # (`browser/CLAUDE.md/.fused/profile.json`), so nothing is there to read.
+    except (FileNotFoundError, NotADirectoryError, ValueError):
         return None
 
 

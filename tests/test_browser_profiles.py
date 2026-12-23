@@ -719,3 +719,16 @@ def test_the_profile_a_path_is_in(tmp_path):
     own = os.path.join(row["path"], "example.com")
     os.mkdir(own)
     assert not bp.is_site_folder(own), "a folder of the person's own"
+
+
+def test_a_file_directly_in_the_browser_folder_is_in_no_profile(tmp_path):
+    """`browser/CLAUDE.md` (the app writes it) is a FILE where a profile folder
+    would be: asking which profile it is in answers None, never raises (the
+    Recents list did: NotADirectoryError on `CLAUDE.md/.fused/profile.json`)."""
+    _on()
+    _browser(tmp_path).mkdir(parents=True, exist_ok=True)
+    note = _browser(tmp_path) / "CLAUDE.md"
+    note.write_text("# notes\n")
+    assert bp.profile_at(str(note)) is None
+    assert bp.is_site_folder(str(note)) is False and bp.is_profile_folder(str(note)) is False
+    assert bp.profile_at(str(note / "inside.md")) is None
