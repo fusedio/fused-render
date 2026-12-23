@@ -505,6 +505,11 @@ def _merge_input(old, new) -> dict:
     return out
 
 
+# Where a shell call carries its own folder: the permission policy judges the
+# command there (and asks when that is outside the project).
+_CALL_DIR_KEYS = ("cwd", "workdir", "workingDirectory", "working_directory", "dir_path")
+
+
 def _map_tool(kind: str, title: str, raw, locations=None, cwd: str = "",
               content=None) -> tuple:
     """`(name, input)` for one ACP tool call, per D14: the Claude tool name the
@@ -527,6 +532,10 @@ def _map_tool(kind: str, title: str, raw, locations=None, cwd: str = "",
     if kind == "execute":
         inp = {"command": str(raw.get("command") or raw.get("cmd") or title),
                "description": str(raw.get("description") or title)}
+        call_dir = next((str(raw[k]) for k in _CALL_DIR_KEYS
+                         if isinstance(raw.get(k), str) and raw[k]), "")
+        if call_dir:
+            inp["_cwd"] = call_dir
     elif kind == "edit":
         diffs = [c for c in (content if isinstance(content, list) else [])
                  if isinstance(c, dict) and c.get("type") == "diff"]

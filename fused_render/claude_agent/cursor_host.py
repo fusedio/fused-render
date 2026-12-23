@@ -660,6 +660,11 @@ def _known_server(server: str, servers: tuple = ()) -> str:
     return ""
 
 
+# Where a shell call carries its own folder: the permission policy judges the
+# command there (and asks when that is outside the project).
+_CALL_DIR_KEYS = ("cwd", "workdir", "workingDirectory", "working_directory", "dir_path")
+
+
 def _map_tool(kind: str, title: str, raw, locations=None, cwd: str = "",
               content=None, servers: tuple = ()) -> tuple:
     """`(name, input)` for one ACP tool call, per D14: the Claude tool name the
@@ -685,6 +690,10 @@ def _map_tool(kind: str, title: str, raw, locations=None, cwd: str = "",
     if kind == "execute":
         command = str(raw.get("command") or raw.get("cmd") or _unquote_title(title))
         inp = {"command": command, "description": str(raw.get("description") or command)}
+        call_dir = next((str(raw[k]) for k in _CALL_DIR_KEYS
+                         if isinstance(raw.get(k), str) and raw[k]), "")
+        if call_dir:
+            inp["_cwd"] = call_dir
     elif kind == "edit":
         diffs = _diffs_of(content)
         path = _first_path(raw, locations) or next(

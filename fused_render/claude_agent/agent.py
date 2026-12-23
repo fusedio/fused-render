@@ -8181,6 +8181,9 @@ def _spawn_env(chat_id: str = "", backend: str = "", run_dir: str = "") -> dict:
                 env["COPILOT_GITHUB_TOKEN"] = token
         return env
     env.setdefault("CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING", "1")
+    # Every Bash call starts in the project folder, so the policy's reading of
+    # a command (which folder a script or a delete runs in) holds for the call.
+    env["CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR"] = "1"
     # `claude -p` runs as the sdk-cli entrypoint, where the CLI keeps the
     # Artifact tools off unless this is truthy. An explicit value wins.
     env.setdefault("CLAUDE_CODE_ARTIFACT", "1")
