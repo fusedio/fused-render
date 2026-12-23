@@ -90,6 +90,9 @@ dependencies = [
 # Test/dev tooling. `pip install -e ".[dev]"` then `pytest`.
 dev = [
     "pytest",
+    # `tests/test_ai_laya_onnx.py` runs `OnnxAgent` on the real laya-mlx host code,
+    # which is numpy-only off Apple Silicon (mlx is darwin-only).
+    "laya-mlx>=0.12,<0.13 ; sys_platform != 'darwin'",
     # Parallel test runs (see [tool.pytest.ini_options] addopts -n auto). The
     # suite is xdist-safe via process isolation: conftest re-points
     # FUSED_RENDER_HOME/DIR per worker, tests use tmp_path + monkeypatch, and

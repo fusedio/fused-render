@@ -1,0 +1,34 @@
+# The Laya ONNX runner's environment — the CPU build (SPEC §40, D1804).
+#
+# Typed decisions (`fused.ai.decide`) off Apple Silicon, without PyTorch: the
+# model is a 0.4B encoder, so a torch install (0.2-3 GB of wheels) would dwarf
+# the 0.7-0.85 GB of weights it serves. `onnxruntime` is tens of megabytes.
+# The sibling `laya_onnx_migraphx/` is this manifest with the onnxruntime
+# distribution swapped; the runner is `runners/laya_onnx.py`.
+#
+#   laya-mlx        supplies the numpy half of the agent (tokenising, sequence
+#                   building, calibration, answer formatting). It installs on
+#                   Linux without `mlx`; its own requirements are numpy,
+#                   tokenizers and huggingface_hub. `runners/laya_onnx.py`
+#                   subclasses its `Agent` and leans on that class's internals,
+#                   so the line carries a CEILING at the minor.
+#   huggingface_hub downloads (`worker_base.download_snapshot`).
+#   psutil          the RSS memory probe: no `memory=` is supplied to `serve()`.
+#
+# `onnxruntime` is long past 1.0 with a stable `InferenceSession` API, so the
+# major is the breaking one. Python 3.11+ because onnxruntime publishes `cp311`
+# upwards.
+[project]
+name = "fused-render-runner-laya-onnx"
+version = "0.1.0"
+requires-python = ">=3.11"
+dependencies = [
+    "onnxruntime>=1.32,<2",
+    "laya-mlx>=0.12,<0.13",
+    "huggingface_hub",
+    "psutil",
+]
+
+# Not a distribution — a folder of scripts, not something to build and install.
+[tool.uv]
+package = false

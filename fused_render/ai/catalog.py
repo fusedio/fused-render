@@ -1900,6 +1900,39 @@ SUGGESTIONS: dict[str, list[dict]] = {
                     "instructions and options.",
         },
     ],
+    # **Laya on ONNX Runtime (D1804)** — the two `onnx-community` exports of the
+    # same checkpoints, for every machine without MLX. Only the FP16 graph and the
+    # small config/tokenizer files are fetched (`runners/laya_onnx.py`), so
+    # `size_gb` sums exactly those files (HF API `tree?recursive=true`:
+    # 850,640,007 B and 681,756,308 B), not the repos' 1.7 and 1.3 GB fp32
+    # copies. Same ordering rule as `laya-mlx`: multilingual first (smallest),
+    # English `recommended`. `laya-onnx-migraphx` aliases this list (`_SHARED_SUGGESTIONS`): the CPU and
+    # MIGraphX runners read one format.
+    "laya-onnx": [
+        {
+            "id": "onnx-community/laya-multilingual-ONNX",
+            "params": "322M",
+            "quantization": "ONNX FP16",
+            "label": "Laya Multilingual (ONNX FP16)",
+            "nickname": "Laya",
+            "size_gb": 0.68,
+            "note": "mmBERT-base encoder, 1024-token context shared by state, "
+                    "instructions and options. Reads non-English input; "
+                    "quality is uneven across languages.",
+        },
+        {
+            "id": "onnx-community/laya-ONNX",
+            "recommended": True,
+            "params": "421M",
+            "quantization": "ONNX FP16",
+            "label": "Laya (ONNX FP16)",
+            "nickname": "Laya",
+            "size_gb": 0.85,
+            "note": "ModernBERT-large encoder, upstream's primary checkpoint. "
+                    "English only; 512-token context shared by state, "
+                    "instructions and options.",
+        },
+    ],
     # Vision (SPEC AI-33): each model's tasks come from its recipe. Sizes: HF API, 2026-10-13.
     "vision-torch": [
         {
@@ -2067,6 +2100,9 @@ _SHARED_SUGGESTIONS = {
     # BY CONSTRUCTION rather than by nobody having edited one of them yet.
     "onnx-embed-cuda": "onnx-embed",
     "onnx-embed-rocm": "onnx-embed",
+    # The MIGraphX build of Laya reads the same `onnx/model_fp16.onnx` the CPU
+    # build does.
+    "laya-onnx-migraphx": "laya-onnx",
     # **`mlx-embed` used to be aliased here and deliberately is not any more.**
     # It was the one entry in this table that aliased a DIFFERENT RUNNER rather
     # than a hardware variant, and it was correct while `google/siglip2-*`
@@ -2381,6 +2417,12 @@ def runners_offering(model_id: str) -> tuple[str, ...]:
 COUNTERPART_IDS = {
     "google/siglip2-base-patch16-384":
         "onnx-community/siglip2-base-patch16-384-ONNX",
+    # Laya's MLX conversions and the onnx-community ONNX exports are the same
+    # upstream checkpoints (`convaiinnovations/laya`, `-multilingual`) in two
+    # formats, so a snapshot cached on a Mac is the same model a Linux machine
+    # reads as the ONNX one.
+    "aac6fef/laya-mlx": "onnx-community/laya-ONNX",
+    "aac6fef/laya-multilingual-mlx": "onnx-community/laya-multilingual-ONNX",
 }
 
 

@@ -88,9 +88,10 @@ class Task:
     #: **The tag alone does not make a repo runnable** (D887). For every other
     #: supported row the Hub tag IS the promise: a `text-generation` repo is a
     #: chat model and the text runner opens it. `text-classification` is the
-    #: exception — `laya-mlx` serves it, but the tag is shared with every
+    #: exception — the Laya runners serve it, but the tag is shared with every
     #: sentiment BERT, cross-encoder and NLI head on the Hub, and none of
-    #: those has the `rl_agent_config.json` layout the runner reads. So a
+    #: those has the Laya layout a runner reads (`rl_agent_config.json`, or the ONNX
+    #: export's `laya` config section). So a
     #: search hit on a gated tag is admitted only when something BESIDES the
     #: tag says it is the runner's format (`hub_models._passes_format_gate`:
     #: a curated id, or the runner's own family tag); a CACHED card needs no
@@ -184,7 +185,7 @@ _TASKS: tuple[Task, ...] = (
        "A chat model does this from a prompt — no separate runner ships for it."),
     _t("fill-mask", "fill mask", "nlp", None,
        "Fills in blanked-out words in a sentence. Mostly a building block for other models."),
-    # `laya-mlx` serves this one (D887) — as TYPED DECISIONS over a state
+    # `laya-mlx`, `laya-onnx` and `laya-onnx-migraphx` serve this one (D887, D1804) — as TYPED DECISIONS over a state
     # (choice / score / yes-no probabilities), which is what the Hub files a
     # Laya checkpoint under. `format_gated` because a sentiment BERT wears
     # the same tag and nothing here opens one: see `Task.format_gated`.

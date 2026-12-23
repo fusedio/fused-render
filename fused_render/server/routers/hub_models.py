@@ -1291,19 +1291,30 @@ def _file_format(raw: dict) -> str | None:
     return None
 
 
-#: The `tags` entry every Laya checkpoint carries (upstream's and the
-#: `aac6fef/*-mlx` conversions alike, checked against the Hub API
-#: 2026-09-22), and the one word a search hit on a `format_gated` tag must
-#: say for itself when it is not already a curated id. The runner code is the
+#: The `tags` entry every Laya checkpoint carries (upstream's, the
+#: `aac6fef/*-mlx` conversions and the `onnx-community/laya-*-ONNX` exports
+#: alike, checked against the Hub API), and the one word a search hit on a
+#: `format_gated` tag must say for itself when it is not already a curated id. The runner code is the
 #: key because the gate is about ONE runner's format (`registry.DECISIONS`'s
 #: docstring); a second format-gated runner adds a row here, not a branch.
-_FORMAT_GATE_FAMILY_TAGS = {"laya-mlx": ("laya",), "mlx-audio-tts": ("qwen3_tts",)}
+_FORMAT_GATE_FAMILY_TAGS = {
+    "laya-mlx": ("laya",),
+    "laya-onnx": ("laya",),
+    "laya-onnx-migraphx": ("laya",),
+    "mlx-audio-tts": ("qwen3_tts",),
+}
 #: The family tag alone is not enough: upstream's bundle repo
 #: (`convaiinnovations/laya`, `library_name: transformers`) wears `laya` too,
 #: and a Download there pulls three checkpoints plus eval PNGs into a runner
 #: that wants ONE pre-converted MLX export. So the tag branch also asks the
-#: card's `library_name` to be the runner's own framework.
-_FORMAT_GATE_FAMILY_LIBRARY = {"laya-mlx": "mlx", "mlx-audio-tts": "mlx-audio"}
+#: card's `library_name` to be the runner's own framework (`transformers.js`
+#: for the onnx-community exports).
+_FORMAT_GATE_FAMILY_LIBRARY = {
+    "laya-mlx": "mlx",
+    "laya-onnx": "transformers.js",
+    "laya-onnx-migraphx": "transformers.js",
+    "mlx-audio-tts": "mlx-audio",
+}
 
 
 def _passes_format_gate(reading, model_id: str, raw: dict) -> bool:

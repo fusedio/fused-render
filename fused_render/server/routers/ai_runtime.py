@@ -189,7 +189,7 @@ _EMBED_OPTIONS = frozenset({"texts", "paths", "model", "kind", "provider"})
 _EMBED_SERVER_OPTIONS = _EMBED_OPTIONS | {"base"}
 #: `/api/ai/decide`'s caller-facing option names (SPEC §40).
 #:
-#: A typed-decision call (Laya via `laya-mlx`) carries a `state` — the text,
+#: A typed-decision call (Laya via `laya-mlx`, `laya-onnx` or `laya-onnx-migraphx`) carries a `state` — the text,
 #: JSON object or conversation the questions are about — and a `questions` map
 #: of typed questions (`choice` | `score` | `noul`). Nothing else: the model has
 #: no sampling knobs (zero output tokens; every answer is a calibrated
@@ -3311,6 +3311,10 @@ def api_ai_decide(body: dict = Body(...), x_fused: str | None = Header(default=N
     except supervisor.SupervisorError as e:
         return _decide_error("ai_error", str(e), status=502)
 
+    # The runner that answered, read off the resident worker: three runners
+    # serve this capability and which one is a fact about the machine.
+    serving = supervisor.ready_worker(registry.DECISIONS, model)
+    runner = getattr(serving, "runner_code", "") or ""
     return {
         "ok": True,
         "result": ai_result(
@@ -3321,7 +3325,7 @@ def api_ai_decide(body: dict = Body(...), x_fused: str | None = Header(default=N
             # the D633 slot for "part of your input was dropped".
             warnings=list(result.get("warnings") or []),
             finish_reason="stop",
-            metadata={"runner": "laya-mlx", "seconds": result.get("seconds")}),
+            metadata={"runner": runner, "seconds": result.get("seconds")}),
     }
 
 
