@@ -80,18 +80,21 @@ describe("recentSections", () => {
     expect(heads(rows, FUSED)).toEqual(["runs", "newest", "a", "b"]);
   });
 
-  it("archived chats are left out, and a project with nothing else is no section", () => {
+  it("archived chats are listed last, and never open a project on their own", () => {
     const rows = [
-      chat("live", `${FUSED}/x`, 1),
-      chat("gone", `${FUSED}/x`, 2, { status: "archived" }),
+      chat("gone", `${FUSED}/x`, 1, { status: "archived" }),
+      chat("live", `${FUSED}/x`, 2),
       chat("all", `${FUSED}/y`, 3, { status: "archived" }),
       chat("own", FUSED, 4, { status: "archived" }),
+      chat("late", `${FUSED}/z`, 5, { status: "archived" }),
+      chat("old", `${FUSED}/z`, 30 * 24 * 60),
     ];
-    const got = cut(rows, FUSED);
-    expect(got.map((s) => s.label)).toEqual(["x"]);
-    expect(keys(got[0]!.rows)).toEqual(["live"]);
-    // A folder with only archived chats: a folder still, with nothing to list.
-    expect(recentSections([rows[3]!], FUSED, null, NOW)).toEqual([]);
+    expect(cut(rows, FUSED).map((s) => [s.label, keys(s.rows), s.startsOpen])).toEqual([
+      ["Fused", ["own"], true],
+      ["x", ["live", "gone"], true],
+      ["z", ["old", "late"], false],
+      ["y", ["all"], false],
+    ]);
   });
 
   it("a file keeps its own first section, then its folder's and the projects below", () => {

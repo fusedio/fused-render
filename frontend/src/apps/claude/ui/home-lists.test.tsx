@@ -1117,12 +1117,12 @@ test("PROJECT VIEW (D1819): a folder's own chats, then its projects as the Tasks
   expect(all(json(), "tasks-group-more")).toEqual([]);
 });
 
-test("PROJECT VIEW: a folder whose chats are all archived draws no Recent list", () => {
+test("PROJECT VIEW: a folder whose chats are all archived lists them", () => {
   const r = mount(
     <Lists file="/repo" recent={[chat("z", { target: "/repo", status: "archived" })]} artifacts={[]} onOpen={() => {}} />,
   );
-  expect(all(r.toJSON() as unknown as Json, "c-head")).toEqual([]);
-  expect(rowsOf(r)).toEqual([]);
+  expect(all(r.toJSON() as unknown as Json, "c-head").map((n) => text(n))).toEqual(["Recent chats · repo"]);
+  expect(rowsOf(r).map((x) => x.key)).toEqual(["z"]);
 });
 
 test("only starred rows on the pane: Recent lists them, no Favourites heading", () => {

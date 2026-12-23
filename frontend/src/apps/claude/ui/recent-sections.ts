@@ -6,7 +6,7 @@ import type { Task } from "@platform/lib/api";
 import type { ProfilesState } from "@platform/lib/browser-profiles";
 import { isSiteFile, maybeProfileDir, profileFace, siteLabel, siteOfPath } from "@platform/lib/web-chat";
 import { splitHome, type HomeSplit } from "@shell/claude-rail/claude-rail-lib";
-import { basename, boardLane, groupRows, inFlight, sortForList, taskColumn } from "@shell/tasks-lib";
+import { activityAt, basename, boardLane, groupRows, inFlight, sortForList, taskColumn } from "@shell/tasks-lib";
 import { paneSlashes, taskBelowPane, taskInPane, trimSlash } from "./list-rows";
 
 /** The rows a section shows before its "See more" (Akshil, 2026-12-14: "we
@@ -36,7 +36,8 @@ export interface RecentSection {
   /** In the order given (the List's). */
   rows: Task[];
   /** Open until the reader folds it: every section but a project with nothing
-   *  running, nothing waiting on the reader and no activity in the last week. */
+   *  running, nothing waiting on the reader and no activity in the last week,
+   *  its archived chats aside. */
   startsOpen: boolean;
 }
 
@@ -75,9 +76,8 @@ function siteProject(t: Task): string | null {
  * (`sortForList`) and stay in it inside each section, so a section reads
  * status first, then newest; the projects are ordered by their top rows under
  * that same sort, ties by name. A row's project is `task.project`, a web chat's
- * its site (`siteProject`); each row is in one section. Archived rows are left
- * out, but for the file's or node's own section, which is D1682's as it was.
- * Empty sections are not returned.
+ * its site (`siteProject`); each row is in one section, the archived ones last
+ * as the List has them. Empty sections are not returned.
  */
 export function recentSections(
   rows: readonly Task[],
@@ -99,7 +99,6 @@ export function recentSections(
   const below: Task[] = [];
   const real = new Map<Task, Task>();
   for (const t of cut.rest) {
-    if (taskColumn(t) === "archived") continue;
     const site = siteProject(t);
     const filed = site ? { ...t, project: site } : t;
     if (site) real.set(filed, t);
@@ -138,9 +137,11 @@ export function recentSections(
       folder: paneSlashes(g.folder ?? g.key),
       place: profile ? profile.name + rest.split("/").map(siteLabel).join("/") : null,
       rows: g.rows.map((t) => real.get(t) ?? t),
-      startsOpen:
-        g.recentAt >= now / 1000 - OPEN_WINDOW_SEC ||
-        g.rows.some((t) => inFlight(taskColumn(t)) || boardLane(t) === "in_progress"),
+      startsOpen: g.rows.some(
+        (t) =>
+          taskColumn(t) !== "archived" &&
+          (activityAt(t, now) >= now / 1000 - OPEN_WINDOW_SEC || inFlight(taskColumn(t)) || boardLane(t) === "in_progress"),
+      ),
     });
   }
   return out;
