@@ -369,6 +369,9 @@ class Worker:
     #: the joiners just as dead, because `envinstall.cancel` writes its error
     #: into the shared record that every joiner is polling.
     install_owned: bool = False
+    #: Why this worker runs on its engine's PREVIOUS install, or "" (D1824).
+    #: Added to a load's error: old packages under new app code may be the cause.
+    kept_install_error: str = ""
     state: str = "starting"  # starting | venv | downloading | loading | ready | error
     detail: str = ""
     error: str = ""
@@ -1355,6 +1358,32 @@ def _cancel_requested(job: str) -> bool:
     return _cancel_state(job) is True
 
 
+def _kept_install(runner: registry.Runner, worker: Worker, *, announce: bool) -> str | None:
+    """The engine's previous install, when its update failed and left it whole.
+
+    `announce` is for the attempt that failed. Later loads inside the retry
+    window use the old install without raising the same row again.
+    """
+    from fused_render import envinstall
+
+    python = envinstall.kept_python(runner.folder)
+    if python is None:
+        return None
+    error = str((envinstall.last_failure(runner.folder) or {}).get("error") or "")
+    worker.kept_install_error = error or "unknown error"
+    logger.warning("%s runs on its previous install, its update failed: %s",
+                   runner.short, worker.kept_install_error)
+    if announce:
+        _report(_update_job_id(runner), title=f"{runner.short} could not update",
+                kind="task", state="error", tier=jobs.TRAIL, page="/ai-models/local",
+                message=f"Still using the version already installed. {error}".strip())
+    return python
+
+
+def _update_job_id(runner: registry.Runner) -> str:
+    return f"sys:env-update:{runner.code}"
+
+
 def _ensure_venv(runner: registry.Runner, worker: Worker, job: str) -> str:
     """The runner's interpreter, building its environment first if needed.
 
@@ -1381,6 +1410,12 @@ def _ensure_venv(runner: registry.Runner, worker: Worker, job: str) -> str:
     _refuse_if_quitting()
     if envinstall.is_installed(runner.folder):
         return envinstall.venv_python_for(runner.folder)
+    kept = _kept_install(runner, worker, announce=False)
+    if kept is not None:
+        return kept
+    refusal = envinstall.recent_refusal(runner.folder)
+    if refusal is not None:
+        raise SupervisorError(refusal)
 
     worker.state = "venv"
     _report(job, state="running", kind="download", detail=f"Preparing {runner.short}…",
@@ -1431,6 +1466,10 @@ def _ensure_venv(runner: registry.Runner, worker: Worker, job: str) -> str:
                 if record.get("done"):
                     still_running = False
                     if record.get("error"):
+                        kept = _kept_install(runner, worker, announce=True)
+                        if kept is not None:
+                            _report(job, done=None, total=None, unit="")
+                            return kept
                         # A GENUINE build failure — a resolver error, a missing
                         # wheel — and it is reported verbatim rather than
                         # retried, which is the whole point of PY-18. It can no
@@ -1482,6 +1521,7 @@ def _ensure_venv(runner: registry.Runner, worker: Worker, job: str) -> str:
             # "3.4 GB / 3.4 GB" bar sitting under that sentence until the
             # runner's own first weight tick overwrote it.
             _report(job, done=None, total=None, unit="")
+            jobs.forget(_update_job_id(runner))  # an earlier failed update
             # A runner that could not run a moment ago can now: every memoised
             # resolution made while it was unavailable is stale.
             _bump_resolution_epoch()
@@ -1594,6 +1634,9 @@ def _bring_up(runner: registry.Runner, worker: Worker, job: str) -> None:
         # that matters: the server is fine, the load is not running, and nothing
         # says so. A load that fails must SAY it failed.
         message = _failure_text(e)
+        if worker.kept_install_error and message != "cancelled":
+            message += ("\n\nThis engine is running on its previous install, because "
+                        f"its update failed:\n{worker.kept_install_error}")
         with _lock:
             worker.state = "error"
             worker.error = message
