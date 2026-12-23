@@ -759,7 +759,8 @@ def _default_call(prompt: str, system_prompt: str, timeout: float) -> str:
 
         ids = registry.get(backend).model_ids(discovered=True)
         model = next((m for m in HELPER_MODELS.get(backend, ()) if m in ids), "")
-        spec = agent_oneshot.prepare(backend, model, system_prompt, prompt.replace("@", "\uff20"), effort="low")
+        spec = agent_oneshot.prepare(backend, model, system_prompt, prompt.replace("@", "\uff20"), effort="low",
+                                     private_dir=True)
         return agent_oneshot.run_sync(spec, CLI_CALL_TIMEOUT_S, whole_tree=True)
     return _fused_ai().text(prompt, model="haiku", effort="low",
                             system_prompt=system_prompt, timeout=timeout)

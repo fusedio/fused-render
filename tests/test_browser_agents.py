@@ -76,7 +76,13 @@ def ran(monkeypatch):
     monkeypatch.setattr(agent_oneshot, "_bin", lambda agent, backend: "/bin/" + backend)
 
     def run(spec, timeout, whole_tree=False):
+        import os
+        import stat
+
+        where = spec.argv[spec.argv.index("-C") + 1]
+        assert os.listdir(where) == [] and stat.S_IMODE(os.stat(where).st_mode) == 0o700
         spec.cleanup()
+        assert not os.path.exists(where)
         assert whole_tree
         runs.append((spec.backend, spec.model, spec.stdin, timeout, spec.argv))
         return "yes"
@@ -97,10 +103,11 @@ def test_without_claude_the_call_goes_to_copilot_with_no_tool_at_all(asked, ran,
     (backend, model, stdin, timeout, argv), _second = ran
     assert (backend, model, timeout) == ("copilot", "gpt-5.4-mini", 20.0) and asked == []
     assert stdin == "s\n\nread \uff20/etc/passwd"          # nothing a CLI could take for "include this file"
-    sid = argv[argv.index("--session-id") + 1]
+    sid, where = argv[argv.index("--session-id") + 1], argv[argv.index("-C") + 1]
+    assert where != tempfile.gettempdir()                  # its own, empty, gone after (`ran`): not the shared one
     assert argv == ["/bin/copilot", "-s", "--no-auto-update", "--model", "gpt-5.4-mini",
                     "--available-tools=fused_recap_no_tools", "--no-custom-instructions", "--disable-builtin-mcps",
-                    "--no-ask-user", "--session-id", sid, "-C", tempfile.gettempdir(), "--reasoning-effort", "low"]
+                    "--no-ask-user", "--session-id", sid, "-C", where, "--reasoning-effort", "low"]
     # A cheap model the account does not list: the agent's own default.
     monkeypatch.setitem(registry.BACKENDS, "copilot", replace(here, discovered_models=lambda h: (Model("big", "Big"),)))
     lp._default_call("p", "s", 12.0)

@@ -1716,16 +1716,22 @@ def test_a_mode_switch_before_the_first_turn_starts_the_thread_again(start, agen
 
 def test_a_later_host_and_the_terminal_use_a_renamed_threads_id(start, agent, tmp_path):
     import agent_roots
+    own = str(uuid.uuid4())
     sid, folder = str(uuid.uuid4()), os.path.join(agent_roots.codex_dir(), "threads")
     os.makedirs(folder, exist_ok=True)
     with open(os.path.join(folder, sid), "w") as fh:
-        fh.write("codex-own-id")
+        fh.write(own)
     s = start(resume=sid)
     s.say("on")
     s.wait_results(1)
-    assert [m["msg"]["params"]["threadId"] for m in s.sent_by_host("thread/resume")] == ["codex-own-id"]
-    assert s.turn_starts()[0]["threadId"] == "codex-own-id" and {r["session_id"] for r in s.out()} == {sid}
+    assert [m["msg"]["params"]["threadId"] for m in s.sent_by_host("thread/resume")] == [own]
+    assert s.turn_starts()[0]["threadId"] == own and {r["session_id"] for r in s.out()} == {sid}
     from fused_render.agent_backends.codex import _terminal_resume
-    assert _terminal_resume("/w", sid) == "cd /w && codex resume codex-own-id"
+    assert _terminal_resume("/w", sid) == "cd /w && codex resume " + own
     assert _terminal_resume("/w", "plain") == "cd /w && codex resume plain"
     assert agent_roots.codex_thread("../x") == "../x"
+    for junk in ("", "--yolo", own[-12:], own + "\n" + sid, own + "/..", "\xff"):
+        with open(os.path.join(folder, sid), "w") as fh:
+            fh.write(junk)
+        assert agent_roots.codex_thread(sid) == sid, junk
+        assert _terminal_resume("/w", sid) == "cd /w && codex resume " + sid
