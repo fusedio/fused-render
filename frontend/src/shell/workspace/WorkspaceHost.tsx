@@ -75,6 +75,7 @@ import InAppSearch from "@shell/search/InAppSearch";
 import { closeSearch, isSearchOpen, openSearch } from "@shell/search/search-store";
 import type { LauncherRow } from "../../launcher/launcher-lib";
 import { chordMatches, modalUpIn, searchBlockedIn, searchHotkey, type SearchChord } from "@platform/lib/search-key";
+import { ConfirmDialog } from "@apps/explorer/FsDialogs";
 import { TasksDialogHost } from "./TasksDialogHost";
 import { TasksDialogDesk, type DeskTell } from "./tasks-dialog-desk";
 import { TASKS_PATH, WS_TASKS_DIALOG_EVENT, isTasksUrl, type TasksDialogAnswer } from "@shell/tasks-tab-lib";
@@ -1437,6 +1438,14 @@ export default function WorkspaceHost({
     if (t?.pinned && index > 0) unshare(pinKey(t));
   };
 
+  // A TAB A CHAT IS WORKING IN (it wears the drive mark) asks first (D1818):
+  // the close stops that step.
+  const [closeAsked, setCloseAsked] = useState<string | null>(null);
+  const closeUnlessDriven = (id: string) => {
+    if (browserCtl.current?.drivenTabs(runningChats(taskRows)).has(id)) setCloseAsked(id);
+    else closeByUser(id);
+  };
+
   // A CLOSE ASKED FOR (a ×, Delete on the strip, ⌘W): an unpinned tab goes; a
   // PINNED one only on a second ask within PINNED_CLOSE_MS (owner, 2026-12-02:
   // "by double pressing ⌘W"), the first saying so; Home never (`closeAsk`).
@@ -1451,7 +1460,7 @@ export default function WorkspaceHost({
     const ask = closeAsk(st.order.indexOf(id), st.order.length);
     if (ask !== "close") return ask === "hold";
     if (!t.pinned) {
-      closeByUser(id);
+      closeUnlessDriven(id);
       return true;
     }
     const armed = R.pinClose;
@@ -3115,8 +3124,8 @@ export default function WorkspaceHost({
   // prop of TabStrip, WorkspacePanel and the rail new on every host render,
   // so nothing below could skip one. These are made once and read the
   // render's own through a ref — written here, before anything can call them.
-  const now = useRef({ activate, close, closeByUser, requestClose, setPinned, reorder, open, openHref, openRightView, showPage, selectInTab, pubModes });
-  now.current = { activate, close, closeByUser, requestClose, setPinned, reorder, open, openHref, openRightView, showPage, selectInTab, pubModes };
+  const now = useRef({ activate, close, closeUnlessDriven, requestClose, setPinned, reorder, open, openHref, openRightView, showPage, selectInTab, pubModes });
+  now.current = { activate, close, closeUnlessDriven, requestClose, setPinned, reorder, open, openHref, openRightView, showPage, selectInTab, pubModes };
   const doors = useRef({
     onSelect: (id: string) => now.current.activate(id, "push"),
     onClose: (id: string) => {
@@ -3125,7 +3134,7 @@ export default function WorkspaceHost({
       // (Home).
       if (st.order.length <= 1) focusFrameAfterClose.current = true;
     },
-    onMenuClose: (id: string) => now.current.closeByUser(id),
+    onMenuClose: (id: string) => now.current.closeUnlessDriven(id),
     onReorder: (id: string, to: number) => now.current.reorder(id, to),
     onPin: (id: string, on: boolean) => now.current.setPinned(id, on),
     onHide: () => void now.current.openRightView(null),
@@ -3570,6 +3579,22 @@ export default function WorkspaceHost({
           had it is gone. */}
       <InAppSearch home={config.home} onPick={openSearchRow} afterPick={focusShownTab} fallbackFocus={focusShownTab} />
       <TasksDialogHost dialog={R.desk.current} onAnswer={answerTasksDialog} />
+      {closeAsked && st.tabs.has(closeAsked) && (
+        <ConfirmDialog
+          title="Claude is working in this tab"
+          message="Closing it stops that step. The chat can open the page again."
+          confirmLabel="Close tab"
+          cancelLabel="Keep"
+          onConfirm={() => {
+            setCloseAsked(null);
+            closeByUser(closeAsked);
+          }}
+          onCancel={() => {
+            setCloseAsked(null);
+            focusShownTab();
+          }}
+        />
+      )}
     </div>
   );
 }
