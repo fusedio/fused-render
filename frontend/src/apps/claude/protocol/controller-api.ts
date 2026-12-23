@@ -662,6 +662,9 @@ export interface ChatController {
   /** The Allow button on a tool auto mode refused: record the approval of that
    *  one call on the run, then ask the agent to run it again. */
   allowDenied(toolUseId: string): Promise<void>;
+  /** The risk read on a call auto mode refused (severity, then summary),
+   *  fetched once per tool_use_id and replayed from the cache after. */
+  deniedRisk(toolUseId: string, onRead: (read: { severity: string; summary: string; failed?: boolean }) => void): () => void;
   /** Question card (T:14056 buildQuestionCard → decide with answers/custom). */
   answerQuestion(id: string, answers: Record<string, string[]>, custom?: Record<string, string>): Promise<void>;
   /** Secret card: `value` is saved to a private file (`secret_save`), `null`

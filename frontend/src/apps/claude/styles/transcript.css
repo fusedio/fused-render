@@ -2026,6 +2026,19 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
+/* The risk read reuses the card's pill and summary; the pill's colours come
+   from the same --gate-* variables, pointed at the chat's palette here. */
+.chat-root .toolchip .chip-denied-risk {
+  --gate-ok: var(--c-ok);
+  --gate-warn: var(--warning, #d29922);
+  --gate-err: var(--c-error);
+  --gate-muted: var(--c-dim);
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-width: 0;
+}
 .chat-root .toolchip .chip-denied-btn {
   font: inherit;
   font-weight: 500;

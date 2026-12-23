@@ -484,3 +484,61 @@ def test_hook_emits_no_allow_when_the_reduced_store_cannot_be_written(tmp_path, 
         tmp_path, monkeypatch, capsys, {"extra": extra, "os": {"replace": boom}})
     assert rc == 0 and out == ""
     assert [e["tool_use_id"] for e in json.loads(path.read_text())] == ["t1", "t2"]
+
+
+# -------------------------------------------------------------- risk read
+
+def _risk_stub(agent, monkeypatch, calls):
+    class Risk:
+        @staticmethod
+        def severity(tool, tool_input):
+            calls.append(("severity", tool))
+            return "high"
+
+        @staticmethod
+        def summary(tool, tool_input):
+            calls.append(("summary", tool))
+            return "Overwrites the remote branch."
+
+    monkeypatch.setattr(agent, "_risk_module", lambda: Risk)
+    agent._DENIED_RISK.clear()
+
+
+def _await_risk(agent, chat, tid, state="ready"):
+    for _ in range(100):
+        got = agent._denied_risk(chat, tid)
+        if got["state"] == state:
+            return got
+        time.sleep(0.02)
+    return got
+
+
+def test_denied_risk_reads_severity_then_summary_once(agent, tmp_path, monkeypatch):
+    _write_run(agent, tmp_path, [
+        _call("t1", "Bash", {"command": "git push --force origin main"}),
+        _result("t1", DENIAL % "[Git Destructive]")])
+    calls = []
+    _risk_stub(agent, monkeypatch, calls)
+    got = _await_risk(agent, "chat1", "t1")
+    assert got == {"state": "ready", "severity": "high", "summary": "Overwrites the remote branch."}
+    agent._denied_risk("chat1", "t1")
+    assert calls == [("severity", "Bash"), ("summary", "Bash")]
+
+
+def test_denied_risk_without_a_score_is_failed(agent, tmp_path, monkeypatch):
+    _write_run(agent, tmp_path, [
+        _call("t1", "Bash", {"command": "ls"}), _result("t1", DENIAL % "[X]")])
+
+    class Risk:
+        @staticmethod
+        def severity(tool, tool_input):
+            return None
+
+    monkeypatch.setattr(agent, "_risk_module", lambda: Risk)
+    agent._DENIED_RISK.clear()
+    assert _await_risk(agent, "chat1", "t1", "failed")["state"] == "failed"
+
+
+def test_denied_risk_refuses_a_call_the_classifier_did_not_refuse(agent, tmp_path):
+    _write_run(agent, tmp_path, [_call("t1", "Bash", {"command": "ls"})])
+    assert "error" in agent._denied_risk("chat1", "t1")

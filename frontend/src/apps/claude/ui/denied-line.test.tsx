@@ -5,7 +5,13 @@ import { act, create, type ReactTestRendererJSON } from "react-test-renderer";
 
 import { PERMISSION_HINTS } from "@platform/lib/permission-modes";
 
-import { AllowDeniedContext, type AllowDenied } from "./allowDeniedContext";
+import {
+  AllowDeniedContext,
+  ChatBusyContext,
+  DeniedRiskContext,
+  type AllowDenied,
+  type DeniedRisk,
+} from "./allowDeniedContext";
 import { AutoApprovedContext } from "./autoApprovedContext";
 import { createCardPolicy, CardPolicyProvider } from "./cardPolicy";
 import { ToolChip } from "./ToolChip";
@@ -18,12 +24,14 @@ afterEach(() => {
   for (const r of mounted.splice(0)) act(() => r.unmount());
 });
 
-function mount(seg: Partial<ToolSegment>, allow: AllowDenied | null) {
+function mount(seg: Partial<ToolSegment>, allow: AllowDenied | null, risk: DeniedRisk | null = null, busy = false) {
   let r!: ReturnType<typeof create>;
   act(() => {
     r = create(
       <CardPolicyProvider value={createCardPolicy()}>
         <AllowDeniedContext.Provider value={allow}>
+          <DeniedRiskContext.Provider value={risk}>
+          <ChatBusyContext.Provider value={busy}>
           <ToolChip
             seg={
               {
@@ -40,6 +48,8 @@ function mount(seg: Partial<ToolSegment>, allow: AllowDenied | null) {
             }
             cardKey="k"
           />
+          </ChatBusyContext.Provider>
+          </DeniedRiskContext.Provider>
         </AllowDeniedContext.Provider>
       </CardPolicyProvider>,
     );
@@ -153,4 +163,42 @@ test("a chip whose call Ask when risky ran without a card carries the note", () 
   const note = find(r.toJSON() as Json, cls("chip-auto"));
   expect(note.length).toBe(1);
   expect(JSON.stringify(note[0].children)).toContain("Auto-approved · low risk");
+});
+
+test("the line carries the card's risk read: severity first, then the summary", () => {
+  let push!: (r: { severity: string; summary: string }) => void;
+  const watched: string[] = [];
+  const risk: DeniedRisk = (id, onRead) => {
+    watched.push(id);
+    push = onRead;
+    return () => {};
+  };
+  const r = mount({}, async () => {}, risk);
+  expect(watched).toEqual(["t1"]);
+  expect(find(r.toJSON(), cls("chip-denied-risk"))).toHaveLength(0);
+  act(() => push({ severity: "high", summary: "" }));
+  const pill = find(r.toJSON(), (n) => (n.props as { className?: string }).className === "gate-pill high");
+  expect(text(pill)).toBe("High risk");
+  expect(find(r.toJSON(), cls("gate-sum"))).toHaveLength(0);
+  act(() => push({ severity: "high", summary: "Force-pushes over the remote branch." }));
+  expect(text(find(r.toJSON(), cls("gate-sum")))).toBe("Force-pushes over the remote branch.");
+});
+
+test("no risk read where none can be fetched, and a failed read draws nothing", () => {
+  const r = mount({}, async () => {}, null);
+  expect(find(r.toJSON(), cls("chip-denied-risk"))).toHaveLength(0);
+  let push!: (r: { severity: string; summary: string; failed?: boolean }) => void;
+  const r2 = mount({}, async () => {}, (_id, on) => {
+    push = on;
+    return () => {};
+  });
+  act(() => push({ severity: "", summary: "", failed: true }));
+  expect(find(r2.toJSON(), cls("chip-denied-risk"))).toHaveLength(0);
+});
+
+test("an approved call reads Allowed · retrying while its turn runs", () => {
+  const r = mount({ denied: { reason: "X", allowed: true } }, async () => {}, null, true);
+  expect(text(button(r)!)).toBe("Allowed · retrying");
+  const idle = mount({ denied: { reason: "X", allowed: true } }, async () => {}, null, false);
+  expect(text(button(idle)!)).toBe("Allowed");
 });

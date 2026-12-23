@@ -3013,6 +3013,46 @@ export function createChatController(deps: ControllerDeps): ChatController {
       ),
     });
   }
+  /** The risk read on a refused call. One poll loop per tool_use_id feeds every
+   *  watcher, and the last read stays for the next one (a line that scrolls
+   *  out and back, a second chip). The server answers "pending"/"severity" while
+   *  the model is still working, so the loop asks again until it is final. */
+  const deniedReads = new Map<string, { read: { severity: string; summary: string; failed?: boolean }; final: boolean; watchers: Set<(r: { severity: string; summary: string; failed?: boolean }) => void> }>();
+  function deniedRisk(toolUseId: string, onRead: (read: { severity: string; summary: string; failed?: boolean }) => void): () => void {
+    let entry = deniedReads.get(toolUseId);
+    if (entry) {
+      if (entry.read.severity || entry.read.failed) onRead(entry.read);
+      entry.watchers.add(onRead);
+    } else {
+      const sessionId = state.sessionId;
+      const fresh: NonNullable<ReturnType<typeof deniedReads.get>> = { read: { severity: "", summary: "" } as { severity: string; summary: string; failed?: boolean }, final: false, watchers: new Set([onRead]) };
+      entry = fresh;
+      deniedReads.set(toolUseId, fresh);
+      const poll = async (left: number): Promise<void> => {
+        if (disposed || !sessionId) return void deniedReads.delete(toolUseId);
+        let res;
+        try {
+          res = await run("denied_risk", { session_id: sessionId, tool_use_id: toolUseId });
+        } catch {
+          res = null;
+        }
+        if (disposed) return;
+        if (!res || "error" in res || res.state === "failed") {
+          fresh.read = { severity: "", summary: "", failed: true };
+          fresh.final = true;
+        } else {
+          fresh.read = { severity: res.severity, summary: res.summary };
+          fresh.final = res.state === "ready";
+        }
+        if (fresh.read.severity || fresh.read.failed) for (const w of [...fresh.watchers]) w(fresh.read);
+        if (!fresh.final && left > 0) setTimeout(() => void poll(left - 1), 700);
+        else fresh.final = true;
+      };
+      void poll(30);
+    }
+    const mine = entry;
+    return () => void mine.watchers.delete(onRead);
+  }
   /** `"1"` / `"0"` / `""` — see `ChatControllerDeps.hasPane`. The empty string
    *  is not a missing field: agent.py's `main` reads `has_pane == ""` as "the
    *  page has no opinion" and answers with `_has_pane(file)` itself, which is
@@ -5637,6 +5677,7 @@ export function createChatController(deps: ControllerDeps): ChatController {
     unqueueNewest,
     applyPermission,
     allowDenied,
+    deniedRisk,
     decidePermission,
     answerQuestion,
     answerSecret,

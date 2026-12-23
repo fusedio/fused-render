@@ -4482,6 +4482,61 @@ def _allow_denied(session_id: str, tool_use_id: str) -> dict:
                        "Run it again with exactly the same input." % (name, shown)}
 
 
+# The risk read on a refused call, per (chat, tool_use_id): the line asks for it
+# when it renders, a daemon thread fills it (severity first, then the summary),
+# and every later ask reads what is there. A model call never sits in a request.
+_DENIED_RISK: dict = {}
+
+
+def _denied_risk_worker(key: tuple, tool: str, tool_input: dict) -> None:
+    got = _DENIED_RISK[key]
+    try:
+        risk = _risk_module()
+        try:
+            sev = risk.severity(tool, tool_input)
+        except Exception:  # noqa: BLE001 — no score is the documented failure mode
+            sev = None
+        if not sev:
+            got["state"] = "failed"
+            return
+        got["severity"] = sev
+        got["state"] = "severity"
+        try:
+            why = risk.summary(tool, tool_input)
+        except Exception:  # noqa: BLE001
+            why = None
+        if why:
+            got["summary"] = why
+        got["state"] = "ready"
+    except Exception:  # noqa: BLE001
+        got["state"] = "failed"
+
+
+def _denied_risk(session_id: str, tool_use_id: str) -> dict:
+    """The severity and one-sentence summary of a call auto mode refused, the
+    same read a permission card carries. `state`: "pending" (severity in
+    flight), "severity" (summary in flight), "ready" or "failed"; the page asks
+    again while it is not final."""
+    call = _chat_denied_call(session_id, tool_use_id) if session_id and tool_use_id else None
+    if call is None:
+        return {"error": "that call was not refused by auto mode in this chat"}
+    key = (session_id, tool_use_id)
+    with _RISK_LOCK:
+        got = _DENIED_RISK.get(key)
+        fresh = got is None
+        if fresh:
+            got = _DENIED_RISK[key] = {"state": "pending", "severity": "", "summary": ""}
+            while len(_DENIED_RISK) > 256:
+                _DENIED_RISK.pop(next(iter(_DENIED_RISK)))
+    if fresh:
+        try:
+            threading.Thread(target=_denied_risk_worker, args=(key, call[0], call[1]),
+                             daemon=True, name="denied-risk").start()
+        except RuntimeError:
+            got["state"] = "failed"
+    return {"state": got["state"], "severity": got["severity"], "summary": got["summary"]}
+
+
 def _decide(run_id: str, request_id: str, decision: str, scope: str,
             mode: str = "", answers: str = "", note: str = "",
             custom: str = "", secret: str = "") -> dict:
@@ -18119,6 +18174,8 @@ def main(action: str = "start", file: str = "", message: str = "",
                        custom, secret)
     if action == "allow_denied":
         return _allow_denied(session_id, tool_use_id)
+    if action == "denied_risk":
+        return _denied_risk(session_id, tool_use_id)
     if action == "app_state":
         # `state` arrives as a JSON string, not a nested object: params reach
         # main() through the URL/param binder (str-shaped), and the snapshot is

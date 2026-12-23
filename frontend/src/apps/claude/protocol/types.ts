@@ -14,6 +14,7 @@ export type Action =
   | "poll"
   | "decide"
   | "allow_denied"
+  | "denied_risk"
   | "app_state"
   | "canvas_shot"
   | "canvas_shot_inbox"
@@ -285,6 +286,8 @@ export interface AgentRequests {
   decide: DecideRequest;
   /** Approve the one tool call auto mode refused (agent.py `_allow_denied`). */
   allow_denied: { session_id: string; tool_use_id: string };
+  /** The risk read on a call auto mode refused (agent.py `_denied_risk`). */
+  denied_risk: { session_id: string; tool_use_id: string };
   app_state: AppStateRequest;
   canvas_shot: CanvasShotRequest;
   canvas_shot_inbox: CanvasShotInboxRequest;
@@ -843,6 +846,12 @@ export type StartResponse =
  *  the agent to run the call again — the page sends it like any other line. */
 export type AllowDeniedResponse = { allowed: string; message: string } | ErrorOnly;
 
+/** `denied_risk`'s answer: the severity as soon as it is known, then the
+ *  one-sentence summary. `state` is final at "ready" or "failed". */
+export type DeniedRiskResponse =
+  | { state: "pending" | "severity" | "ready" | "failed"; severity: string; summary: string }
+  | ErrorOnly;
+
 /** agent.py:2971-3038 — exactly one of the three. */
 export type SendResponse = { sent: true } | { respawn: true } | ErrorOnly;
 /** `set_mode`'s answer: `mode` is the page spelling now in force. */
@@ -1244,6 +1253,7 @@ export interface AgentResponses {
   poll: PollResponse | PollRefused;
   decide: DecideResponse;
   allow_denied: AllowDeniedResponse;
+  denied_risk: DeniedRiskResponse;
   app_state: AppStateResponse;
   canvas_shot: AppStateResponse;
   canvas_shot_inbox: CanvasShotInboxResponse;
