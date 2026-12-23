@@ -104,6 +104,7 @@ import {
   TaskList,
   filterTasks,
   filtersForView,
+  projectFilterOptions,
   projectOptions,
 } from "./ScheduleTaskViews";
 import type { TaskFilters } from "./ScheduleTaskViews";
@@ -1609,6 +1610,8 @@ export default function Scheduled({
     [painted, scope],
   );
   const projects = useMemo(() => projectOptions(inScope), [inScope]);
+  // …and the filter's own list, a browser profile's sites under it (D1816).
+  const filterProjects = useMemo(() => projectFilterOptions(inScope), [inScope]);
   // The Archive facet does not apply on the Calendar (see
   // tasks-lib.filtersForView): a hidden selection must never silently filter
   // that view's grid to nothing, so the query it runs drops "archived" from
@@ -2166,7 +2169,7 @@ export default function Scheduled({
                 so nothing here can move either end of the bar. */}
             <TaskFilterControls
               filters={filters}
-              projects={projects}
+              projects={filterProjects}
               home={home}
               onChange={setFilters}
               // The search's own status, inside the field: how many tasks the

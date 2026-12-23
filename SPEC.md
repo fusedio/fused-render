@@ -15979,4 +15979,11 @@ nothing of this section is drawn.
   count item and its list follow. A tab not loaded since a restart asks the
   server for its site (`GET /api/browser/site`). Nothing moves on disk: the
   profile folder's own page still lists every chat of the profile, and the
-  running, blocked and unread chats still show from anywhere (D1816).
+  running, blocked and unread chats still show from anywhere. ELSEWHERE THE
+  SAME: the Tasks page's Project filter lists, right after a profile, each
+  of its sites that has a chat ("Personal / reddit.com"; the profile's own
+  entry keeps all its chats), and a List row's chip says the same and
+  filters to that site. ← and Archive of a web chat open its profile's home
+  with its site's chats first (`web_site` in the panel's address), until the
+  tab on screen moves; with the site's file gone, the plain profile's
+  (D1816).

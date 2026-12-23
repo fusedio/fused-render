@@ -227,11 +227,11 @@ import {
   performLimitRetry,
   useLimitRetrying,
 } from "@shell/ScheduleTaskViews";
-import { shortTaskId, taskHomeTarget } from "@shell/tasks-lib";
+import { shortTaskId, taskHomeTarget, taskSite } from "@shell/tasks-lib";
 import { AgentMark } from "@platform/ui/AgentMark";
 import { queueCaption } from "@platform/lib/queue";
 import { chipPath, hasWhereTag, homeSplit, homeTask, isTasksUrl, ownPlace, placeTabHref, railScope, standsOn, switchToneOf } from "@shell/claude-rail/claude-rail-lib";
-import { PanelHomeContext } from "./ui/panel-home";
+import { HOME_SITE_PARAM, PanelHomeContext } from "./ui/panel-home";
 import { notePillClick, SuggestionPills, useSuggestionPills, type Pill } from "./ui/SuggestionPills";
 import { CallQuestions } from "./ui/CallQuestionBlock";
 import { hasBrowserTools, pillTargetOf } from "./ui/pills-lib";
@@ -3486,7 +3486,23 @@ function ChatBody(props: ChatBodyProps) {
   const panelHome = useContext(PanelHomeContext);
   // The host's row above the composer (the panel's live listening view, D1786).
   const composerTop = useContext(ComposerTop);
-  const splitPlace = panelHome && file && panelHome.home === file ? JSON.stringify(panelHome.place) : null;
+  // A WEB CHAT'S HOME IS ITS SITE (D1816): ← and Archive open its profile's
+  // home on that site, whichever tab is on screen; once that tab moves the
+  // home is the tab's again.
+  const homeSite = useChatParam(params, HOME_SITE_PARAM);
+  const tabPlace = panelHome ? JSON.stringify(panelHome.place) : null;
+  const seenTabPlace = useRef(tabPlace);
+  useEffect(() => {
+    if (seenTabPlace.current === tabPlace) return;
+    seenTabPlace.current = tabPlace;
+    if (params.get(HOME_SITE_PARAM)) params.set({ [HOME_SITE_PARAM]: null }, { history: "replace" });
+  }, [tabPlace, params]);
+  const splitPlace =
+    panelHome && file && homeSite
+      ? JSON.stringify({ kind: "folder", dir: file, file: homeSite })
+      : panelHome && file && panelHome.home === file
+        ? tabPlace
+        : null;
   const homeCut = useMemo(() => (splitPlace ? homeSplit(JSON.parse(splitPlace)) : null), [splitPlace]);
   const recentWide = useRecentTasks(
     !inChat,
@@ -5533,7 +5549,7 @@ function ChatBody(props: ChatBodyProps) {
   /** THE CHAT'S OWN HOME (`taskHomeTarget`), when the side panel's chat
    *  stands on another file than it — an app's folder chat runs on its entry
    *  page, a canvas node's on the clone. Set at render, off the head's row. */
-  const backHome = useRef<{ path: string; backend: string } | null>(null);
+  const backHome = useRef<{ path: string; backend: string; site: string | null } | null>(null);
   const onBack = useCallback(() => {
     void askLeave.current().then((ok) => {
       if (ok) backNow();
@@ -5553,7 +5569,11 @@ function ChatBody(props: ChatBodyProps) {
     if (!home) return onBack();
     // The chat's agent comes along, as the in-place Back keeps it.
     const backend = params.get("backend") || home.backend;
-    onNavigate(paneChatUrl(home.path, "") + (backend ? "&backend=" + encodeURIComponent(backend) : ""));
+    onNavigate(
+      paneChatUrl(home.path, "") +
+        (backend ? "&backend=" + encodeURIComponent(backend) : "") +
+        (home.site ? `&${HOME_SITE_PARAM}=` + encodeURIComponent(home.site) : ""),
+    );
   }, [onBack, onNavigate, params]);
   /**
    * LEAVING THIS CONVERSATION FOR ANOTHER ONE — every road that does it: a
@@ -7552,14 +7572,16 @@ function ChatBody(props: ChatBodyProps) {
   );
   const tasksOpenHref = onTasksPage && inChat && head.task ? placeTabHref(head.task) : null;
   // The side panel's ← (`onBackPress`): the chat's own home when it is not the
-  // file this chat runs on.
+  // file this chat runs on — and always for a web chat, whose home is its
+  // site's (`taskSite`, D1816; null once the site's file is gone).
   const ownHome = props.placeInHead && inChat && head.task ? taskHomeTarget(head.task) : "";
+  const ownSite = ownHome && head.task ? taskSite(head.task) : null;
   backHome.current =
-    ownHome && canonFsPath(ownHome) !== canonFsPath((file ?? "").replace(/[/\\]+$/, ""))
-      ? { path: ownHome, backend: head.task?.backend && head.task.backend !== "claude" ? head.task.backend : "" }
+    ownHome && (ownSite || canonFsPath(ownHome) !== canonFsPath((file ?? "").replace(/[/\\]+$/, "")))
+      ? { path: ownHome, site: ownSite, backend: head.task?.backend && head.task.backend !== "claude" ? head.task.backend : "" }
       : null;
-  // A FILED WEB CHAT LANDS WHERE ITS ← DOES (D1797): its profile's chats, not
-  // the one site file it was started on. Every other chat's Archive: `onBack`.
+  // A FILED WEB CHAT LANDS WHERE ITS ← DOES (D1797, D1816): its profile's home
+  // on its site, not the site file it was started on. Every other chat's Archive: `onBack`.
   const onArchivedBack = head.task?.web ? onBackPress : onBack;
   const tasksOpenNode = tasksOpenHref ? (
     <a

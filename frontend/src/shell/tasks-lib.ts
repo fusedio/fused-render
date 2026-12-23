@@ -52,7 +52,7 @@ import {
   type SearchToken,
 } from "@platform/lib/search-query";
 import { shortTaskId as shortId } from "@platform/lib/task-id";
-import { siteLabel } from "@platform/lib/web-chat";
+import { siteLabel, siteOfPath } from "@platform/lib/web-chat";
 // Imported as well as re-exported below: `sortLane` reads it, and a bare
 // `export ... from` binds nothing in this module's own scope.
 import {
@@ -156,6 +156,22 @@ export function basename(path: string): string {
   const parts = path.replace(/[\\/]+$/, "").split(/[\\/]/).filter(Boolean);
   // A site file prints its key, never `.fusedsite` (D1742).
   return siteLabel(parts[parts.length - 1] ?? path);
+}
+
+/** THE SITE A WEB CHAT LIVES ON (D1816, SPEC BT-42): its origin's site file,
+ *  directly in its profile's folder. Null for any other task, and once that
+ *  file is gone (the server then names the folder as the target). */
+export function taskSite(task: Pick<Task, "target" | "project"> & { web?: Task["web"] }): string | null {
+  const dir = (task.project || "").replace(/\/+$/, "");
+  const at = task.target || "";
+  return task.web?.profile && dir && at !== dir && at.slice(0, at.lastIndexOf("/")) === dir ? at : null;
+}
+
+/** A Project filter entry as it is printed: a folder by its name, a site as
+ *  the rail's place tag says it ("Personal / reddit.com"; D1816). */
+export function projectName(path: string): string {
+  const site = siteOfPath(path);
+  return site ? `${basename(path.slice(0, path.lastIndexOf("/")))} / ${site}` : basename(path);
 }
 
 // ---- when a message happened -------------------------------------------------
@@ -1879,6 +1895,7 @@ export function taskHomeTarget(
   const strip = (p: string) => p.replace(/[/\\]+$/, "");
   // A WEB CHAT'S HOME IS ITS PROFILE (D1742, BT-16): the profile folder, not
   // the domain file its row points at — a new chat there is a folder chat.
+  // The panel lists its site's chats first there (`taskSite`, D1816).
   if (task.web?.profile && task.project) return strip(task.project);
   if (task.canvas && task.session_id && task.target) {
     const file = task.canvas.file;
@@ -3720,6 +3737,29 @@ export function projectOptions(tasks: Task[]): string[] {
   );
 }
 
+/** The Project filter's entries: every folder with a task (`projectOptions`)
+ *  and, right after a browser profile, each of its sites that has a chat, by
+ *  name (D1816). The New task form's own list stays the folders alone. */
+export function projectFilterOptions(tasks: Task[]): string[] {
+  const sites = new Map<string, Set<string>>();
+  for (const t of tasks) {
+    const site = taskSite(t);
+    if (site) sites.set(t.project, (sites.get(t.project) ?? new Set()).add(site));
+  }
+  return projectOptions(tasks).flatMap((p) => [
+    p,
+    ...[...(sites.get(p) ?? [])].sort((a, b) => projectName(a).localeCompare(projectName(b)) || a.localeCompare(b)),
+  ]);
+}
+
+/** Which Project entry a row's chip stands for: the one the filter holds (its
+ *  site's, else its folder's), else its site, else its folder (D1816). */
+export function chipProject(task: Task, chosen: readonly string[]): string {
+  const site = taskSite(task);
+  if (!site) return task.project;
+  return !chosen.includes(site) && chosen.includes(task.project) ? task.project : site;
+}
+
 /**
  * DOES THIS FOLDER ANSWER WHAT WAS TYPED — the project filter's own search, and
  * a search box narrowing a list this page already holds.
@@ -3739,7 +3779,7 @@ export function projectOptions(tasks: Task[]): string[] {
 export function projectMatches(path: string, query: string): boolean {
   const q = query.trim().toLowerCase();
   if (!q) return true;
-  return basename(path.toLowerCase()).includes(q);
+  return projectName(path).toLowerCase().includes(q);
 }
 
 
@@ -3777,7 +3817,11 @@ export function taskMatches(
     const lane = boardLane(task);
     if (!filters.statuses.some((s) => laneOf(s) === lane)) return false;
   }
-  if (filters.projects.length && !filters.projects.includes(task.project)) return false;
+  // A web chat answers its profile's entry and its site's (D1816).
+  if (filters.projects.length && !filters.projects.includes(task.project)) {
+    const site = taskSite(task);
+    if (!site || !filters.projects.includes(site)) return false;
+  }
   // The Draft tag, and it is the same shape as the two facets above: OFF says
   // nothing at all about a row, ON keeps only the rows carrying unsent words of
   // any of the three sorts (`hasDraft`; design.md, Round 2).
