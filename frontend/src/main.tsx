@@ -38,7 +38,7 @@ import { hydrateRecents } from "@apps/explorer/lib/recents";
 import { hydrateNotificationsState } from "@shell/notifications-seen-store";
 import { loadTaskSprite } from "@shell/task-sprite";
 import { notifyBookmarksChanged } from "@platform/lib/hooks";
-import { installChromeTabs } from "@platform/lib/browser-chrome";
+import { installChromeTabs, seedChromeMissing } from "@platform/lib/browser-chrome";
 import { browserFeatureOn, followBrowserSwitch, seedBrowserOn } from "@platform/lib/browser-flag";
 import { displayName, seedFlavor } from "@platform/lib/flavor";
 import { openTerminal, type TerminalRequest } from "@platform/lib/terminalDockStore";
@@ -206,6 +206,7 @@ Promise.all([getConfig({ signal: AbortSignal.timeout(CONFIG_TIMEOUT_MS) }), uiSt
     seedFlavor(config);
     seedBrowserOn(config);
     seedServerBrowserCaps(config);
+    seedChromeMissing(config);
     if (window.top === window) followBrowserSwitch(() => location.reload());
     document.title = displayName();
     // A WORKSPACE HOST (D1514) is marked now, before the first render and so

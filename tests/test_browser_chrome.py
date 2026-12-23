@@ -90,6 +90,7 @@ def rig(home, monkeypatch):
     chrome.cdp = FakeCdp()
     host.chromes[PID] = chrome
     host._swept = True
+    host.popups = 0
     events: list[dict] = []
     host.open_window(TOKEN, 1777, events.append, lambda: None)
 
@@ -545,9 +546,10 @@ def test_the_end_of_a_server_removes_the_files_it_was_given(home):
 
 
 @pytest.fixture
-def left(home):
+def left(home, monkeypatch):
     """A profile's process object, and a stand-in for the Chrome a killed
     server left on it: a real process with that command line."""
+    monkeypatch.setattr(bc.bots_browser, "found_chrome", lambda: sys.executable)  # the program it is
     proc = bc.TabsProcess(bc.store_dir(PID))
     os.makedirs(proc.cache_dir)
     os.makedirs(proc.profile)
@@ -616,7 +618,7 @@ def test_not_knowing_is_a_no_and_forgets_nothing(left, monkeypatch):
 def test_a_profile_is_not_reported_deleted_while_its_browser_stays(home, monkeypatch):
     browser_profiles.ensure_default()
     row, _err = browser_profiles.create("Second")
-    monkeypatch.setattr(bc.HOST, "forget_profile", lambda _pid: False)
+    monkeypatch.setattr(bc.HOST, "end_profile", lambda _pid: False)
     out, error, status = browser_profiles.delete(row["id"])
     assert out is None and status == 500 and "not deleted" in error
     assert os.path.isdir(row["path"]) and browser_profiles.get(row["id"]) is not None
@@ -804,13 +806,44 @@ def test_a_crash_on_the_way_keeps_the_address_for_the_reload(rig):
     rig.sync("w1")
     rig.came("T1")
     rig.cdp.answers["Page.getNavigationHistory"] = {"currentIndex": 0, "entries": [{"id": 1, "url": "about:blank", "title": "about:blank"}]}
-    rig.event("T1", "Inspector.targetCrashed")
-    assert rig.cdp.of("Page.navigate") == [{"url": WEB}] * 2 and not any(e["type"] == "crash" for e in rig.events)
+    # The dying load's own answer can come first (macos-15, run 51222985886).
+    rig.host.page_of("w1").url = ""
+    for n in range(bc.FIRST_PAGE_TRIES):
+        rig.host.loop.later.clear()
+        rig.event("T1", "Inspector.targetCrashed")
+        rig.host.loop.later[-1]()
+        assert rig.cdp.of("Page.navigate") == [{"url": WEB}] * (n + 2) and not any(e["type"] == "crash" for e in rig.events)
     rig.event("T1", "Inspector.targetCrashed")  # and again: told
     rig.event("T1", "Page.frameStoppedLoading", frameId="T1")
     assert {"type": "crash", "id": "w1"} in rig.events and rig.events[-1]["url"] == WEB
     rig.send(op="nav", id="w1", do="reload")
-    assert rig.cdp.of("Page.navigate") == [{"url": WEB}] * 3
+    assert rig.cdp.of("Page.navigate") == [{"url": WEB}] * (bc.FIRST_PAGE_TRIES + 2)
+
+
+def test_a_page_coming_to_the_front_is_given_its_size_again(rig):
+    """T1: Chrome puts it at its window's own size as it comes."""
+    rig.sync("w1")
+    rig.came("T1")
+    rig.view("w1")
+    rig.sync("w1", rect=None)
+    n = len(rig.cdp.sent)
+    rig.sync("w1")
+    after = [m for m, _p, _s in rig.cdp.sent[n:]]
+    front, size, cast = (after.index(m) for m in ("Page.bringToFront", "Emulation.setDeviceMetricsOverride", "Page.startScreencast"))
+    assert front < size < cast and rig.cdp.of("Emulation.setDeviceMetricsOverride")[-1]["width"] == 800
+
+
+def test_the_config_says_a_browser_is_missing_only_when_that_is_why(home, monkeypatch):
+    """T2."""
+    said = lambda: _client().get("/api/config").json()["browser_tabs_missing"]  # noqa: E731
+    assert said() is False
+    monkeypatch.setattr(bc.bots_browser, "found_chrome", lambda: None)
+    assert said() is True
+    prefs.write_pref(prefs.BROWSER_KEY, False)
+    assert said() is False
+    prefs.write_pref(prefs.BROWSER_KEY, True)
+    monkeypatch.setattr(bc, "_native_host", lambda: True)
+    assert said() is False
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="no fork there")
@@ -907,3 +940,193 @@ def test_a_chrome_that_cannot_start_says_why(home, monkeypatch, rig):
         rig.chrome._boot()
         rig.host.loop.run()
         assert {"type": "fail", "id": "w1", "url": WEB, "code": -2, "text": why} in rig.events
+
+
+def test_a_trash_that_fails_loses_no_sign_in(home, monkeypatch):
+    """R5: the browser ends first, the sign-ins go only after the folder."""
+    from fastapi.responses import JSONResponse
+
+    from fused_render.server import fs_mutate
+
+    browser_profiles.ensure_default()
+    row, _err = browser_profiles.create("Second")
+    did = []
+    monkeypatch.setattr(bc.HOST, "end_profile", lambda _pid: did.append("end") or True)
+    monkeypatch.setattr(bc.HOST, "forget_profile", lambda _pid: did.append("forget") or True)
+    # Never the real one: a test puts nothing in the person's Trash.
+    monkeypatch.setattr(fs_mutate, "api_fs_delete", lambda **_k: did.append("trash") or JSONResponse({}, status_code=501))
+    assert browser_profiles.delete(row["id"])[2] == 501 and did == ["end", "trash"]
+    monkeypatch.setattr(fs_mutate, "api_fs_delete", lambda **_k: did.append("trash") or {"ok": True})
+    assert browser_profiles.delete(row["id"])[2] == 200 and did[2:] == ["end", "trash", "forget"]
+
+
+def _window(host, token):
+    events: list[dict] = []
+    host.open_window(token, 1777, events.append, lambda: None)
+
+    def say(**body):
+        host.window_message(token, json.dumps(body, separators=(",", ":")))
+        host.loop.run()
+
+    say(op="hello", v=1, keys=[])
+    return events, say
+
+
+def _popup(rig, say, opener, tid, session):
+    rig.host.page_of(opener).tabs.note_input(opener, "button")
+    rig.chrome._event("Page.windowOpen", {"url": WEB}, session)
+    rig.came(tid, opener=rig.host.page_of(opener).target)
+
+
+def test_a_popup_never_takes_the_name_of_one_alive_anywhere(rig):
+    """R1: after a reload the pages left keep their names; new ones get new."""
+    host = rig.host
+    rig.sync("w1")
+    rig.came("T1")
+    _popup(rig, None, "w1", "P1", "ST1")
+    old = host.page_of("p1")
+    token = TOKEN
+    for n, nxt in enumerate(("c" * 32, "d" * 32)):
+        host.close_window(token)
+        host.loop.run()
+        _events, say = _window(host, nxt)
+        say(op="adopt", **{"from": token})
+        say(op="adopt", views={f"n{n}": "w1" if n == 0 else "n0"})
+        say(op="sync", dpr=1, views=[{"id": f"n{n}", "url": WEB, "rect": [0, 0, 500, 400]}])
+        _popup(rig, say, f"n{n}", f"Q{n}", "ST1")
+        assert host.page_of(f"p{n + 2}", nxt) is not None and host.page_of(f"p{n + 2}", nxt) is not old
+        token = nxt
+    tabs = host.windows[token]
+    assert tabs.left["p1"].handle is old and not old.gone and "p2" in tabs.left  # both reloads' are still known
+    # Should two ever meet, the one replaced is closed, not lost.
+    other = host.windows[token].left.pop("p2")
+    tabs.left["p1x"] = other
+    host.close_window(token)
+    host.loop.run()
+    _events, say = _window(host, "e" * 32)
+    host.windows["e" * 32].left["p1x"] = tabs.left["p1"]
+    say(op="adopt", **{"from": token})
+    assert old.gone and not other.handle.gone
+
+
+def test_a_page_with_no_window_is_frozen_and_goes_on_as_it_was(rig):
+    """R2."""
+    rig.sync("w1")
+    rig.came("T1")
+    page = rig.host.page_of("w1")
+    rig.host.close_window(TOKEN)
+    rig.host.loop.run()
+    assert page.frozen and rig.cdp.of("Page.setWebLifecycleState") == [{"state": "frozen"}]
+    assert rig.cdp.of("Emulation.setFocusEmulationEnabled")[-1] == {"enabled": False}
+    _events, say = _window(rig.host, "c" * 32)
+    say(op="adopt", **{"from": TOKEN})
+    assert page.frozen  # not drawn yet
+    say(op="adopt", views={"n1": "w1"})
+    assert not page.frozen and rig.cdp.of("Page.setWebLifecycleState")[-1] == {"state": "active"}
+    assert {"enabled": True} == rig.cdp.of("Emulation.setFocusEmulationEnabled")[-1] and page.lone_since is None
+
+
+def test_a_tab_closed_before_it_is_drawn_ends_its_page_and_reloads_add_no_time(rig):
+    """R2."""
+    host, clock = rig.host, [1000.0]
+    host.windows[TOKEN]._now = lambda: clock[0]
+    rig.sync("w1", "w2")
+    rig.came("T1")
+    rig.came("T2")
+    one, two = host.page_of("w1"), host.page_of("w2")
+    token = TOKEN
+    for n, nxt in enumerate(("c" * 32, "d" * 32, "e" * 32)):
+        host.close_window(token)
+        host.loop.run()
+        _events, say = _window(host, nxt)
+        host.windows[nxt]._now = lambda: clock[0]
+        say(op="adopt", **{"from": token})
+        if n == 0:
+            say(op="drop", views=["w1", "nobody", 7])
+            assert one.gone and not two.gone
+        token = nxt
+        clock[0] += bc.LEFT_S / 2
+    assert two.lone_since == 1000.0
+    host.windows[token]._expire_left()
+    assert two.gone and not host.windows[token].left
+
+
+@pytest.mark.parametrize("end", ["own", "dead", "alive"])
+def test_a_system_that_will_not_list_its_processes(left, monkeypatch, end):
+    """R3: PowerShell forbidden. What this server saw end has ended; so has
+    a leftover whose recorded pid is gone; a live one is not guessed at."""
+    proc, run = left
+    monkeypatch.setattr(bc, "_command_lines", lambda: None)
+    child = run()
+    proc.launched(child.pid)
+    if end == "own":
+        proc._proc = child
+        proc.stop = lambda **_k: (child.kill(), child.wait(), setattr(proc, "_proc", None))
+    elif end == "dead":
+        child.kill()
+        child.wait()
+        time.sleep(0.05)
+    assert proc.quit() is (end != "alive")
+    assert proc.left_traces() is (end == "alive")
+    if end != "alive":
+        assert proc.quit() is True and proc.quit(sure=True) is True  # and every time after
+
+
+def test_only_a_browser_is_taken_for_one(home, monkeypatch, tmp_path):
+    """R7, R6."""
+    exe = tmp_path / "Google Chrome"
+    exe.write_text("")
+    where = "/Users/Jos\u00e9/x"
+    switch = f"--user-data-dir={where} --no-first-run"
+    rows = [(11, f"{exe} --headless=new {switch}"), (12, f"grep {switch}"), (13, f"/bin/zsh -c /opt/google/chrome/chrome --a {switch}"),
+            (14, f"/opt/google/chrome/chrome {switch}"), (15, f"/some/chrome --type=gpu-process {switch}"), (16, f"vim {switch}"),
+            (17, f'"C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe" {switch}'), (18, f"/some/chrome {switch}")]
+    monkeypatch.setattr(bc, "_command_lines", lambda: rows)
+    assert bc.holders(where) == [11, 14, 17, 18]
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="ps there")
+def test_an_accented_folder_is_read_with_no_locale(left, monkeypatch, tmp_path):
+    """R6: an app started from Finder has none."""
+    proc, run = left
+    where = str(tmp_path / "Jos\u00e9 \u6f22")
+    child = run(where)
+    for name in ("LANG", "LC_ALL", "LC_CTYPE"):
+        monkeypatch.delenv(name, raising=False)
+    assert bc.holders(where) == [child.pid]
+
+
+def test_powershell_is_never_looked_for(monkeypatch):
+    """R4."""
+    ran = []
+    monkeypatch.setattr(bc.sys, "platform", "win32")
+    monkeypatch.setenv("SystemRoot", "C:\\Windows")
+    monkeypatch.setattr(bc.subprocess, "run", lambda argv, **_k: ran.append(argv[0]) or SimpleNamespace(returncode=1, stdout=""))
+    assert bc._command_lines() is None
+    assert ran[0].startswith("C:\\Windows") and "WindowsPowerShell" in ran[0] and ran[0].endswith("powershell.exe")
+
+
+def _jpeg(w, h):
+    return (b"\xff\xd8\xff\xe0\x00\x04JF\xff\xc0\x00\x11\x08" + h.to_bytes(2, "big") + w.to_bytes(2, "big") + b"\x03")
+
+
+def test_a_picture_of_the_last_size_is_asked_for_again(rig):
+    """T1: seen at scale 2, 2682 wide for a page of 1353 by 747."""
+    assert bc.fits(_jpeg(2706, 1494), 1353, 747) and bc.fits(_jpeg(1353, 747), 1353, 747) and bc.fits(b"JPEG", 1, 1)
+    assert bc.fits(_jpeg(2460, 1358), 1230, 679.0909) and not bc.fits(_jpeg(2682, 1494), 1353, 747)
+    rig.sync("w1")
+    rig.came("T1")
+    rig.view("w1")
+    rig.host.loop.later.clear()
+
+    def frame(w, h):
+        rig.chrome._frame("ST1", {"data": base64.b64encode(_jpeg(w, h)).decode(), "sessionId": 1, "metadata": {"deviceWidth": 1353, "deviceHeight": 747}})
+
+    frame(2706, 1494)
+    assert not rig.host.loop.later
+    for _ in range(bc.MISFITS + 3):
+        frame(2682, 1494)
+    assert len(rig.host.loop.later) == bc.MISFITS  # never without end
+    n = len(rig.cdp.of("Page.startScreencast"))
+    rig.host.loop.later[0]()
+    assert len(rig.cdp.of("Page.startScreencast")) == n + 1

@@ -54,6 +54,7 @@ import {
   shouldAskRestart,
   useBrowserProfilesWhile,
 } from "@platform/lib/browser-profiles";
+import { NEEDS_CHROME } from "@platform/lib/browser-chrome";
 import { announceBrowserSwitch, seedBrowserOn } from "@platform/lib/browser-flag";
 import { readTasksRows } from "@shell/tasksPulse";
 import {
@@ -303,7 +304,7 @@ export function BrowserControl({ prefs, onChange }: PrefControlProps) {
     ? "This build ships no Chromium engine."
     : chrome.busy
       ? "Another Fused Render on this computer is using the browser."
-      : "Needs Chrome, Chromium, Edge or Brave installed on this computer.";
+      : NEEDS_CHROME;
   const profiles = useBrowserProfilesWhile(on);
   // Switched on after this run's engine started without profiles (D1749):
   // ask to restart at once; "Later" reloads into tabs without profiles.

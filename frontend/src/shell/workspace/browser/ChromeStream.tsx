@@ -331,8 +331,11 @@ export const ChromeStream = forwardRef<ChromeStreamHandle, Props>(function Chrom
       if (href) {
         items.push("separator", { label: "Open link in new tab", onClick: () => link.current?.send({ t: "open", url: href }) }, { label: "Copy link address", onClick: () => void toClipboard(Promise.resolve(href)) });
       }
-      if (info.sel || info.edit) items.push("separator");
-      if (info.sel) items.push({ label: "Copy", onClick: () => void toClipboard(Promise.resolve(info.sel)) });
+      if (info.sel || info.long || info.edit) items.push("separator");
+      if (info.long) items.push({ label: "Copy", onClick: () => setSaved(TOO_LONG) });
+      else if (info.sel) {
+        items.push({ label: "Copy", onClick: () => void toClipboard(Promise.resolve(info.sel)).then((ok) => ok || setSaved(NOT_COPIED)) });
+      }
       if (info.edit) {
         items.push({
           label: "Paste",

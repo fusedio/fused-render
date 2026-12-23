@@ -52,6 +52,8 @@ export interface Config {
   // Who draws a tab's page in a window with no native handler (D1812):
   // "chrome", a headless Chrome of the server's streamed into it. Null: nobody.
   browser_tabs_host?: "chrome" | null;
+  // Nobody, because no Chrome, Chromium, Edge or Brave is installed here.
+  browser_tabs_missing?: boolean;
   // What this server's own app can do with browser tabs (browser_caps.py,
   // D1810): read before the first render, as the switch is.
   browser_caps?: unknown;

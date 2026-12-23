@@ -29,6 +29,10 @@ _KEYS = {"Enter": "key:Enter", "Tab": "key:Tab", "Escape": "key:Escape"}
 _ALT, _CTRL, _META = 1, 2, 4  # DevTools' modifier bits
 
 
+#: A page whose window went is frozen until one draws it again (`Page.freeze`).
+FROZEN = "the app's window is reconnecting or was just reloaded; try again in a few seconds"
+
+
 class Drive:
     """One view's state for the chat's tools (`browser_views._Entry`'s)."""
 
@@ -326,15 +330,23 @@ class ClaudeSide:
         entry = self._views.get(vid)
         if entry is None:
             raise RuntimeError("the browser tab is gone")
+        page = entry.handle
+        if page.frozen:
+            raise RuntimeError(FROZEN)
         box: queue.SimpleQueue = queue.SimpleQueue()
         for i, (method, params) in enumerate(calls):
-            entry.handle.call(method, params or {}, lambda r, e, i=i: box.put((i, r, e)))
+            page.call(method, params or {}, lambda r, e, i=i: box.put((i, r, e)))
         end = time.monotonic() + timeout
         for _ in calls:
-            try:
-                i, result, error = box.get(timeout=max(0.0, end - time.monotonic()))
-            except queue.Empty:
-                raise TimeoutError("the browser tab did not answer in %.0f s" % timeout) from None
+            while True:
+                try:
+                    i, result, error = box.get(timeout=max(0.0, min(0.5, end - time.monotonic())))
+                    break
+                except queue.Empty:
+                    if page.frozen:  # its window went meanwhile: a frozen page does not answer
+                        raise RuntimeError(FROZEN) from None
+                    if time.monotonic() >= end:
+                        raise TimeoutError("the browser tab did not answer in %.0f s" % timeout) from None
             out[i] = RuntimeError("%s: %s" % (calls[i][0], error)) if error else (result or {})
         return out
 

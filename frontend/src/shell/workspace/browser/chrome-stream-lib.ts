@@ -119,14 +119,16 @@ export interface Pointed {
   href: string | null;
   sel: string;
   edit: boolean;
+  /** The selection is more than a copy carries (`sel` is then empty). */
+  long: boolean;
 }
 export function cutPointed(probe: string): string {
-  return `(() => { const i = ${probe}; return { href: i.href && i.href.length < 16384 ? i.href : null, sel: i.sel.slice(0, ${MAX_COPY}), edit: i.edit }; })()`;
+  return `(() => { const i = ${probe}; return { href: i.href && i.href.length < 16384 ? i.href : null, sel: i.sel.length > ${MAX_COPY} ? "" : i.sel, edit: i.edit, long: i.sel.length > ${MAX_COPY} }; })()`;
 }
 export function pointedOf(v: unknown): Pointed {
   const i = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
   const href = text(i.href, 16384);
-  return { href: /^https?:\/\//i.test(href) ? href : null, sel: text(i.sel, MAX_COPY), edit: i.edit === true };
+  return { href: /^https?:\/\//i.test(href) ? href : null, sel: text(i.sel, MAX_COPY), edit: i.edit === true, long: i.long === true };
 }
 
 /** What the page last copied, and how many times it has. */

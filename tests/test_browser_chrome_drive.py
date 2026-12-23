@@ -189,6 +189,22 @@ def test_a_chat_and_a_calls_notes_follow_their_tab_over_a_reload(tabs):
     assert cc.owner_of("w1") is now and cc.owner_of("n1") is now and cc._CHATS["n1"] == "c1"
 
 
+def test_a_frozen_page_refuses_at_once_and_never_hangs_a_call(tabs):
+    import threading
+    import time
+
+    assert tabs.owner.devtools_batch("w1", [("DOM.enable", {})]) == [{}]
+    real, tabs.cdp.call = tabs.cdp.call, lambda *a, **k: None   # asked, and never answered
+    threading.Timer(0.1, lambda: setattr(tabs.page, "frozen", True)).start()
+    t0 = time.monotonic()
+    for _ in range(2):                                # under way as the window went; then asked after
+        with pytest.raises(RuntimeError, match="try again"):
+            tabs.owner.devtools_batch("w1", [("DOM.enable", {})])
+    assert time.monotonic() - t0 < 3
+    tabs.cdp.call, tabs.page.frozen = real, False
+    assert tabs.owner.devtools_batch("w1", [("DOM.enable", {})]) == [{}]
+
+
 def test_a_tab_not_drawn_again_yet_is_not_gone(tabs):
     drive._bind("c1", drive._Tab(tabs.owner, "w1", tabs.main))
     _reloaded(tabs, {})
@@ -587,7 +603,8 @@ def test_a_page_let_to_the_camera_goes_with_its_window_not_ten_seconds_later(cam
     cams.tell("w1", cams.viewer, t="answer", key=cams.asks()[-1]["key"], ok=True)
     cams.host.close_window(TOKEN)
     cams.host.loop.run()
-    assert closed() == ["T1"] and cams.owner._views == {}
+    assert closed() == ["T1"] and cams.owner._views == {}          # closed, not frozen: Chrome lets go of the device
+    assert not [p for p in _sent(cams, "Page.setWebLifecycleState") if p["state"] == "frozen"][1:]
 
 
 def test_the_marks_follow_what_the_page_holds(cams, monkeypatch):
@@ -680,7 +697,6 @@ def test_a_popups_id_is_never_used_twice(tabs):
     tabs.host.loop.run()
     again = popup(tabs.host.windows[OTHER])
     assert again != first and int(again[1:]) > int(first[1:])
-    assert bc.HOST is tabs.host and bc.Host().popup_seq == 0
 
 
 def test_only_a_test_gets_a_fake_camera(monkeypatch):

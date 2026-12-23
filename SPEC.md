@@ -16023,7 +16023,8 @@ nothing of this section is drawn.
   *A reload* of the app's page in the reader's browser, or a dropped
   connection, goes on with the same pages (history, scroll, typing, zoom): the
   server keeps a gone window's pages ten seconds, those of tabs not shown again
-  yet ten minutes. After a server restart each tab is made again on its last
+  yet ten minutes in all, silent and still until they are; closing such a tab
+  ends its page. After a server restart each tab is made again on its last
   address; meanwhile it says it is not connected. A Chrome that cannot start
   says why where the page would be. *Sound* is
   the page's own, out of that computer's speakers: it goes on while another
@@ -16044,7 +16045,7 @@ nothing of this section is drawn.
   no password: another program or another account on this computer that finds
   it can use the browser signed in as the reader. The bots' Chrome is the
   same. The fix, `--remote-debugging-pipe`, is not built. *Settings.* The Browser row
-  is drawn there; with no such browser installed it is off and says so; one
+  is drawn there; with no such browser installed it is off and says so, as a web tab does; one
   Fused Render per home runs them at a time. A profile takes about 110 MB of
   Chrome's own lists (Safe Browsing, revocation) on disk; its AI models are not
   fetched.
@@ -16102,13 +16103,15 @@ nothing of this section is drawn.
   of the macOS app (BT-19): its own tab, never the one on screen after its own
   was closed or taken; real clicks and keys, on a tab off screen too; the
   driven mark; what the person did since. The window meant is the one the
-  person was in last. A binding outlives a dropped connection, not a reload of
-  the page. The pills and quick actions follow. "Learn from my browsing" is not
+  person was in last. A chat keeps its tab over a dropped connection and over
+  a reload of the app's page; until the tab is drawn again it is told to try
+  again shortly. The pills and quick actions follow. "Learn from my browsing" is not
   there: nothing records visits on this host. *Listen.* The ear hears the
   tab's side in the page as on macOS (BT-26); the person's side ("You") is captured by the page the app is
   shown in: their browser asks them, once Listen is on, and the sound goes to
   this computer's own server on the window's socket, in memory only, until the
-  last listening tab stops, the connection drops or Browser goes off. Refused
+  last listening tab stops, the connection drops, the app's page reloads or
+  Browser goes off. Refused
   or missing, the tab says only it is heard. No microphone is ever opened by
   the server for this. *Camera and microphone for the page.* A page's request
   waits while the app asks, in the tab, once per site and profile and both
@@ -16116,7 +16119,9 @@ nothing of this section is drawn.
   control), closing the question refuses once and keeps nothing. Only a yes
   makes the tab's Chrome grant that one origin. A frame of another site asks
   nothing and has what the tab's site was given. The computer's own privacy
-  settings still apply to that Chrome. Block or reset ends a capture under way
+  settings still apply to that Chrome. A page let to either is closed the
+  moment its window goes, and made again on its address after a reload: a call
+  ends with the page it was drawn in. Block or reset ends a capture under way
   at once (Chrome does it) and a reload is offered wherever there had been a
   grant. A press begun in the question's first half second does not answer it;
   closed unanswered, it is not put again until the person acts in the page or

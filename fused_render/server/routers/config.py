@@ -17,6 +17,15 @@ from fused_render.shell.seed import fused_dir
 router = APIRouter()
 
 
+def _browser_tabs_missing() -> bool:
+    from fused_render import browser_chrome
+
+    if not shell_prefs.browser_tabs_enabled():
+        return False
+    state = browser_chrome.status()
+    return state["host"] and not state["chrome"]
+
+
 def _browser_tabs_host() -> str | None:
     from fused_render import browser_chrome
 
@@ -120,6 +129,8 @@ def api_config(
         # "chrome", a headless Chrome of this server's streamed into it
         # (browser_chrome.py, D1812), or None, nobody.
         "browser_tabs_host": _browser_tabs_host(),
+        # …nobody, because no such browser is installed here: a tab says so.
+        "browser_tabs_missing": _browser_tabs_missing(),
         # …and what this app's tab host can do (`browser_caps`, D1810): the
         # chat's browser controls follow it, and the first paint of a window
         # that has the host, so nothing pops in when its hello lands.
