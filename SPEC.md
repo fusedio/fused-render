@@ -15990,11 +15990,12 @@ nothing of this section is drawn.
   (done, stopped, failed, a limit); the tab is then free for another chat's
   `browser_use_tab`, and the chat's next turn still finds it. Closing a
   marked tab (×, ⌘W, Delete, the menu's Close) asks "Claude is working in
-  this tab": Close tab / Keep; a pinned one keeps its second press for ⌘W.
+  this tab": Close tab / Keep; a pinned one after its second press. The question
+  goes by itself when the mark does.
   Switching Browser on in the app leaves one web tab, shown, on the start page
   of the default profile after the reload or restart, unless the window has
-  or pins one. A profile's History page stands on its profile like a blank
-  web tab. An empty chat on a web tab says "Ask Claude about this page…".
+  or pins one. A profile's History page stands on its profile: the panel
+  shows the profile's name, and a chat started there is an ordinary one in it. An empty chat on a web tab says "Ask Claude about this page…".
   Deleting a site file asks first and says what goes. Hints, ⌘K (section
   "Sites") and file lists name a site "Personal / reddit.com", never by its
   path or `.fusedsite`.

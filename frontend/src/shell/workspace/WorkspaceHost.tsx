@@ -76,6 +76,7 @@ import { closeSearch, isSearchOpen, openSearch } from "@shell/search/search-stor
 import type { LauncherRow } from "../../launcher/launcher-lib";
 import { chordMatches, modalUpIn, searchBlockedIn, searchHotkey, type SearchChord } from "@platform/lib/search-key";
 import { ConfirmDialog } from "@apps/explorer/FsDialogs";
+import { OVERLAY_EXIT_MS } from "@platform/lib/exit-animation";
 import { TasksDialogHost } from "./TasksDialogHost";
 import { TasksDialogDesk, type DeskTell } from "./tasks-dialog-desk";
 import { TASKS_PATH, WS_TASKS_DIALOG_EVENT, isTasksUrl, type TasksDialogAnswer } from "@shell/tasks-tab-lib";
@@ -1468,7 +1469,7 @@ export default function WorkspaceHost({
     if (armed && armed.id === id && Date.now() - armed.at < PINNED_CLOSE_MS) {
       R.pinClose = null;
       dismissPopup(armed.notice);
-      closeByUser(id);
+      closeUnlessDriven(id);
       return true;
     }
     if (armed) dismissPopup(armed.notice);
@@ -2873,6 +2874,17 @@ export default function WorkspaceHost({
     return deskAppOfEntryUrl(t.url, deskApps);
   };
   const drivenTabs = browserCtl.current?.drivenTabs(runningChats(taskRows));
+  // The close question goes when its tab does, or the chat is done with it.
+  // Not under a press already closing the dialog (its exit runs first).
+  const closeStands = closeAsked === null || (st.tabs.has(closeAsked) && !!drivenTabs?.has(closeAsked));
+  useEffect(() => {
+    if (closeStands) return;
+    const timer = window.setTimeout(() => {
+      setCloseAsked(null);
+      focusShownTab();
+    }, OVERLAY_EXIT_MS + 50);
+    return () => window.clearTimeout(timer);
+  }, [closeStands]);
   // Tabs Claude listens to (D1781): the strip's dashed mark, the panel's row.
   // Only while Listen is offered (both switches on): either going off drops
   // every mark here at once, before native's own off events land.
@@ -3246,13 +3258,11 @@ export default function WorkspaceHost({
     const t = st.tabs.get(id);
     if (!t || !browserCtl.current || !profilesOn()) return null;
     const href = readFrameLoc(frames.get(id)) ?? t.url;
-    // A profile's History page counts as a blank web tab of that profile.
-    const history = historyProfileOf(href);
-    if (!isBrowserUrl(href) && !history) return null;
+    if (!isBrowserUrl(href)) return null;
     const said = liveInfo(R.places.get(id), frames.get(id))?.place as RailPlace | undefined;
     const placeNow = said ?? t.place;
     if (!placeNow || placeNow.kind !== "folder") return null;
-    const profile = history ?? profileOf(href) ?? defaultProfileId();
+    const profile = profileOf(href) ?? defaultProfileId();
     const row = profileById(profile);
     if (!row) return null;
     const web = webUrlOf(href);
@@ -3262,10 +3272,12 @@ export default function WorkspaceHost({
       name: row.name,
       site: siteOfPath(placeNow.file ?? null),
       url: web,
-      start: !!history || isStartPage(href),
+      start: isStartPage(href),
       attach: (sid) => attachWebChat(id, sid, profile, web),
     };
   };
+  // A profile's History page: its home is the profile's, by name alone.
+  const onHistory = historyProfileOf(st.tabs.get(st.active)?.url ?? "") !== null;
   const newTaskHere = useMemo(
     (): NewTaskHere => ({
       word: newTaskWord,
@@ -3273,8 +3285,9 @@ export default function WorkspaceHost({
       target: railNewTask.target || null,
       open: (carry, landed) => openHomeRef.current(false, carry, landed),
       webTab: () => webTabRef.current(),
+      history: onHistory,
     }),
-    [newTaskWord, railNewTask.target],
+    [newTaskWord, railNewTask.target, onHistory],
   );
 
   // THE PANEL'S STATE PICKS THE RAIL'S MODE (WS-41): open, the rail drives
@@ -3590,6 +3603,8 @@ export default function WorkspaceHost({
           cancelLabel="Keep"
           onConfirm={() => {
             setCloseAsked(null);
+            // The dialog had the keyboard: the shown frame takes it.
+            focusFrameAfterClose.current = true;
             closeByUser(closeAsked);
           }}
           onCancel={() => {

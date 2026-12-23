@@ -46,7 +46,7 @@ export default function HistoryPage() {
   const id = useMemo(() => historyProfileOf(location.href), []);
   const profile = profileById(id, store);
   useDocumentTitle(historyTitle(profile?.name));
-  // It stands on its profile, as a blank web tab of it does (D1742).
+  // It stands on its profile: a chat started here is an ordinary one there.
   useWorkspacePlace(
     profile ? { place: { kind: "folder", dir: profile.path }, newTask: { target: profile.path, waiting: null, on: null }, fileModes: null } : null,
   );
