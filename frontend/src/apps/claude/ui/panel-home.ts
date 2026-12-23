@@ -15,10 +15,4 @@ export interface PanelHome {
   place: RailPlace;
 }
 
-/** THE SITE A BROWSER PROFILE'S HOME OPENS ON (D1816): the chat door param ←
- *  and Archive put on a web chat's home, its site file's path. The home then
- *  stands where a browser tab on that site does, until the tab on screen
- *  moves. */
-export const HOME_SITE_PARAM = "web_site";
-
 export const PanelHomeContext = createContext<PanelHome | null>(null);

@@ -6329,6 +6329,7 @@ Amends D1578.
 - **Why.** Owner, 2026-12-20: "profiles similar to Chrome inside browsers, same UI", to keep work and personal sign-ins apart. A folder is a place he can see, rename and start a chat in.
 
 ## D1742: Each site is a file in its profile; a chat started on a web tab reopens where it left off (2026-12-21)
+Amended by D1816.
 - **Decision.** A profile folder holds one `<site>.fusedsite` file per site (the full host without `www.`), titled with the site's name: its front page's title, else the site key. A chat started on a web tab works in the profile folder and points at its origin site file: the tab's site, or the first real site after a search or sign-in page. It keeps its tab's trail and last page, sign-in pages left out; search results are stored with only their query. It opens as every chat opens: one click shows it in the panel only; a Tasks row's double-click or Open, or its left rail ring, also brings its tab (the one carrying it, else a new one on its last page). A web chat stands on any tab of its profile; elsewhere the place-switch row names the profile.
 - **Why.** Owner, 2026-12-20: each web domain is a file, and a chat on a web page remembers its pages and reopens on the last one. Labels say the profile name, never "Fused". Owner, 2026-12-21: a web chat's row opens "first right side", both sides on double click or Open, like every chat; a sign-in made accounts.google.com a chat's origin.
 
@@ -6482,7 +6483,6 @@ Amends D1593.
 
 ## D1797: Archiving a web chat lands where its ← does (2026-12-22)
 Amends D1718.
-Amended by D1816.
 - **Decision.** Archive in a web chat opens its own home, as ← does (`onBackPress`): its profile, with all its chats, not the one site file it started on. Every other chat's Archive, and Delete, keep the plain way back.
 - **Why.** Owner, 2026-12-22: archiving a chat of one site landed on a list of that site's chats alone.
 
@@ -6508,6 +6508,6 @@ Amends D1801.
 - **Decision.** With `browser_enabled` off the app is as if the family were never built. One gate per layer: every `/api/browser/*` route answers 409 with one sentence (`server/browser_gate.py`); the shell asks `browserFeatureOn()` (`browser-flag.ts`, read once per document); native refuses a page's hello. What is left on disk stays and is plain: folders without avatars, `.fusedsite` as text, transcripts as markdown, still never shared. An old chat's call line keeps its file links and loses Open. Web tabs, pins and closed tabs are not shown. The shipped Browser expert is in no list and learns nothing until the switch is back. Settings search finds only the switch. Turning it off closes every window's web tabs, stops listening, pills and notes, and reloads the windows; no restart. New windows keep the engine `chromium_windows_enabled` says (D1801).
 - **Why.** Owner, 2026-12-23: "hide all the issues that happen when we turn off the browser flag". Each feature gated its own drawing, so reads, history writes, search and the expert leaked.
 ## D1816: A browser tab's site is its own folder on the rail (2026-12-23)
-Amends D1797.
-- **Decision.** The app treats a site as a folder; on disk it stays one `.fusedsite` file in its profile. A browser tab lists only the chats whose origin is its site (in its profile), plus the chat attached to the tab; a blank tab or start page has no site. Two tabs on one site are one place; an inactive tab adds only its own site's chats, faded. The site is the exact host's file, as the server names it. The profile folder's own page still lists the whole profile, and running, blocked or unread chats still show from anywhere (D1734). The Tasks Project filter lists each profile's sites under it, and ← and Archive of a web chat land on its profile's home with its site's chats first.
+Amends D1742.
+- **Decision.** The app treats a site as a folder; on disk it stays one `.fusedsite` file in its profile. A browser tab lists only the chats whose origin is its site (in its profile), plus the chat attached to the tab; a blank tab or start page has no site. Two tabs on one site are one place; an inactive tab adds only its own site's chats, faded. The site is the exact host's file, as the server names it. The profile folder's own page still lists the whole profile, and running, blocked or unread chats still show from anywhere (D1734). The Tasks Project filter lists each profile's sites under it.
 - **Why.** Owner, 2026-12-23: "my left rail get unusable and filled with many tasks, if i have even 1 browser tab open"; "consider each domain as folder". A web tab's place was its whole profile folder, so one tab listed every site's chats.

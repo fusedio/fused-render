@@ -1642,10 +1642,8 @@ export type RightView =
 /** The chat params a chat door may carry into the panel: the ones that name
  *  WHICH conversation (and how to open it), never the page's own. `model` and
  *  `effort` are the run's own picks (appLanding `appLandingUrl`): the panel
- *  chat's pills open on what the turn ran with. `web_site`: the site whose
- *  chats a browser profile's home lists first (panel-home `HOME_SITE_PARAM`,
- *  D1816). */
-export const CHAT_DOOR_PARAMS = ["session_id", "queued", "backend", "run", "msg", "model", "effort", "web_site"] as const;
+ *  chat's pills open on what the turn ran with. */
+export const CHAT_DOOR_PARAMS = ["session_id", "queued", "backend", "run", "msg", "model", "effort"] as const;
 
 function decodeArg(s: string): string | null {
   try {

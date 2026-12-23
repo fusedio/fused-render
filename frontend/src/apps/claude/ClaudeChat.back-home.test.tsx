@@ -108,19 +108,3 @@ test("a chat already on its own home: ← goes back in place, no panel switch", 
   });
   expect(navigated).toEqual([]);
 });
-
-const PROFILE = "/ws/browser/Personal";
-const SITE = `${PROFILE}/reddit.com.fusedsite`;
-const webChat = (sid: string, target: string): Task =>
-  ({ ...chatOn(sid, target), project: PROFILE, web: { profile: "bp_1", site: "reddit.com" } }) as unknown as Task;
-
-test("a web chat: ← opens its profile's home on its site (D1816)", async () => {
-  for (const [sid, file] of [["sess-back-4", PROFILE], ["sess-back-5", SITE]] as const) {
-    const navigated: string[] = [];
-    const r = await mountChat(webChat(sid, SITE), file, navigated);
-    act(() => back(r).props.onClick());
-    expect(navigated).toEqual([
-      `/explorer/view${PROFILE}?_side=claude&session_id=&web_site=${encodeURIComponent(SITE)}`,
-    ]);
-  }
-});

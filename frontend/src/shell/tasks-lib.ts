@@ -1895,7 +1895,6 @@ export function taskHomeTarget(
   const strip = (p: string) => p.replace(/[/\\]+$/, "");
   // A WEB CHAT'S HOME IS ITS PROFILE (D1742, BT-16): the profile folder, not
   // the domain file its row points at — a new chat there is a folder chat.
-  // The panel lists its site's chats first there (`taskSite`, D1816).
   if (task.web?.profile && task.project) return strip(task.project);
   if (task.canvas && task.session_id && task.target) {
     const file = task.canvas.file;
