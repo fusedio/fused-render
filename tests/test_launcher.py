@@ -490,7 +490,7 @@ def test_task_results_match_web_chat_profile_and_site():
     web = _task("w", "Compare breeds", tid="TASK-010", at=1)
     web["web"] = {"profile": "bp_0123456789ab", "profile_name": "Work", "profile_colour": "green",
                   "site": "en.wikipedia.org", "last_url": "https://search.yahoo.com/",
-                  "sites": ["en.wikipedia.org", "search.yahoo.com"], "provisional": False}
+                  "sites": ["en.wikipedia.org", "search.yahoo.com"]}
     titled = _task("t", "Work log", tid="TASK-011", at=0)
     rows = [web, titled, _task("x", "Unrelated", tid="TASK-012")]
     assert [r["path"] for r in launcher.task_results("work", rows)] == ["t", "w"]
@@ -1191,3 +1191,12 @@ def test_address_view_never_lists_a_site_file(home, tmp_path, monkeypatch):
     assert str(site) not in [r.get("path") for r in typed["mixed"]]
     pasted = client.get("/api/launcher", params={"q": str(site), "view": "address"}).json()
     assert pasted["files"] == [] and pasted["mixed"] == []
+    # …nor its site folder (D1816); a plain folder still is one.
+    from fused_render.server.routers import launcher as routes
+    from fused_render.shell import browser_profiles
+
+    monkeypatch.setattr(browser_profiles, "is_site_folder", lambda p: p == str(tmp_path / "github.com"))
+    rows = [launcher._file_row(str(tmp_path / n), True) for n in ("github.com", "github")]  # noqa: SLF001
+    assert routes._no_site_files(rows) == rows[1:]  # noqa: SLF001
+    assert rows[0]["url"].endswith("/github.com?_site=1") and "?" not in rows[1]["url"]
+    assert rows[0]["site"] is True and rows[0]["name"] == "github.com" and "site" not in rows[1]

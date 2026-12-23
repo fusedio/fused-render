@@ -1,7 +1,7 @@
-// THE SITE CARD (D1742, SPEC BT-16): what a site file (`<site>.fusedsite`)
-// shows instead of its JSON — the site, its title, its last page and visit,
+// THE SITE CARD (D1742, D1816, SPEC BT-16): what a site's folder (or an old
+// site file) shows when it has no files to list — its name, title, last page and visit,
 // the chats started on it (each opens that chat), its recent pages, and the
-// ways to open it. One component, three homes: the file's own page when
+// ways to open it. One component, three homes: the site's own page when
 // browser tabs are not live here (App.tsx), its preview in the explorer
 // (Preview.tsx) and a card's peek of it (the same page with `_preview=1`).
 //
@@ -19,12 +19,13 @@ import { browserTabsLive, noteSiteOpened, openInDefaultBrowser, openSiteChat } f
 
 type Load = { status: "loading" } | { status: "ok"; data: BrowserSiteFile } | { status: "error" };
 
-/** Read a site file (again when `path` or `epoch` changes). */
-export function useSiteFile(path: string, epoch = 0): Load {
+/** Read a site (again when `path` or `epoch` changes); null reads none. */
+export function useSiteFile(path: string | null, epoch = 0): Load {
   const [load, setLoad] = useState<Load>({ status: "loading" });
   useEffect(() => {
     let live = true;
     setLoad({ status: "loading" });
+    if (path === null) return;
     getBrowserSiteFile(path).then(
       (data) => live && setLoad(data && typeof data === "object" ? { status: "ok", data } : { status: "error" }),
       () => live && setLoad({ status: "error" }),
@@ -77,7 +78,7 @@ export function SiteCard({
         {load.status === "loading" ? (
           <p className="m-0 text-muted-foreground">Loading…</p>
         ) : load.status === "error" ? (
-          <p className="m-0 text-muted-foreground">This site file could not be read.</p>
+          <p className="m-0 text-muted-foreground">This site could not be read.</p>
         ) : (
           <dl>
             {data?.profile && (
@@ -106,7 +107,7 @@ export function SiteCard({
                     size="xs"
                     className="-ml-2 max-w-full justify-start"
                     title={c.lastUrl || undefined}
-                    onClick={() => openSiteChat(path, c.id, data.profile ? path.slice(0, path.lastIndexOf("/")) : null)}
+                    onClick={() => openSiteChat(path, c.id)}
                   >
                     <span className={ITEM_CLASS}>{c.title || c.lastUrl || c.id}</span>
                     {c.started > 0 && <span className="text-muted-foreground">{timeAgo(c.started)}</span>}

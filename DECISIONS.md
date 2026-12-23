@@ -6487,6 +6487,7 @@ Amends D1593.
 
 ## D1797: Archiving a web chat lands where its ← does (2026-12-22)
 Amends D1718.
+Amended by D1816.
 - **Decision.** Archive in a web chat opens its own home, as ← does (`onBackPress`): its profile, with all its chats, not the one site file it started on. Every other chat's Archive, and Delete, keep the plain way back.
 - **Why.** Owner, 2026-12-22: archiving a chat of one site landed on a list of that site's chats alone.
 
@@ -6554,16 +6555,17 @@ Amends D1808, D1809.
 Amends D1801, D1803.
 - **Decision.** `browser_assist_enabled`, default off and counted only while Browser is on, parks learning from browsing, suggestion pills and every call feature (Listen, live view, cards, answers, breakouts, notes, voices). Browser alone is tabs, profiles, chats bound to a tab and chats driving one. Nobody is carried over: whoever had Browser on gets it off. Off means absent for these parts as D1803 says, through one gate per layer: `ASSIST_GATE` on their routes, `useBrowserAssist()` in the shell, `_listen_pref` for a chat's tools and prompt. It moves live, with no reload, so web tabs stay. Files and stored values are kept; saved voices can always be deleted while Browser is on, and are listed by name if remembering was left on.
 - **Why.** Owner, 2026-12-23: "de-prioritize, the suggestion and google meet recordings", "park that call and suggestions behind a flag"; make the first browser useful with its chats.
+
 ## D1818: The turn's end frees a chat's browser tab at once; closing a tab in use asks; Browser on opens a tab (2026-12-23)
 Amends D1795.
 - **Decision.** When a chat's turn ends, however it ends (done, stopped, failed, a limit), `tasks_watch.mark_turn_ended` calls `browser_drive.turn_over`: the drive mark comes off at once and another chat may take the tab. A chat waiting on a card is still mid-turn and keeps both. The binding stays as memory only, so the next turn finds its tab. Closing a tab that wears the mark asks first ("Claude is working in this tab"), a pinned one after its second press. A call made after the turn ended (a background agent) marks and holds the tab while it works. Switching Browser on adds one web tab to that window's address, unless it has or pins one.
 - **Why.** Owner, 2026-12-23: "release the tab when not needed, no unnecessary hold", "show that warning to user". Dropping the binding would send a chat's next turn to whatever tab is on screen.
 
-## D1816: A browser tab's site is its own folder on the rail (2026-12-23)
-Amends D1742.
-- **Decision.** The app treats a site as a folder; on disk it stays one `.fusedsite` file in its profile. A browser tab lists only the chats whose origin is its site (in its profile), plus the chat attached to the tab; a blank tab or start page has no site. The tab on screen also lists the profile's rows no site claims (drafts, waiting tasks, New task form chats). Two tabs on one site are one place; an inactive tab adds only its own site's chats, faded. The site is the exact host's file, as the server names it. The profile folder's own page still lists the whole profile, and running, blocked or unread chats still show from anywhere (D1734). The Tasks Project filter lists each profile's sites under it. A web chat wears one joined tag, `profile / site`, on every Tasks view and in every chat head.
-- **Why.** Owner, 2026-12-23: "my left rail get unusable and filled with many tasks, if i have even 1 browser tab open"; "consider each domain as folder". A web tab's place was its whole profile folder, so one tab listed every site's chats.
 ## D1819: Recent chats is a project view: the folder's own chats, then a section per project below it (2026-12-23)
 Amends D1682.
 - **Decision.** On every folder, Recent chats lists the folder's own chats, then one section per folder below it, at any depth, that is some chat's project, under the Tasks page's folding group heading: name, its parent's path from here ("app2 /Fused/apps"), count, a door to the folder. A web chat's project is its site, unless it is still on its search page. A file's or node's section stays first. A project idle for a week, with nothing running or waiting, starts folded. An open section shows five chats, then "See more"; the place's own section alone shows all. Order is the Tasks page's; projects follow their top rows. Archived chats are listed last and counted, but do not open a section. The rail is unchanged.
 - **Why.** Akshil, 2026-12-23: "sort order would be status then recency"; "accordion just like in list view … only show last week open". It reuses the Tasks page's grouping and the listing already read: no request per section (`apps/claude/ui/recent-sections.ts`).
+## D1816: A web site is a real folder in its profile, and a chat started on it works there (2026-12-23)
+Amends D1742, D1797.
+- **Decision.** `<Profile>/<site>/` holds the site's record in `.fused/site.json`. A chat's home is fixed when it starts: the site's folder, or the profile's on a start, search or sign-in page or before the site's first visit is recorded; no chat moves later. A browser tab's place is that folder, so the rail, Recent chats, tags, Tasks filter, ← and Archive follow the plain folder rules; a tab also lists its attached chat. In the file list it is a folder, opened by a click; "Open site" is in its menu, and links that mean the site say `?_site=1`. Old `.fusedsite` files become folders by themselves; their chats' transcripts follow once not running, listed first in `.fused/migration-<date>.json`, each moved, absent, or waiting and asked again (`claude_session_move.move_session`). A person's own folder is never taken.
+- **Why.** Owner, 2026-12-23: "make the .fusedsite rather a folder than a file, so we can make it consistent"; "the domain would be folder". One tab listed every site's chats.

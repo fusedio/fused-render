@@ -478,7 +478,7 @@ export function TaskPeekAgent({ task }: { task: Task }) {
  */
 export function TaskPeekProject({ task, home = "" }: { task: Task; home?: string }) {
   return (
-    <span className="task-side-peek-project" title={profileFace(null, task.web)?.name ?? tildePath(task.project, home)}>
+    <span className="task-side-peek-project" title={[profileFace(null, task.web)?.name, task.web?.site].filter(Boolean).join(" / ") || tildePath(task.project, home)}>
       {basename(task.project)}
     </span>
   );

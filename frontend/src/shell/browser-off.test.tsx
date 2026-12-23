@@ -4,7 +4,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { followBrowserSwitch, announceBrowserSwitch, browserAssistOn, browserFeatureOn, publishBrowserAssist, seedBrowserOn, useBrowserAssist } from "@platform/lib/browser-flag";
 import { knownProfiles, profilesOn, profilesState, refreshProfiles, useBrowserProfilesWhile } from "@platform/lib/browser-profiles";
-import { isSiteFile, isSiteName, siteLabel } from "@platform/lib/web-chat";
+import { isSiteFile, isSiteName, maybeSiteDir, siteLabel } from "@platform/lib/web-chat";
 import { parseMarkdownStage } from "@apps/claude/protocol/markdown";
 import { siteFileMayRedirect } from "@shell/SiteFileGate";
 import { cleanPins, isBrowserPageOff, parseHostUrl } from "@shell/workspace/workspace-lib";
@@ -48,6 +48,9 @@ test("a site file is a plain file, with its whole name", () => {
   expect(isSiteFile("/ws/browser/Personal/github.com.fusedsite")).toBe(false);
   expect(siteLabel("github.com.fusedsite")).toBe("github.com.fusedsite");
   expect(siteFileMayRedirect("/ws/browser/Personal/github.com.fusedsite")).toBe(false);
+  // …and a site's folder a plain folder (D1816).
+  expect(maybeSiteDir("/ws/browser/Personal/github.com")).toBe(false);
+  expect(siteFileMayRedirect("/ws/browser/Personal/github.com")).toBe(false);
 });
 
 test("web tabs and pins left from before are not in the strip", () => {

@@ -1384,8 +1384,8 @@ export default function App({ config }: { config: Config }) {
         home={config.home}
       />
     );
-    // A site file where browser tabs are live opens as a browser tab in
-    // place (D1742); elsewhere its page shows the site card.
+    // A link that means a site opens a browser tab in place where browser tabs
+    // are live (D1742, D1816); elsewhere its folder, or an old file's card.
     if (localFsPath && siteFileMayRedirect(localFsPath)) {
       main = (
         <SiteFileGate key={epoch + ":" + fsPath} fsPath={localFsPath}>

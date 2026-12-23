@@ -92,18 +92,12 @@ test('part="where": a file under the folder is its name alone — icons are the 
   expect(flat({ scope: { kind: "whole", word: "Folder" }, at: folder, pageRoot: null, part: "where" })).toHaveLength(0);
 });
 
-test("a web chat's site is no file: its half is `is-site`, never the file's face (D1816)", () => {
-  const dir = "/ws/browser/Personal";
-  const nodes = flat({
-    scope: { kind: "file", name: "reddit.com", file: `${dir}/reddit.com.fusedsite` },
-    at: { kind: "folder", dir, word: "Folder" },
-    pageRoot: null,
-    part: "where",
-  });
+test("a site's place is its profile, then the site: `is-site`, never a file's face (D1816)", () => {
+  const dir = "/ws/browser/Personal/reddit.com";
+  const nodes = flat({ scope: { kind: "site", name: "reddit.com" }, at: { kind: "folder", dir, word: "Folder" }, pageRoot: null, part: "where" });
   const [tag] = tags(nodes);
   expect(text(tag!)).toBe("reddit.com");
   expect(cls(tag!)).toContain("is-site");
-  expect(cls(tag!)).not.toContain("is-file");
 });
 
 test('part="joined" (D1689): one pill `folder/file`, its press the file\'s door', () => {

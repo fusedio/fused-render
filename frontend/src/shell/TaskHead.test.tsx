@@ -272,14 +272,14 @@ test("a web chat's head: one pill, its profile then its site (the List row's, D1
     site: "en.wikipedia.org",
     last_url: "https://en.wikipedia.org/wiki/Cat",
     sites: ["en.wikipedia.org"],
-    provisional: false,
   };
-  const r = render(head({ task: task({ project: "/ws/browser/Work", target: "/ws/browser/Work/en.wikipedia.org.fusedsite", web }) }));
+  const r = render(head({ task: task({ project: "/ws/browser/Work/en.wikipedia.org", target: "/ws/browser/Work/en.wikipedia.org", web }) }));
   const place = JSON.stringify(byClass(r, "task-head-place")[0]);
-  expect(place).toContain('"data-hint":"Work / en.wikipedia.org"');
   expect(byClass(r, "schedule-tv-id")).toHaveLength(1);
   expect(place.indexOf("Work")).toBeLessThan(place.indexOf("en.wikipedia.org"));
-  expect(place).not.toContain(".fusedsite");
+  // The profile's own chat names the profile alone.
+  const own = render(head({ task: task({ project: "/ws/browser/Work", target: "/ws/browser/Work", web: { ...web, site: null } }) }));
+  expect(JSON.stringify(byClass(own, "task-head-place")[0])).not.toContain("is-joined");
   expect(JSON.stringify(byClass(render(head()), "task-head-place")[0])).not.toContain("is-joined");
 });
 

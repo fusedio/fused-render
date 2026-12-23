@@ -52,7 +52,7 @@ import {
   type SearchToken,
 } from "@platform/lib/search-query";
 import { shortTaskId as shortId } from "@platform/lib/task-id";
-import { siteLabel, siteOfPath } from "@platform/lib/web-chat";
+import { siteLabel, sitePlaceOf } from "@platform/lib/web-chat";
 // Imported as well as re-exported below: `sortLane` reads it, and a bare
 // `export ... from` binds nothing in this module's own scope.
 import {
@@ -157,22 +157,6 @@ export function basename(path: string): string {
   const parts = path.replace(/[\\/]+$/, "").split(/[\\/]/).filter(Boolean);
   // A site file prints its key, never `.fusedsite` (D1742).
   return siteLabel(parts[parts.length - 1] ?? path);
-}
-
-/** THE SITE A WEB CHAT LIVES ON (D1816, SPEC BT-42): its origin's site file,
- *  directly in its profile's folder. Null for any other task, and once that
- *  file is gone (the server then names the folder as the target). */
-export function taskSite(task: Pick<Task, "target" | "project"> & { web?: Task["web"] }): string | null {
-  const dir = (task.project || "").replace(/\/+$/, "");
-  const at = task.target || "";
-  return task.web?.profile && dir && at !== dir && at.slice(0, at.lastIndexOf("/")) === dir ? at : null;
-}
-
-/** A Project filter entry as it is printed: a folder by its name, a site as
- *  the rail's place tag says it ("Personal / reddit.com"; D1816). */
-export function projectName(path: string): string {
-  const site = siteOfPath(path);
-  return site ? `${basename(path.slice(0, path.lastIndexOf("/")))} / ${site}` : basename(path);
 }
 
 // ---- when a message happened -------------------------------------------------
@@ -1890,13 +1874,9 @@ export function taskHomeTarget(
   task: Pick<Task, "target" | "project"> & {
     session_id?: string;
     canvas?: Task["canvas"];
-    web?: Task["web"];
   },
 ): string {
   const strip = (p: string) => p.replace(/[/\\]+$/, "");
-  // A WEB CHAT'S HOME IS ITS PROFILE (D1742, BT-16): the profile folder, not
-  // the domain file its row points at — a new chat there is a folder chat.
-  if (task.web?.profile && task.project) return strip(task.project);
   if (task.canvas && task.session_id && task.target) {
     const file = task.canvas.file;
     if (!file) return strip(taskChatTarget(task));
@@ -3719,6 +3699,13 @@ export function spansProjects(tasks: Task[]): boolean {
   return false;
 }
 
+/** A project as the filter prints it: a folder by its name, a web site's folder
+ *  with its profile, as its place tag says ("Personal / reddit.com"; D1816). */
+export function projectName(path: string): string {
+  const place = sitePlaceOf(path);
+  return place ? `${place.profile.name} / ${place.site}` : basename(path);
+}
+
 /** The project filter's own choices — "auto-detected from the set of folders
  * that have tasks" (§10), sorted so the menu does not reshuffle when the task
  * order does. */
@@ -3726,7 +3713,7 @@ export function projectOptions(tasks: Task[]): string[] {
   const seen = new Set<string>();
   for (const t of tasks) if (t.project) seen.add(t.project);
   // **Sorted by the NAME the menu prints, not by the path it carries** (D448).
-  // The menu draws `basename(path)` and this sorted the whole path, so a list
+  // The menu draws `projectName(path)` and this sorted the whole path, so a list
   // that is alphabetical by `/Users/me/Desktop/fused/…` then `/Users/me/Fused/
   // local/…` arrives on screen as "fused-render, aviary, lens, canvas" — no
   // order at all as far as the reader is concerned ("check order of the filter
@@ -3736,50 +3723,15 @@ export function projectOptions(tasks: Task[]): string[] {
   // different parents share a basename, and a sort with no stable second key
   // would let them swap places between renders.
   return [...seen].sort(
-    (a, b) => basename(a).localeCompare(basename(b)) || a.localeCompare(b),
+    (a, b) => projectName(a).localeCompare(projectName(b)) || a.localeCompare(b),
   );
-}
-
-/** The Project filter's entries: every folder with a task (`projectOptions`)
- *  and, right after a browser profile, each of its sites that has a chat, by
- *  name (D1816). The New task form's own list stays the folders alone. */
-export function projectFilterOptions(tasks: Task[]): string[] {
-  const sites = new Map<string, Set<string>>();
-  for (const t of tasks) {
-    const site = taskSite(t);
-    if (site) sites.set(t.project, (sites.get(t.project) ?? new Set()).add(site));
-  }
-  return projectOptions(tasks).flatMap((p) => [
-    p,
-    ...[...(sites.get(p) ?? [])].sort((a, b) => projectName(a).localeCompare(projectName(b)) || a.localeCompare(b)),
-  ]);
-}
-
-/** The site a web chat's place pill names after its profile ("Personal /
- *  reddit.com"; D1816). Null: the pill is the folder's alone. */
-export function chipSite(task: Parameters<typeof taskSite>[0]): string | null {
-  return siteOfPath(taskSite(task));
-}
-
-/** The Project entry a task's place pill stands for, and its press toggles:
- *  its site's, else its folder's (D1816). */
-export function chipEntry(task: Parameters<typeof taskSite>[0]): string {
-  return (chipSite(task) && taskSite(task)) || task.project;
-}
-
-/** The chosen entries that light a place pill (`chipEntry`), and that its
- *  press lets go: its own; for a site its whole profile's too; for a profile
- *  its sites' (D1816). */
-export function heldProjects(entry: string, chosen: readonly string[]): string[] {
-  const profileOf = (p: string) => (siteOfPath(p) === null ? null : p.slice(0, p.lastIndexOf("/")));
-  return chosen.filter((p) => p === entry || p === profileOf(entry) || profileOf(p) === entry);
 }
 
 /**
  * DOES THIS FOLDER ANSWER WHAT WAS TYPED — the project filter's own search, and
  * a search box narrowing a list this page already holds.
  *
- * THE NAME ONLY — the word the menu prints (`basename`), case-folded substring,
+ * THE NAME ONLY — the word the menu prints (`projectName`), case-folded substring,
  * so "render" finds `fused-render` and "AVIARY" finds `Aviary`. Not the path:
  * the menu shows names, and a match on a path segment the reader cannot see
  * ("desktop" lighting up every folder under ~/Desktop) read as the filter
@@ -3832,11 +3784,7 @@ export function taskMatches(
     const lane = boardLane(task);
     if (!filters.statuses.some((s) => laneOf(s) === lane)) return false;
   }
-  // A web chat answers its profile's entry and its site's (D1816).
-  if (filters.projects.length && !filters.projects.includes(task.project)) {
-    const site = taskSite(task);
-    if (!site || !filters.projects.includes(site)) return false;
-  }
+  if (filters.projects.length && !filters.projects.includes(task.project)) return false;
   // The Draft tag, and it is the same shape as the two facets above: OFF says
   // nothing at all about a row, ON keeps only the rows carrying unsent words of
   // any of the three sorts (`hasDraft`; design.md, Round 2).
@@ -3888,7 +3836,7 @@ export function parsedSearch(search: string): SearchQuery {
  *   pr        each PR chip's `#n`
  *   session   the session id — never printed, matched only by a token that
  *             looks like a pasted uuid (8+ hex characters and dashes)
- *   site      a web chat's origin site (in its place pill; D1742, D1816)
+ *   site      a web chat's site (in its place pill; D1742, D1816)
  *   visited   every other site a web chat's tab went to (not printed)
  *
  * Not the status or lane words, the agent's name, PR repos, the full folder

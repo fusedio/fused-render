@@ -11,7 +11,7 @@
 // byte-different from the one it was built from and the mirror's "only when
 // changed" guard would write on every sync.
 
-import { siteLabel } from "@apps/explorer/lib/browser-entries";
+import { isSiteFile, maybeProfileDir, siteLabel } from "@platform/lib/web-chat";
 import { rootedFsPath } from "@platform/lib/path-url";
 import { firstPanelPane } from "@platform/lib/layout-codec";
 import { PENDING_KEY_PREFIX } from "@platform/lib/queue";
@@ -1886,6 +1886,8 @@ export function asRailPlace(x: unknown): RailPlace | null {
   const str = (v: unknown): v is string => typeof v === "string" && v.length > 0;
   const optStr = (v: unknown) => v === undefined || v === null || typeof v === "string";
   if (p.kind === "folder" && str(p.dir)) {
+    // A browser tab's place of before D1816, its site a file: the site's folder.
+    if (str(p.file) && maybeProfileDir(p.dir) && isSiteFile(p.file)) return { kind: "folder", dir: siteLabel(p.file) };
     return { kind: "folder", dir: p.dir, ...(str(p.word) ? { word: p.word } : {}), ...(str(p.file) ? { file: p.file } : {}) };
   }
   if (p.kind === "file" && str(p.file) && optStr(p.dir)) {
@@ -1931,19 +1933,11 @@ export function placeOfUrl(url: string): RailPlace | null {
   return { kind: "file", file: fsPath, dir: cut > 0 ? fsPath.slice(0, cut) : null };
 }
 
-/**
- * A BROWSER TAB'S PLACE AS THE RAIL READS IT (D1816, SPEC BT-42): its site is
- * its folder. `place` is what its page said (the profile folder and the site's
- * file), `site` the site file the server named for a tab whose page is not
- * loaded. A blank tab or a start page has no site; the attached chat is read
- * off the address. Any other tab's place comes back as it is.
- */
-export function webTabPlace(url: string, place: RailPlace | null, site?: string | null): RailPlace | null {
-  if (!isBrowserUrl(url)) return place;
-  const said = place?.kind === "folder" ? place : null;
-  const dir = said?.dir ?? site?.slice(0, site.lastIndexOf("/"));
-  if (!dir) return place;
-  return { kind: "folder", dir, file: blankLike(url) ? null : (site ?? said?.file ?? null), web: { chat: chatOf(url) } };
+/** A BROWSER TAB'S PLACE carries the chat its address is attached to, which
+ *  its rail always lists (D1816). Any other tab's place as it is. */
+export function withTabChat(url: string, place: RailPlace | null): RailPlace | null {
+  const chat = place?.kind === "folder" && isBrowserUrl(url) ? chatOf(url) : null;
+  return chat && place?.kind === "folder" ? { ...place, chat } : place;
 }
 
 /**

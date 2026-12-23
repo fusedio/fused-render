@@ -52,7 +52,7 @@ import {
   blankChat,
   homeFollowsTab,
   placeOfUrl,
-  webTabPlace,
+  withTabChat,
   openMovesTab,
   planOpen,
   annotatePageOf,
@@ -2036,29 +2036,20 @@ describe("a web link in the right panel's chat (D1742)", () => {
   });
 });
 
-describe("webTabPlace (a browser tab's place on the rail, D1816)", () => {
-  const dir = "/ws/browser/Personal";
-  const site = dir + "/reddit.com.fusedsite";
-  const at = (q: string) => "/browser?" + q;
-  const url = "url=" + encodeURIComponent("https://www.reddit.com/r/x");
-  const said = { kind: "folder" as const, dir, file: site };
+describe("a browser tab's place (D1816)", () => {
+  const dir = "/ws/browser/Personal/reddit.com";
+  const url = "/browser?url=" + encodeURIComponent("https://www.reddit.com/r/x");
 
-  test("its page's site, and the chat its address carries", () => {
-    expect(webTabPlace(at(url), said)).toEqual({ ...said, web: { chat: null } });
-    expect(webTabPlace(at(url + "&chat=s1"), said)).toEqual({ ...said, web: { chat: "s1" } });
+  test("carries the chat its address is attached to; any other tab's as it is", () => {
+    const place = { kind: "folder" as const, dir };
+    expect(withTabChat(url + "&chat=s1", place)).toEqual({ ...place, chat: "s1" });
+    expect(withTabChat(url, place)).toBe(place);
+    expect(withTabChat(FOLDER, place)).toBe(place);
+    expect(withTabChat(url + "&chat=s1", null)).toBeNull();
   });
 
-  test("a blank tab and a start page have no site", () => {
-    expect(webTabPlace("/browser", said)).toEqual({ ...said, file: null, web: { chat: null } });
-    expect(webTabPlace(at(url + "&start=1"), said)).toEqual({ ...said, file: null, web: { chat: null } });
-  });
-
-  test("a tab not loaded since a restart: the site the server named", () => {
-    expect(webTabPlace(at(url), null, site)).toEqual({ ...said, web: { chat: null } });
-    expect(webTabPlace(at(url), null)).toBeNull();
-  });
-
-  test("any other tab's place as it is", () => {
-    expect(webTabPlace(FOLDER, said, site)).toBe(said);
+  test("one kept from before, its site a file, reads as the site's folder", () => {
+    expect(asRailPlace({ kind: "folder", dir: "/ws/browser/Personal", file: dir + ".fusedsite" })).toEqual({ kind: "folder", dir });
+    expect(asRailPlace({ kind: "folder", dir: "/ws/a", file: "/ws/a/b.md" })).toEqual({ kind: "folder", dir: "/ws/a", file: "/ws/a/b.md" });
   });
 });

@@ -198,7 +198,7 @@ import { CanvasGlyph } from "@apps/canvases/glyph";
 // learnt one of the two controls has learnt both — a field that found
 // `~/Desktop` for "desktop" while the filter beside it did not would be two
 // searches wearing one word.
-import { cardTitleLine, projectMatches, taskChatTarget, taskColumn, taskHref, tildePath } from "./tasks-lib";
+import { cardTitleLine, projectMatches, projectName, taskChatTarget, taskColumn, taskHref, tildePath } from "./tasks-lib";
 // THE PATH HALF OF A ROW: as much of it as fits, cut out of the MIDDLE, and the
 // whole of it on hover. See PathTip.tsx for why neither `text-overflow` (it
 // only ever cuts the tail, and the tail is the half that names the folder) nor
@@ -370,7 +370,7 @@ export function folderFieldRows({
       .filter((project) => projectMatches(project, q))
       .map((project) => ({
         path: project,
-        name: leafOf(project),
+        name: projectName(project),
         where: project,
       })),
   };

@@ -4,7 +4,7 @@ A profile is a REAL FOLDER, `<fused_dir>/browser/<Profile Name>/` — the folder
 name is the profile's name — carrying a marker, `.fused/profile.json`
 (`{"v": 1, "id": "bp_…", "colour": …, "created": …}`). A folder there without
 a readable marker stays a plain folder. Each web site the profile has loaded
-is a domain file in it (`browser_sites`, D1742 / BT-16).
+is a folder in it (`browser_sites`, D1816 / BT-16).
 
 The profile's cookies and site data are NEVER in the workspace: they live in
 the engine's own store, `<base_home>/chromium/profile/tab-<id>/`, which the
@@ -53,6 +53,20 @@ _ID_RE = re.compile(r"^bp_[0-9a-f]{12}$")
 
 GITIGNORE = "*\n"
 CLAUDE_MD = """# Browser profiles
+
+Each folder here is a browser profile kept by the Fused Render app (its name is
+the profile's name), and `.fused/profile.json` marks the folder as a profile.
+
+Each folder in a profile that holds `.fused/site.json` is one web site visited
+in that profile: chats started on the site work in it, and you may read and
+write files there. The records in `.fused` folders (the sites visited and the
+pages last open there) are the app's: do not edit them, and do not read them
+unless the user asks you to.
+
+Do not rename or delete the profile and site folders: the app manages them.
+"""
+#: The text of before D1816, replaced where it is still word for word this.
+_OLD_CLAUDE_MD = """# Browser profiles
 
 Each folder here is a browser profile kept by the Fused Render app (its name is
 the profile's name), and `.fused/profile.json` marks the folder as a profile.
@@ -165,6 +179,41 @@ def read_marker(folder: str) -> dict | None:
     if not isinstance(created, (int, float)) or isinstance(created, bool):
         created = 0
     return {"v": 1, "id": data["id"], "colour": colour, "created": int(created)}
+
+
+def profile_at(path) -> tuple[str, dict] | None:
+    """THE PROFILE A PATH IS IN: `(its folder, its marker)` for a profile
+    folder, a site folder in it, or anything inside either; None for any other
+    path. By spelling, no reconcile."""
+    if not isinstance(path, str) or not path:
+        return None
+    root = os.path.abspath(browser_dir()).rstrip(os.sep) + os.sep
+    path = os.path.abspath(path)
+    if not path.startswith(root):
+        return None
+    folder = root + path[len(root):].split(os.sep, 1)[0]
+    marker = read_marker(folder)
+    return (folder, marker) if marker is not None else None
+
+
+def is_profile_folder(path) -> bool:
+    at = profile_at(path)
+    return at is not None and os.path.abspath(path) == at[0]
+
+
+#: The query that makes a link to a site's folder open the SITE; without it the
+#: folder opens as any folder (D1816; frontend browser-entries `SITE_OPEN_SEARCH`).
+SITE_DOOR = "?_site=1"
+
+
+def is_site_folder(path) -> bool:
+    """Is `path` a web site's folder, directly in a profile (D1816)? With the
+    Browser off there are none: a plain folder (D1803)."""
+    if not enabled():
+        return False
+    at = profile_at(path)
+    path = os.path.abspath(path) if at else ""
+    return bool(at) and os.path.dirname(path) == at[0] and browser_sites.is_site(path)
 
 
 def write_marker(folder: str, marker: dict) -> None:
@@ -280,7 +329,7 @@ def reconcile(force: bool = False) -> None:
       app's stores follow (`_settle_move`), before anything else can call the
       old folder missing;
     * the same id in two folders — a Finder copy: the newcomer gets a fresh
-      id (no sign-ins; its domain files stay);
+      id (no sign-ins; its site folders stay);
     * an id the registry marks deleted showing up again — restored from the
       Trash after an app delete: it comes back under a fresh id, signed out,
       and its chats with it;
@@ -379,7 +428,78 @@ def _reconcile(root: str) -> None:
             changed = True
     if changed:
         _write_registry(reg)
-    _retry_moves({pid: places[0][0] for pid, places in found.items()})
+    live = {pid: places[0][0] for pid, places in found.items()}
+    _retry_moves(live)
+    _settle_sites(live)
+
+
+#: Profile folder -> its mtime when it last held no site file to migrate: a
+#: pass over a settled profile is one stat.
+_SITES_SETTLED: dict[str, int] = {}
+
+
+def _settle_sites(live: dict[str, str]) -> None:
+    """The site files of before D1816 become site folders, and the chats of
+    each go to it, those running now on a later pass
+    (`browser_sites.migrate_folder`, `move_chats`). Only while the Browser is
+    on. `live`: id -> profile folder."""
+    if not enabled():
+        return
+    unfinished = set(_moves(_read_registry()).values())
+    settled = []
+    for pid, folder in live.items():
+        try:
+            stamp = os.stat(folder).st_mtime_ns
+            if _SITES_SETTLED.get(folder) != stamp:
+                if browser_sites.migrate_folder(pid, folder, _carry_site(folder)):
+                    _SITES_SETTLED[folder] = os.stat(folder).st_mtime_ns
+            # A rename that left chats behind settles first (`_retry_moves`):
+            # they are not in this folder's bucket yet.
+            if pid not in unfinished:
+                settled += browser_sites.move_chats(folder)
+        except Exception:  # noqa: BLE001 — tried again on the next pass
+            logger.warning("browser: could not settle the sites of %s", folder, exc_info=True)
+    if settled:
+        _tasks_changed()
+
+
+def _carry_site(folder: str):
+    """`carry(old file, new folder)`, False when a store failed: favourites, recents, scheduled tasks and
+    the pin that name the file follow it. The stores are read once, on the
+    first site, and only one they name is rewritten (a profile has hundreds)."""
+    from urllib.parse import quote
+
+    from fused_render import pin_store, schedule, workspace_migration
+
+    seen: list[str] = []
+
+    def stores():
+        for path in (os.path.join(storage.home_dir(), "bookmarks.json"),
+                     os.path.join(storage.home_dir(), "recents.json"), schedule.store_path(),
+                     os.path.join(workspace_migration._app_support_dir(), pin_store.PIN_FILENAME)):
+            try:
+                with open(path, encoding="utf-8", errors="replace") as fh:
+                    yield fh.read()
+            except OSError:
+                pass
+
+    def carry(old: str, new: str) -> bool:
+        if not seen:
+            seen.append("\n".join(stores()))
+        name = os.path.basename(old)
+        if name in seen[0] or quote(name) in seen[0]:
+            return workspace_migration.rewrite_absolute_paths(old, new)
+        return True
+    return carry
+
+
+def _tasks_changed() -> None:
+    try:
+        from fused_render import tasks_watch
+
+        tasks_watch.notify_all()
+    except Exception:  # noqa: BLE001
+        logger.debug("browser: tasks notify failed", exc_info=True)
 
 
 def _row(pid: str, folder: str, colour: str, created: int = 0, missing: bool = False,
@@ -462,6 +582,14 @@ def resolve(profile_id) -> dict | None:
 # ---- making and changing --------------------------------------------------------
 
 
+def _reads(path: str, text: str) -> bool:
+    try:
+        with open(path, encoding="utf-8") as fh:
+            return fh.read(len(text) + 1) == text
+    except (OSError, ValueError):
+        return False
+
+
 def _ensure_browser_dir() -> str:
     """`browser/` with its `.gitignore` (`*`: the browsing records never reach
     a repo above the workspace) and `CLAUDE.md` — each written whenever it is
@@ -472,7 +600,13 @@ def _ensure_browser_dir() -> str:
     os.makedirs(root, exist_ok=True)
     for name, text in ((".gitignore", GITIGNORE), ("CLAUDE.md", CLAUDE_MD)):
         path = os.path.join(root, name)
-        if not os.path.lexists(path):
+        if name == "CLAUDE.md" and _reads(path, _OLD_CLAUDE_MD):
+            try:
+                with open(path, "w", encoding="utf-8") as fh:
+                    fh.write(text)
+            except OSError:
+                logger.warning("browser: could not write %s", path, exc_info=True)
+        elif not os.path.lexists(path):
             try:
                 with open(path, "x", encoding="utf-8") as fh:
                     fh.write(text)
@@ -499,7 +633,7 @@ def _make(name: str, colour: str) -> dict:
 
 def ensure_default() -> dict | None:
     """The default profile, making `browser/` and "Personal" (blue, with an
-    empty `google.com` file) the first time a profile is needed — only with
+    empty `google.com` site) the first time a profile is needed — only with
     the Browser tabs switch on; None while it is off."""
     if not enabled():
         return None
@@ -676,7 +810,7 @@ def reset_store(profile_id) -> tuple[dict | None, str | None, int]:
     (D1743, SPEC BT-17): the profile's ENGINE STORE goes — every sign-in,
     cookie and bit of site data at once (the engine has no call to clear
     them by date) — through the same release path a delete uses; the
-    profile itself (folder, domain files, chats, id) stays, so its next tab
+    profile itself (folder, sites, chats, id) stays, so its next tab
     starts signed out. The page closes the profile's tabs first. When the
     engine cannot let go of the store now, the registry says `reset` and the
     next start removes it before the engine starts. `(result, error,
@@ -885,12 +1019,7 @@ def _retry_moves(live: dict[str, str]) -> None:
         reg["moves"] = keep
         _write_registry(reg)
     if carried:
-        try:
-            from fused_render import tasks_watch
-
-            tasks_watch.notify_all()
-        except Exception:  # noqa: BLE001
-            logger.debug("browser: tasks notify failed", exc_info=True)
+        _tasks_changed()
 
 
 def current_path(path: str) -> str:

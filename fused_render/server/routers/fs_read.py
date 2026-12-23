@@ -41,6 +41,7 @@ from fused_render.server import git_status
 # TTL knobs — tests reload `fused_render.server.templates`, which rebinds a
 # fresh dict there, and a by-value copy here would keep serving the orphaned
 # pre-reload cache.
+from fused_render.shell import browser_profiles, browser_sites
 from fused_render.shell import fda as shell_fda
 from fused_render.server.fs_stat import _fs_stat
 from fused_render.server.proxy import _harden_raw, _is_document_load
@@ -162,6 +163,15 @@ def api_fs_list(path: str, cursor: str | None = None):
                 "mtime": st.st_mtime,
             }
         )
+    # A browser profile's site folders say so: their menu offers the site
+    # (D1816). `.fused` in either is the app's own record, never a row.
+    at_profile = browser_profiles.enabled() and browser_profiles.is_profile_folder(path)
+    if at_profile or browser_profiles.is_site_folder(path):
+        entries = [e for e in entries if e["name"] != ".fused"]
+    if at_profile:
+        for e in entries:
+            if e["is_dir"] and browser_sites.is_site(os.path.join(path, e["name"])):
+                e["site"] = True
     names = [e["name"] for e in entries]
     ignored = _git_ignored_cached(path, names)
     # Git tinting for the row NAMES, alongside the gitignore dimming for whole

@@ -49,7 +49,7 @@ import {
   type SearchQuery,
   type SearchToken,
 } from "@platform/lib/search-query";
-import { chipSite, fieldMatches, relativeWhen, searchFields, type SearchField, type TranscriptHits } from "./tasks-lib";
+import { fieldMatches, relativeWhen, searchFields, type SearchField, type TranscriptHits } from "./tasks-lib";
 import { Highlight, useSearchQuery } from "./search-highlight";
 
 /** Typing pauses this long before a request goes out. */
@@ -371,8 +371,6 @@ export function matchReason(
   const compact = !!view.compact;
   const prints = new Set([...(compact ? CARD_PRINTS : LIST_PRINTS), ...(view.also ?? [])]);
   for (const f of view.hidden ?? []) prints.delete(f);
-  // A web chat whose site file is gone wears its profile alone (D1816).
-  if (!chipSite(task)) prints.delete("site");
   const fields = searchFields(task);
   const printed = (t: SearchToken) => fields.some((f) => prints.has(f.field) && fieldMatches(f, t));
   let shown = hit && hit.snippet ? hit : null;

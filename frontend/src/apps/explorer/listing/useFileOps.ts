@@ -50,7 +50,7 @@ import {
   type EntryMenuRows,
   type RenameBaseGuard,
 } from "@apps/explorer/lib/bar-menus";
-import { siteDeleteAsk } from "@apps/explorer/lib/browser-entries";
+import { askSiteDelete } from "@apps/explorer/lib/browser-rows";
 import { publishTopbarMenu } from "@apps/explorer/topbar-menu";
 import {
   applyFsOp,
@@ -746,8 +746,8 @@ export function useFileOps({
   // macOS Finder fallback name nothing, so those rows are recoverable through the
   // OS and not through Cmd+Z.
   //
-  // A browser site's file asks first (`siteDeleteAsk`): it holds that site's
-  // history and chat links, which its row does not say. `asked`: they said yes.
+  // A browser site asks first (`askSiteDelete`): its folder holds that site's
+  // history, chats and files, which its row does not say. `asked`: they said yes.
   const doTrash = (allRows: RowCtx[], asked = false) => {
     // As in startDelete: trashing a folder takes everything inside it, so a
     // selection that also holds rows from within that folder must not trash them
@@ -755,9 +755,12 @@ export function useFileOps({
     // a bogus failure alongside the real trash.
     const rows = pruneDescendantRows(trashFilter ? trashFilter(allRows) : allRows);
     if (!rows.length) return;
-    const ask = asked ? null : siteDeleteAsk(rows);
-    if (ask) {
-      setDialog({ kind: "confirm", ...ask, confirmLabel: "Delete", danger: true, onConfirm: () => doTrash(rows, true) });
+    const asking = asked ? null : askSiteDelete(rows);
+    if (asking) {
+      void asking.then((ask) => {
+        if (ask) setDialog({ kind: "confirm", ...ask, confirmLabel: "Delete", danger: true, onConfirm: () => doTrash(rows, true) });
+        else doTrash(rows, true);
+      });
       return;
     }
     void (async () => {

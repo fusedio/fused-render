@@ -10,6 +10,8 @@ export interface LauncherRow {
   kind?: "app" | "appfile" | "file" | "folder" | "bot" | "home" | "bots" | "canvas" | "new-canvas" | "s3" | "task" | "page" | "weburl";
   /** An `s3` row (launcher.py `_remote_row`): a folder in the bucket rather than an object. */
   is_dir?: boolean;
+  /** A browser profile's site folder (`isSiteRow`). */
+  site?: boolean;
   home?: boolean;
   /** A canvas row's Fused environment (launcher.py `_canvas_row`): the subtitle, since a prod and an unstable
    *  clone can share a name. */
@@ -173,9 +175,10 @@ export function formatAge(epochSeconds: number | null | undefined, nowMs: number
   return `${Math.floor(s / 86400)}d`;
 }
 
-/** A browser site's row (its profile's `<site>.fusedsite`): the server names it by its site only while Browser is on
- *  (launcher.py `_file_row`); off, it is a plain file. */
+/** A browser site's row: its folder in a profile, which the server marks while Browser is on (launcher.py `_file_row`;
+ *  D1816), or an old `<site>.fusedsite` file, which it then names by its site. */
 export function isSiteRow(row: LauncherRow): boolean {
+  if (row.site) return true;
   const ext = /\.fusedsite$/i;
   return row.kind === "file" && ext.test(row.path) && !!row.name && !ext.test(row.name);
 }
@@ -189,7 +192,7 @@ export function typeLabel(row: LauncherRow): string {
     case "task": return "Task";
     case "bot": return "Bot";
     case "file": return isSiteRow(row) ? "Site" : "File";
-    case "folder": return "Folder";
+    case "folder": return isSiteRow(row) ? "Site" : "Folder";
     case "s3": return "S3";
     case "page": return "Page";
     default: return "";

@@ -142,23 +142,27 @@ def test_site_lookup(client, tmp_path):
     pid = client.get("/api/browser/profiles").json()["default"]
     r = client.get("/api/browser/site", params={"profile": pid, "url": "https://www.github.com/x"})
     folder = tmp_path / "Fused" / "browser" / "Personal"
-    assert r.json() == {"key": "github.com", "path": str(folder / "github.com.fusedsite"),
-                        "exists": False}
+    assert r.json() == {"key": "github.com", "path": str(folder / "github.com"),
+                        "exists": False, "home": str(folder)}, "no site folder before its first visit"
+    client.post("/api/browser/visit", headers=H, json={"profile": pid, "url": "https://github.com/"})
+    r = client.get("/api/browser/site", params={"profile": pid, "url": "https://www.github.com/x"})
+    assert r.json()["exists"] is True and r.json()["home"] == str(folder / "github.com")
     r = client.get("/api/browser/site", params={"url": "https://google.com/"})
     assert r.json()["exists"] is True, "no profile: the default one"
+    assert r.json()["home"] == str(folder), "a search page is the profile's"
     r = client.get("/api/browser/site", params={"profile": "bp_000000000000", "url": "about:blank"})
-    assert r.json() == {"key": None, "path": None, "exists": False}
+    assert r.json() == {"key": None, "path": None, "exists": False, "home": str(folder)}
     assert client.get("/api/browser/site", params={"profile": "../x", "url": "x"}).status_code == 400
 
 
-def test_visit_and_site_file(client, tmp_path):
+def test_visit_and_site_file(client, tmp_path, monkeypatch):
     _on()
     pid = client.get("/api/browser/profiles").json()["default"]
     r = client.post("/api/browser/visit", headers=H, json={
         "profile": pid, "url": "https://en.wikipedia.org/wiki/Cat", "title": "Cat\u202e", "typed": True})
     assert r.status_code == 200
-    path = str(tmp_path / "Fused" / "browser" / "Personal" / "en.wikipedia.org.fusedsite")
-    assert r.json() == {"site": {"key": "en.wikipedia.org", "path": path}}
+    path = str(tmp_path / "Fused" / "browser" / "Personal" / "en.wikipedia.org")
+    assert r.json() == {"site": {"key": "en.wikipedia.org", "path": path}, "home": path}
     r = client.get("/api/browser/site-file", params={"path": path})
     body = r.json()
     # The file's title names the site (a deep page never does); the page's
@@ -166,12 +170,17 @@ def test_visit_and_site_file(client, tmp_path):
     assert body["site"] == "en.wikipedia.org" and body["title"] == "en.wikipedia.org"
     assert body["visits"][0]["title"] == "Cat"
     assert body["profile"] == {"id": pid, "name": "Personal", "colour": "blue"}
+    assert (body["chat_count"], body["files"]) == (0, False)
+    open(os.path.join(path, "notes.md"), "w").close()
+    monkeypatch.setattr(sites, "chat_count", lambda p: 2)
+    body = client.get("/api/browser/site-file", params={"path": path}).json()
+    assert (body["chat_count"], body["files"]) == (2, True)
     assert client.post("/api/browser/visit", headers=H,
                        json={"profile": pid, "url": "about:blank"}).json() == {"site": None}
     assert client.post("/api/browser/visit", headers=H, json={"profile": pid}).status_code == 400
     assert client.post("/api/browser/visit", headers=H,
                        json={"url": "https://a.com/", "chat": "../x"}).status_code == 400
-    # site-file reads .fusedsite files only
+    # site-file reads site folders and old site files only
     assert client.get("/api/browser/site-file", params={"path": "/etc/passwd"}).status_code == 404
     loose = tmp_path / "copy.fusedsite"
     loose.write_text("{broken")
@@ -186,11 +195,13 @@ def test_chat_attach_visit_and_record(client, tmp_path):
     r = client.post("/api/browser/chat/attach", headers=H,
                     json={"session": "sess-1", "profile": pid, "url": "https://www.google.com/"})
     assert r.status_code == 200
-    assert r.json() == {"origin": {"path": str(folder / "google.com.fusedsite"), "provisional": True}}
+    assert r.json() == {"origin": {"path": str(folder), "site": None}}
     r = client.post("/api/browser/visit", headers=H, json={
         "profile": pid, "url": "https://fused.io/", "title": "Fused", "chat": "sess-1"})
-    assert r.json()["origin"] == {"path": str(folder / "fused.io.fusedsite"), "provisional": False,
-                                  "changed": True}
+    assert r.json()["chat"] is True and r.json()["home"] == str(folder / "fused.io")
+    r = client.post("/api/browser/chat/attach", headers=H, json={
+        "session": "sess-2", "profile": pid, "url": "https://fused.io/", "folder": str(folder / "fused.io")})
+    assert r.json() == {"origin": {"path": str(folder / "fused.io"), "site": "fused.io"}}
     rec = client.get("/api/browser/chat", params={"session": "sess-1"}).json()
     assert rec["profile"] == pid and rec["last_url"] == "https://fused.io/"
     assert rec["sites"] == ["google.com", "fused.io"]

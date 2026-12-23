@@ -8,6 +8,7 @@ import pytest
 
 from fused_render import app_git, app_listing, lan, share_file, tasks_store
 from fused_render.shell import browser_profiles as bp
+from fused_render.shell import browser_sites as sites
 from fused_render.shell import prefs
 
 
@@ -30,10 +31,11 @@ def _browser(tmp_path):
 def test_lan_never_serves_browser(tmp_path):
     row = bp.ensure_default()
     roots = [str(tmp_path / "Fused"), row["path"]]
-    site = os.path.join(row["path"], "google.com.fusedsite")
-    assert not lan._inside_root(site, roots)
-    assert not lan._inside_root(row["path"], roots)
-    assert not lan._inside_root(str(_browser(tmp_path)), roots)
+    site = os.path.join(row["path"], "google.com")
+    in_site = os.path.join(site, "notes.md")
+    open(in_site, "w").write("x")
+    for path in (site, in_site, sites.record_path(site), row["path"], str(_browser(tmp_path))):
+        assert not lan._inside_root(path, roots + [site])
     assert not lan._inside_root(str(tmp_path / "Fused" / "BROWSER" / "Personal"), roots)
     (tmp_path / "Fused" / "local").mkdir()
     assert lan._inside_root(str(tmp_path / "Fused" / "local"), roots)
@@ -46,7 +48,9 @@ def test_share_refuses_site_files_and_profile_folders(tmp_path):
     open(note, "w").write("x")
     loose = str(tmp_path / "Fused" / "copy.fusedsite")
     open(loose, "w").write("{}")
-    for path in (os.path.join(row["path"], "google.com.fusedsite"), note, loose):
+    in_site = os.path.join(row["path"], "google.com", "page.html")
+    open(in_site, "w").write("<p>")
+    for path in (os.path.join(row["path"], "google.com", ".fused", "site.json"), in_site, note, loose):
         abspath, refusal = share_file._resolve_path(path)
         assert abspath is None and refusal == "browser profile files cannot be shared"
     ok = str(tmp_path / "Fused" / "page.html")
@@ -58,7 +62,10 @@ def test_app_git_and_discovery_skip_browser(tmp_path):
     row = bp.ensure_default()
     tagged = '<html><head><meta name="fused-app" /></head><body>hi</body></html>'
     open(os.path.join(row["path"], "index.html"), "w").write(tagged)
+    in_site = os.path.join(row["path"], "google.com", "index.html")
+    open(in_site, "w").write(tagged)
     assert app_git.app_dir_for(row["path"]) is None
+    assert app_git.app_dir_for(in_site) is None
     assert app_git.app_dir_for(os.path.join(row["path"], "index.html")) is None
     app = tmp_path / "Fused" / "local" / "demo"
     app.mkdir(parents=True)
@@ -110,10 +117,13 @@ def test_switch_off_still_keeps_a_left_profile_folder_private(tmp_path):
     row = bp.ensure_default()
     note = os.path.join(row["path"], "notes.md")
     open(note, "w").write("x")
+    site = os.path.join(row["path"], "google.com")
     prefs.write_pref("browser_enabled", False)
     roots = [str(tmp_path / "Fused")]
     assert not lan._inside_root(note, roots)
     assert not lan._inside_root(row["path"], roots)
+    assert not lan._inside_root(site, roots)
+    assert share_file._resolve_path(sites.record_path(site))[0] is None
     assert share_file._resolve_path(note)[0] is None
     plain = _own_browser_app(tmp_path) / "notes.md"
     assert lan._inside_root(str(plain), roots)

@@ -66,7 +66,7 @@ def rewrite_stores(old_root: str, new_root: str) -> bool:
 
 def _rewrite_browser(old_root: str, new_root: str) -> None:
     """A browser profile folder renamed or moved (D1741 / D1742): the profile
-    registry's path and every web chat's origin domain file follow it."""
+    registry's path and every web chat's home follow it."""
     from fused_render.shell import browser_profiles, browser_sites
 
     browser_profiles.rewrite_paths(old_root, new_root)

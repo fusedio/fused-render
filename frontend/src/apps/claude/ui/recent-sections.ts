@@ -4,7 +4,7 @@
 // the order are the Tasks page's (`groupRows`, `sortForList`), not a second set.
 import type { Task } from "@platform/lib/api";
 import type { ProfilesState } from "@platform/lib/browser-profiles";
-import { isSiteFile, maybeProfileDir, profileFace, siteLabel, siteOfPath } from "@platform/lib/web-chat";
+import { maybeProfileDir, profileFace } from "@platform/lib/web-chat";
 import { splitHome, type HomeSplit } from "@shell/claude-rail/claude-rail-lib";
 import { activityAt, basename, boardLane, groupRows, inFlight, sortForList, taskColumn } from "@shell/tasks-lib";
 import { paneSlashes, taskBelowPane, taskInPane, trimSlash } from "./list-rows";
@@ -28,9 +28,9 @@ export interface RecentSection {
    *  for a direct child and inside a browser profile. A web site seen from
    *  outside its profile: the profile's name. */
   path: string;
-  /** `project` only: the folder, in full (a web site's: its site file). */
+  /** `project` only: the folder, in full (a web site's too). */
   folder: string;
-  /** Inside a browser profile: the place in names (`Personal/github.com`),
+  /** Inside a browser profile: the place in names (`Personal / github.com`),
    *  which stands in for the path wherever one would be printed. */
   place: string | null;
   /** In the order given (the List's). */
@@ -60,29 +60,13 @@ function profileAt(dir: string, task: Task | undefined, s: ProfilesState): { dir
   return null;
 }
 
-/** A web chat still on the search page it began on: no site's yet, so its
- *  profile's own (`web.provisional`; google.com on a row without those facts). */
-function onSearchPage(t: Task): boolean {
-  const site = siteOfPath(t.target);
-  return site !== null && (t.web ? t.web.provisional : site === "google.com");
-}
-
-/** THE SITE A WEB CHAT IS FILED UNDER: its origin site file, directly inside
- *  its profile folder, read as that chat's project. Null, so the profile's own:
- *  a chat with no site, or one still on its search page. */
-function siteProject(t: Task): string | null {
-  const target = trimSlash(t.target || "");
-  if (!isSiteFile(target) || target.slice(0, target.lastIndexOf("/")) !== trimSlash(t.project || "")) return null;
-  return onSearchPage(t) ? null : target;
-}
-
 /**
  * The list's sections, top to bottom, or null when `pane` is no folder and has
  * no split: one plain list, as ever. `rows` are in the List's order
  * (`sortForList`) and stay in it inside each section, so a section reads
  * status first, then newest; the projects are ordered by their top rows under
  * that same sort, ties by name. A row's project is `task.project`, a web chat's
- * its site (`siteProject`); each row is in one section, the archived ones last
+ * its site's folder (D1816); each row is in one section, the archived ones last
  * as the List has them. Empty sections are not returned.
  */
 export function recentSections(
@@ -93,7 +77,7 @@ export function recentSections(
   profiles: ProfilesState = NO_PROFILES,
 ): RecentSection[] | null {
   // On the search site's own tab too, a chat still on that page is the profile's.
-  const ours = split ? splitHome(rows, split).ours.filter((t) => !onSearchPage(t)) : [];
+  const ours = split ? splitHome(rows, split).ours : [];
   const inOurs = new Set(ours);
   const at = trimSlash(split?.wide ?? pane ?? "");
   if (!at) return null;
@@ -102,16 +86,10 @@ export function recentSections(
   if (!split && !rows.some((t) => trimSlash(t.project || "") === at || taskBelowPane(t, at))) return null;
 
   const own: Task[] = [];
-  // The rows as `groupRows` files them: a web chat stands in with its site for
-  // a project, and `real` gives its own row back.
   const below: Task[] = [];
-  const real = new Map<Task, Task>();
   for (const t of rows) {
     if (inOurs.has(t)) continue;
-    const site = siteProject(t);
-    const filed = site ? { ...t, project: site } : t;
-    if (site) real.set(filed, t);
-    if (taskBelowPane(filed, at) && (site || !taskInPane(t, at))) below.push(filed);
+    if (taskBelowPane(t, at) && !taskInPane(t, at)) below.push(t);
     // A row of neither this folder nor one below it (a sibling that only shares the prefix) is in no section.
     else if (taskInPane(t, at)) own.push(t);
   }
@@ -142,10 +120,10 @@ export function recentSections(
       key: `project:${folder}`,
       kind: "project",
       label: profile && !rest ? profile.name : g.label,
-      path: profile ? (isSiteFile(folder) && profile.dir !== at ? profile.name : "") : folder.slice(at === "/" ? 0 : at.length, folder.lastIndexOf("/")),
+      path: profile ? (rest && !(at + "/").startsWith(profile.dir + "/") ? profile.name : "") : folder.slice(at === "/" ? 0 : at.length, folder.lastIndexOf("/")),
       folder: paneSlashes(g.folder ?? g.key),
-      place: profile ? profile.name + rest.split("/").map(siteLabel).join("/") : null,
-      rows: g.rows.map((t) => real.get(t) ?? t),
+      place: profile ? profile.name + rest.split("/").join(" / ") : null,
+      rows: g.rows,
       startsOpen: g.rows.some(
         (t) =>
           taskColumn(t) !== "archived" &&

@@ -1,17 +1,17 @@
 """Per-profile browser history and address-field picks (D1743, SPEC §58 BT-17).
 
 While browser profiles are live (D1741 / BT-15) a profile's history is not a
-file of its own: it is the `visits` its domain files already hold
-(`browser_sites`, D1742 / BT-16), one file per site. What the address field
-ranks on, and what the History page lists, is read from those files through
+file of its own: it is the `visits` its site records already hold
+(`browser_sites`, D1816 / BT-16), one folder per site. What the address field
+ranks on, and what the History page lists, is read from those records through
 an in-memory INDEX per profile folder, built lazily and never stale:
 
-* every domain-file write through `browser_sites` bumps its write count, and
+* every site-record write through `browser_sites` bumps its write count, and
   the index's stamp carries that count;
-* the stamp also carries the folder's own mtime, which every atomic write,
-  a file deleted or renamed in Finder, or a new file changes — so a site file
-  deleted by hand drops out of the suggestions at the next read;
-* a rebuild re-reads only the files whose (mtime, size) moved.
+* the stamp also carries the folder's own mtime, which a site folder made,
+  renamed or deleted in Finder changes — so a site deleted by hand drops out
+  of the suggestions at the next read;
+* a rebuild re-reads only the records whose (mtime, size) moved.
 
 The learned picks ("gi" → GitHub) of a profile live in
 `<Profile>/.fused/shortcuts.json`, same shape, rules and caps as the global
@@ -71,7 +71,7 @@ def index(folder: str) -> list[dict]:
         for row in sites.list_sites(folder):
             path = row["path"]
             try:
-                st = os.stat(path)
+                st = os.stat(sites.record_path(path))
             except OSError:
                 continue
             key = (st.st_mtime_ns, st.st_size)
@@ -207,7 +207,7 @@ def _drop_shortcuts(folder: str, keep) -> int:
 
 
 def _settle(data: dict) -> None:
-    """A domain file's summary after visits went: its last page is the
+    """A site record's summary after visits went: its last page is the
     newest left, its title the site's name from what is left
     (`browser_sites.front_title`, D1742); none left: empty, titled with the
     site key."""
@@ -225,18 +225,17 @@ def _settle(data: dict) -> None:
 
 
 def _save_or_drop(path: str, data: dict) -> None:
-    """A file left with no visits and no chats goes; else it is rewritten
-    (its chats kept as they are)."""
-    if not data["visits"] and not data["chats"]:
-        sites.remove_file(path)
-    else:
+    """A site left with no visits, no chats and nothing else in its folder
+    goes (`sites.remove_file`); else its record is rewritten (its chats kept
+    as they are)."""
+    if data["visits"] or data["chats"] or not sites.remove_file(path):
         _settle(data)
         sites.write_file(path, data)
 
 
 def forget(folder: str, url: str) -> bool:
     """Shift+Delete on a suggestion, or Delete on the History page: the page
-    leaves its site's file (the file too when nothing else is in it) and
+    leaves its site's record (the site too when nothing else is in it) and
     every pick that leads to it. True when anything went."""
     forms = {u for u in (sites.clean_url(url), bh.clean_url(url)) if u}
     if not forms:
@@ -261,9 +260,9 @@ def forget(folder: str, url: str) -> bool:
 
 def clear(folder: str, since: float | None = None) -> int:
     """Clear browsing history: every visit last seen at or after `since`
-    (all of them when None) leaves its file, and so does every pick made
-    since then. A file left with no visits and no chats is deleted; one
-    that holds chats keeps them. Answers how many visits went.
+    (all of them when None) leaves its record, and so does every pick made
+    since then. A site left with nothing is deleted; one that holds chats or
+    files keeps them. Answers how many visits went.
 
     A visit is kept per page, not per load: a page seen yesterday and again
     within the range goes whole (its older loads are not kept apart)."""
@@ -297,7 +296,7 @@ def migrated_path() -> str:
 def migrate_global(folder: str, now: float | None = None) -> bool:
     """Once, when profiles first go live: the old global history
     (`browser-history.json`) folds into profile `folder` (the default one,
-    "Personal") — its visits into that profile's domain files, its picks
+    "Personal") — its visits into that profile's site records, its picks
     into its picks — and the old file is renamed `….migrated`. Safe to run
     twice: a page or pick already there keeps the larger count and the newer
     time, never the sum. False when there was nothing to move or a write
@@ -317,7 +316,7 @@ def migrate_global(folder: str, now: float | None = None) -> bool:
     with sites._LOCK:
         for key, visits in groups.items():
             path = sites.site_path(folder, key)
-            cur = sites.read_file(path) if os.path.isfile(path) else sites.empty_file(key, now)
+            cur = sites.read_file(path) if sites.is_site(path) else sites.empty_file(key, now)
             by_url = {v["url"]: v for v in cur["visits"]}
             for v in visits:
                 title = sites.clean_text(v["title"], sites.MAX_TITLE)

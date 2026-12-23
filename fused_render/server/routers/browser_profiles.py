@@ -1,7 +1,7 @@
-"""Browser profiles and domain files over HTTP (D1741 / D1742, SPEC BT-15 / BT-16).
+"""Browser profiles and site folders over HTTP (D1741 / D1742, SPEC BT-15 / BT-16).
 
 The HTTP skin over `shell/browser_profiles` (which folder is which profile,
-the engine stores) and `shell/browser_sites` (domain files, the chats on web
+the engine stores) and `shell/browser_sites` (site folders, the chats on web
 tabs). Writes need the usual `X-Fused: 1` header and answer 409 while the
 Browser tabs switch is off — nothing about profiles is made then. The page
 never sends a store path and never computes a site key: it sends ids and
@@ -198,30 +198,37 @@ def api_browser_profile_reset_store(profile_id: str, x_fused: str | None = Heade
 
 @router.get("/api/browser/site")
 def api_browser_site(profile: str = "", url: str = ""):
+    """`path`: the site's folder (`exists`: is it there yet); `home`: where a
+    chat started on `url` works, and so the tab's place (`sites.chat_home`)."""
     row, err = _profile_arg(profile)
     if err is not None:
         return err
     key = sites.site_key(url)
     if key is None:
-        return {"key": None, "path": None, "exists": False}
+        return {"key": None, "path": None, "exists": False, "home": row["path"]}
     path = sites.site_path(row["path"], key)
-    return {"key": key, "path": path, "exists": os.path.isfile(path)}
+    return {"key": key, "path": path, "exists": sites.is_site(path),
+            "home": sites.chat_home(row["path"], url)}
 
 
 @router.get("/api/browser/site-file")
 def api_browser_site_file(path: str = ""):
-    if (not path or not os.path.isabs(path) or not path.lower().endswith(sites.EXT)
-            or not os.path.isfile(path)):
-        return _error("Not a site file.", 404)
+    """The record of a site folder, or of an old site file (D1816). A folder's
+    also says what goes with it: `chat_count`, `files`."""
+    if not path or not os.path.isabs(path) or not (
+            profiles.is_site_folder(path)
+            or (path.lower().endswith(sites.EXT) and os.path.isfile(path))):
+        return _error("Not a web site.", 404)
     data = sites.read_file(path)
-    folder = os.path.dirname(os.path.abspath(path))
+    at = profiles.profile_at(path)
     owner = None
-    if os.path.dirname(folder) == profiles.browser_dir():
-        marker = profiles.read_marker(folder)
-        if marker is not None:
-            owner = {"id": marker["id"], "name": os.path.basename(folder),
-                     "colour": marker["colour"]}
-    return {**data, "profile": owner}
+    if at is not None:
+        folder, marker = at
+        owner = {"id": marker["id"], "name": os.path.basename(folder),
+                 "colour": marker["colour"]}
+    held = ({} if path.endswith(sites.EXT)
+            else {"chat_count": sites.chat_count(path), "files": sites.has_files(path)})
+    return {**data, "profile": owner, **held}
 
 
 @router.post("/api/browser/visit")
@@ -246,7 +253,7 @@ def api_browser_visit(body: dict = Body(...), x_fused: str | None = Header(defau
     profiles.set_last_used(row["id"])
     if result is None:
         return {"site": None}
-    if "origin" in result:
+    if "chat" in result:
         tasks_watch.notify({chat})
     return result
 
@@ -265,7 +272,9 @@ def api_browser_chat_attach(body: dict = Body(...), x_fused: str | None = Header
     row, err = _profile_arg(body.get("profile"))
     if err is not None:
         return err
-    result = sites.attach(session, row, body.get("url"))
+    folder = body.get("folder")
+    result = sites.attach(session, row, body.get("url"),
+                          folder=folder if isinstance(folder, str) else None)
     if result is None:
         return _error("The profile folder is not there.", 409)
     tasks_watch.notify({session})

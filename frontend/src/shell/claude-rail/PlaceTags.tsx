@@ -37,7 +37,7 @@ import { CanvasIcon, nodeTypeIcon } from "@platform/ui/NodeTypeIcons";
 import { gitDoorTitle, gitPullCount, gitPushCount } from "@shell/git-dock-lib";
 import type { RailGitRepo, TaskWeb } from "@platform/lib/api";
 import { profileHue } from "@shell/workspace/browser/ProfileAvatar";
-import { isSiteFile, useProfileFace, type ProfileFace } from "@platform/lib/web-chat";
+import { useProfileFace, webPlaceWords, type ProfileFace } from "@platform/lib/web-chat";
 import { placeRoot, placeTags, webChatHref, type PlaceTag, type RailPlace, type RailScope } from "./claude-rail-lib";
 import { midSplit, SITE_CUT_FROM } from "@platform/lib/mid-split";
 
@@ -106,12 +106,6 @@ function whereIcon(tag: PlaceTag) {
   return null;
 }
 
-/** A tag's kind as its class: a web chat's site is `is-site`, in the profile
- *  half's own face — a site is no file (D1816). */
-function kindClass(tag: PlaceTag): string {
-  return tag.kind === "file" && isSiteFile(tag.file) ? "is-site" : `is-${tag.kind}`;
-}
-
 export { midSplit, SITE_CUT_FROM };
 
 /** A name that, short of room, ellipsises in its middle (`midSplit`; not
@@ -157,7 +151,9 @@ export function PlaceTags({ scope, at, pageRoot, onSelectNode, sessionId, onNavi
   // A web place's hints say the profile and the site, never their paths.
   const all = placeTags(scope, at, { pageRoot, here, sessionId: sessionId ?? null, webHref }).map((t) => {
     if (!face) return t;
-    const words = t.kind === "place" ? face.name : `${face.name} / ${t.label}`;
+    // (A file's tag stands after its folder: a site's, or the profile's.)
+    const at_ = at.kind === "folder" && scope.kind !== "site" ? (webPlaceWords(at.dir) ?? face.name) : face.name;
+    const words = t.kind === "place" ? at_ : `${at_} / ${t.label}`;
     return { ...t, path: words, door: t.door && !t.door.web ? { ...t.door, title: `Open ${words}` } : t.door };
   });
   const dot = face ? <ProfileDot face={face} /> : null;
@@ -224,7 +220,7 @@ export function PlaceTags({ scope, at, pageRoot, onSelectNode, sessionId, onNavi
               /
             </span>
             {icon}
-            <span className={`place-tag-leaf ${kindClass(leaf)}`}>
+            <span className={`place-tag-leaf is-${leaf.kind}`}>
               <MidName name={leaf.label} {...(web ? { cutFrom: SITE_CUT_FROM } : {})} />
             </span>
           </>
@@ -256,7 +252,7 @@ export function PlaceTags({ scope, at, pageRoot, onSelectNode, sessionId, onNavi
     <span className={"place-tags" + (part ? ` is-${part}` : "")} role="group" aria-label="Where this chat lives">
       {tags.map((tag, i) => {
         const icon = part === "where" ? whereIcon(tag) : null;
-        const cls = `place-tag ${kindClass(tag)}` + (tag.door ? " is-door" : "") + (icon ? " has-icon" : "");
+        const cls = `place-tag is-${tag.kind}` + (tag.door ? " is-door" : "") + (icon ? " has-icon" : "");
         const face = icon ? (
           <>
             {icon}

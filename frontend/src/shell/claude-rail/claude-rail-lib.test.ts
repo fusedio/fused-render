@@ -9,6 +9,9 @@ import { sortForList } from "@shell/tasks-lib";
 import { canvasPagePath as canvasPagePathFor } from "@apps/canvases/api";
 import { urlForFsPath } from "@platform/lib/router";
 import {
+  standsInProfile,
+  railTabKey,
+  webProfileDir,
   standsOn,
   switchToneOf,
   homeTask,
@@ -1357,12 +1360,12 @@ describe("switchToneOf (D1698)", () => {
   });
 });
 
-// CHATS ON WEB TABS (D1742, SPEC BT-16): a web chat's place is its profile
-// folder, its where its domain file — named by the site key — and every door
-// it has opens its tab (`/browser` on the last page, in its profile, attached).
+// CHATS ON WEB TABS (D1742, D1816, SPEC BT-16): a web chat's place is its
+// site's folder, named after its profile, and every door it has opens its tab
+// (`/browser` on the last page, in its profile, attached).
 describe("web chats", () => {
   const work = "/ws/browser/Work";
-  const origin = `${work}/en.wikipedia.org.fusedsite`;
+  const site = `${work}/en.wikipedia.org`;
   const web = {
     profile: "bp_000000000002",
     profile_name: "Work",
@@ -1370,9 +1373,9 @@ describe("web chats", () => {
     site: "en.wikipedia.org",
     last_url: "https://search.yahoo.com/search?p=cats",
     sites: ["en.wikipedia.org", "search.yahoo.com"],
-    provisional: false,
   };
-  const t = { canvas: null, target: origin, project: work, session_id: "s-1", web };
+  const t = { canvas: null, target: site, project: site, session_id: "s-1", web };
+  const own = { ...t, target: work, project: work, web: { ...web, site: null } };
   const tab = browserTabHref(web.last_url, web.profile, "s-1");
 
   function browserTabHref(url: string | null, profile: string, chat: string): string {
@@ -1382,145 +1385,83 @@ describe("web chats", () => {
   it("opens the chat's tab on its last page, in its profile, attached", () => {
     expect(webChatHref(t)).toBe(tab);
     expect(placeTabHref(t)).toBe(tab);
-    // Blank last page: the tab opens blank, still attached.
+    // Blank last page: the tab opens on the start page, still attached.
     expect(webChatHref({ ...t, web: { ...web, last_url: "" } })).toBe(browserTabHref("https://www.google.com/", web.profile, "s-1") + "&start=1");
     // Not a web chat, or no session yet: no tab of its own.
     expect(webChatHref({ session_id: "s-1", web: null })).toBeNull();
     expect(webChatHref({ session_id: "", web })).toBeNull();
-    expect(placeTabHref({ ...t, web: null })).toBe(urlForFsPath(origin));
+    expect(placeTabHref({ ...t, web: null })).toBe(urlForFsPath(site));
   });
 
-  it("names the site without its extension, and the profile by its folder", () => {
+  it("is named by its profile and its site; the profile's own chat by the profile", () => {
     const at = ownPlace(t);
-    expect(at).toEqual({ kind: "folder", dir: work, word: "Folder" });
+    expect(at).toEqual({ kind: "folder", dir: site, word: "Folder" });
     const scope = railScope(t, at);
-    expect(scope).toEqual({ kind: "file", name: "en.wikipedia.org", file: origin });
+    expect(scope).toEqual({ kind: "site", name: "en.wikipedia.org" });
+    expect(hasWhereTag(scope, at)).toBe(true);
     const tags = placeTags(scope, at, { pageRoot: null, here: false, sessionId: "s-1", webHref: tab });
-    expect(tags.map((x) => x.label)).toEqual(["Work", "en.wikipedia.org"]);
+    expect(tags.map((x) => [x.label, x.kind])).toEqual([["Work", "place"], ["en.wikipedia.org", "site"]]);
     expect(tags.map((x) => x.door?.href)).toEqual([tab, tab]);
     expect(tags.every((x) => x.door?.web)).toBe(true);
     expect(placeLabel(t)).toBe("Work / en.wikipedia.org");
+    expect(webProfileDir(scope, at, true)).toBe(work);
+
+    const whole = railScope(own, ownPlace(own));
+    expect(whole).toEqual({ kind: "whole", word: "Folder" });
+    expect(placeTags(whole, ownPlace(own), { pageRoot: null, here: false, sessionId: "s-1", webHref: tab }).map((x) => x.label)).toEqual(["Work"]);
+    expect(placeLabel(own)).toBe("Work");
+    expect(webProfileDir(whole, ownPlace(own), true)).toBe(work);
   });
 
-  it("on a tab of its profile the profile tag goes nowhere; the site still opens its tab", () => {
+  it("stands on any tab of its profile: the profile tag goes nowhere there, the site opens its tab", () => {
     const at = ownPlace(t);
-    const tags = placeTags(railScope(t, at), at, { pageRoot: `folder:${work}`, here: false, sessionId: "s-1", webHref: tab });
-    expect(tags[0]!.door).toBeNull();
-    expect(tags[1]!.door?.href).toBe(tab);
-    // Standing: any tab of the same profile (its place is the profile folder,
-    // whichever site it is on).
-    expect(standsOn(at, placeRoot({ kind: "folder", dir: work, file: `${work}/github.com.fusedsite` }))).toBe(true);
-    expect(standsOn(at, placeRoot({ kind: "folder", dir: "/ws/browser/Personal" }))).toBe(false);
+    for (const pageRoot of [`folder:${work}`, `folder:${work}/github.com`, `folder:${site}`]) {
+      expect(standsInProfile(work, pageRoot)).toBe(true);
+      const tags = placeTags(railScope(t, at), at, { pageRoot, here: false, sessionId: "s-1", webHref: tab });
+      expect(tags[0]!.door).toBeNull();
+      expect(tags[1]!.door?.href).toBe(tab);
+    }
+    expect(standsInProfile(work, "folder:/ws/browser/Workshop")).toBe(false);
+    expect(standsInProfile(work, null)).toBe(false);
   });
 
-  it("a web tab's panel home: this site's chats first, then the profile's", () => {
-    const split = homeSplit({ kind: "folder", dir: work, file: origin })!;
-    expect(split).toMatchObject({ wide: work, ours: "en.wikipedia.org", rest: "Work" });
-    const other = { canvas: null, target: `${work}/github.com.fusedsite`, project: work };
-    const folderChat = { canvas: null, target: work, project: work };
-    const cut = splitHome([other, t, folderChat], split);
-    expect(cut.ours).toEqual([t]);
-    expect(cut.rest).toEqual([other, folderChat]);
-  });
-
-  it("a site file arriving as the place itself (at.file) never prints .fusedsite", () => {
-    const at = { kind: "file" as const, file: origin, dir: work };
-    const whole = railScope(t, at);
-    expect(whole).toEqual({ kind: "whole", word: "File" });
-    const tags = placeTags(whole, at, { pageRoot: null, here: false, sessionId: "s-1" });
-    expect(tags.map((x) => x.label)).toEqual(["en.wikipedia.org"]);
-    expect(tags[0]!.door?.title).toBe(`Open ${work}/en.wikipedia.org`);
-    expect(chipLabel(whole, at)).toBe("en.wikipedia.org");
-    expect(chipPath(whole, at)).toBe(`${work}/en.wikipedia.org`);
-    expect(chipDoor(whole, at, null)?.title).toBe(`Open ${work}/en.wikipedia.org`);
-    // A site file under a folder place: the where tag, its caption and door.
-    const folder = { kind: "folder" as const, dir: work, word: "Folder" };
-    const under = railScope(t, folder);
-    expect(chipLabel(under, folder)).toBe("en.wikipedia.org");
-    expect(chipPath(under, folder)).toBe(`${work}/en.wikipedia.org`);
-    expect(chipDoor(under, folder, null)?.title).toBe(`Open ${work}/en.wikipedia.org`);
-    const plain = placeTags(under, folder, { pageRoot: null, here: false, sessionId: "s-1" });
-    expect(plain.map((x) => x.label)).toEqual(["Work", "en.wikipedia.org"]);
-    expect(JSON.stringify(plain.map((x) => [x.label, x.door?.title]))).not.toContain(".fusedsite");
+  it("an old site file as the place itself (at.file) never prints .fusedsite", () => {
+    const at = { kind: "file" as const, file: `${work}/x.com.fusedsite`, dir: work };
+    const tags = placeTags({ kind: "whole", word: "File" }, at, { pageRoot: null, here: false });
+    expect(tags.map((x) => x.label)).toEqual(["x.com"]);
+    expect(chipPath({ kind: "whole", word: "File" }, at)).toBe(`${work}/x.com`);
   });
 });
 
-describe("a browser tab's site is its own folder on the rail (D1816)", () => {
+describe("a browser tab stands on its site's folder (D1816)", () => {
   const profile = "/ws/browser/Personal";
-  const file = (site: string, dir = profile) => `${dir}/${site}.fusedsite`;
-  const chat = (key: string, site: string | null, dir = profile, over: Partial<Task> = {}) =>
-    pulse(task({ key, project: dir, target: site ? file(site, dir) : dir, ...over }));
-  const tab = (site: string | null, sid: string | null = null, dir = profile): RailPlace => ({
-    kind: "folder",
-    dir,
-    file: site && file(site, dir),
-    web: { chat: sid },
-  });
-  const rows = [
-    chat("reddit", "reddit.com"),
-    chat("github", "github.com"),
-    chat("search", "google.com"),
-    chat("folder", null),
-    chat("work", "reddit.com", "/ws/browser/Work"),
-  ];
+  const chat = (key: string, dir: string, over: Partial<Task> = {}) => pulse(task({ key, project: dir, target: dir, ...over }));
+  const at = (dir: string, sid: string | null = null): RailPlace => ({ kind: "folder", dir, chat: sid, sessionless: true });
+  const reddit = `${profile}/reddit.com`;
+  const github = `${profile}/github.com`;
+  const rows = [chat("reddit", reddit), chat("github", github), chat("own", profile), chat("work", "/ws/browser/Work/reddit.com")];
   const drawn = (place: RailPlace, others: RailPlace[] = []) =>
-    railRows(rows, new Map(), { ...place, sessionless: true }, Date.now(), others).map((s) => [s.pulse.key, !!s.off]);
+    railRows(rows, new Map(), place, Date.now(), others).map((s) => [s.pulse.key, !!s.off]);
 
-  it("lists its site's chats alone, the same host in another profile apart", () => {
-    expect(drawn(tab("reddit.com")).sort()).toEqual([["folder", false], ["reddit", false]]);
-    expect(drawn(tab("reddit.com", null, "/ws/browser/Work"))).toEqual([["work", false]]);
+  it("lists that folder's chats, as any folder's rail does", () => {
+    expect(drawn(at(reddit))).toEqual([["reddit", false]]);
+    expect(drawn(at(profile))).toEqual([["own", false]]);
   });
 
-  it("the attached chat stays, whichever site it started on", () => {
-    expect(drawn(tab("reddit.com", "s-github")).map(([k]) => k).sort()).toEqual(["folder", "github", "reddit"]);
-    expect(onRail(chat("github", "github.com", profile, { status: "archived" }), tab("reddit.com", "s-github"))).toBe(false);
+  it("the attached chat stays, whichever folder it lives in, unless archived", () => {
+    expect(drawn(at(reddit, "s-github")).map(([k]) => k).sort()).toEqual(["github", "reddit"]);
+    expect(onRail(chat("github", github, { status: "archived" }), at(reddit, "s-github"))).toBe(false);
   });
 
-  it("a blank tab lists no site's chats", () => {
-    expect(drawn(tab(null))).toEqual([["folder", false]]);
+  it("an inactive tab adds its folder's and its attached chat, faded, none twice, each under its own place", () => {
+    const seats = railRows(rows, new Map(), at(reddit), Date.now(), [at(github, "s-work"), at(reddit, "s-own")]);
+    expect(seats.map((s) => [s.pulse.key, !!s.off])).toEqual([["reddit", false], ["github", true], ["own", true], ["work", true]]);
+    expect(seats.find((s) => s.pulse.key === "work")?.at).toMatchObject({ kind: "folder", dir: "/ws/browser/Work/reddit.com" });
   });
 
-  it("the tab on screen keeps what was made on it: drafts, waiting tasks and chats on the profile folder itself", () => {
-    const draft = task({ key: "draft:1", kind: "draft", status: "upcoming", session_id: "", project: profile, target: profile } as Partial<Task> & { key: string });
-    const queued = pulse(task({ key: "pending:1", status: "queued", session_id: "", project: profile, target: `${profile}/` }));
-    const elsewhere = pulse(task({ key: "pending:2", status: "queued", session_id: "", project: "/me/code", target: "/me/code" }));
-    const keys = (place: RailPlace, others: RailPlace[] = []) =>
-      railRows([...rows, queued, elsewhere], new Map([["draft:1", draft]]), { ...place, sessionless: true }, Date.now(), others.map((o) => ({ ...o, sessionless: true })))
-        .map((s) => s.pulse.key)
-        .sort();
-    expect(keys(tab("reddit.com"))).toEqual(["draft:1", "folder", "pending:1", "reddit"]);
-    // Not an inactive tab's, and not another profile's.
-    expect(keys({ kind: "folder", dir: "/elsewhere" }, [tab("reddit.com")])).toEqual(["reddit"]);
-    expect(keys(tab("reddit.com", null, "/ws/browser/Work"))).toEqual(["work"]);
-  });
-
-  it("a web chat whose site file is gone stays off a site's rail", () => {
-    const gone = chat("gone", null, profile, { web: { profile: "bp_1", site: "x.com" } as unknown as Task["web"] });
-    expect(railRows([gone], new Map(), tab("reddit.com"))).toEqual([]);
-  });
-
-  it("an inactive browser tab adds its own site's chats, faded, and none twice", () => {
-    expect(drawn(tab("reddit.com"), [tab("github.com"), tab("reddit.com", "s-search")])).toEqual([
-      ["reddit", false],
-      ["folder", false],
-      ["github", true],
-      ["search", true],
-    ]);
-    expect(drawn({ kind: "folder", dir: "/elsewhere" }, [tab("github.com")])).toEqual([["github", true]]);
-  });
-
-  it("an attached chat of another place names its own place, not the tab's", () => {
-    const seats = railRows(rows, new Map(), { kind: "folder", dir: "/elsewhere" }, Date.now(), [tab("github.com", "s-work")]);
-    expect(seats.find((s) => s.pulse.key === "work")?.at).toMatchObject({ kind: "folder", dir: "/ws/browser/Work" });
-  });
-
-  it("the profile folder's own page lists the whole profile", () => {
-    expect(drawn({ kind: "folder", dir: profile }).map(([k]) => k).sort()).toEqual(["folder", "github", "reddit", "search"]);
-  });
-
-  it("two tabs on one site draw one group", () => {
-    const one = drawn(tab("reddit.com"));
-    expect(drawn(tab("reddit.com"), [tab("reddit.com")])).toEqual(one);
-    expect(drawn({ kind: "folder", dir: "/elsewhere" }, [tab("github.com"), tab("github.com")])).toEqual([["github", true]]);
+  it("two tabs on one site are one place; an attached chat tells them apart", () => {
+    expect(railTabKey(at(reddit))).toBe(railTabKey(at(reddit + "/")));
+    expect(railTabKey(at(reddit, "s1"))).not.toBe(railTabKey(at(reddit)));
+    expect(railTabKey(at(reddit))).not.toBe(railTabKey(at(github)));
   });
 });

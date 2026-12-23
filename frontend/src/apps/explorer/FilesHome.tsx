@@ -3,7 +3,7 @@
 // one accent moment) over card grids for the two things worth jumping to:
 // bookmarks and recent files. Entering any target navigates into
 // /explorer/view/... (the explorer proper).
-import { siteLabel, webPlaceWords } from "@platform/lib/web-chat";
+import { siteLabel, useWebPlaceWords } from "@platform/lib/web-chat";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { navigate, navigateUrl, replaceSearch, spaLinkProps } from "@platform/lib/router";
@@ -290,7 +290,7 @@ function FileRow({
     : [];
   const name = siteLabel(basename(hit.path));
   // A browser site says its profile and site, never its file.
-  const web = webPlaceWords(hit.path);
+  const web = useWebPlaceWords(hit.path);
   return (
     <li role="option" id={id} aria-selected={active}>
       <a

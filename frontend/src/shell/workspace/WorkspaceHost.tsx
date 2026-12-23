@@ -104,11 +104,10 @@ import { ONBOARDING_PATH } from "@shell/onboarding/state";
 import TabStrip from "./TabStrip";
 import { browserTabsActive } from "@platform/lib/browser-native";
 import { defaultProfileId, profileById, profilesOn, refreshProfiles } from "@platform/lib/browser-profiles";
-import { isSiteFile, siteOfPath, type WebTabStart } from "@platform/lib/web-chat";
+import { sitePlaceOf, type WebTabStart } from "@platform/lib/web-chat";
 import { noteSiteOpened } from "@apps/explorer/lib/browser-rows";
 import { attachBrowserChat } from "@platform/lib/api";
 import { stagePillFollowUp } from "@platform/lib/pill-run";
-import { useWebSites } from "./browser/use-web-sites";
 import { browserPageUrl, chatOf, isStartPage, keptOf, profileOf, runningChats, webUrlOf } from "./browser/browser-lib";
 import { historyProfileOf } from "./browser/history-lib";
 import { BrowserHostController } from "./browser/browser-host";
@@ -162,7 +161,7 @@ import {
   parseHostUrl,
   adoptedRun,
   asRailPlace,
-  webTabPlace,
+  withTabChat,
   placeOfUrl,
   isBrowserUrl,
   parseRight,
@@ -1793,7 +1792,7 @@ export default function WorkspaceHost({
   // opens on the chat bound to that tab (its address's `chat=`) and the
   // pill's prompt goes as its next message (`stagePillFollowUp`, taken by
   // that chat once it is on screen); no chat bound, a new web chat on the
-  // tab's profile folder takes it as its first message — the staged ask,
+  // tab's folder takes it as its first message — the staged ask,
   // which starts it on the tab as the pill row's own click does.
   const runTabPill = (win: Window, prompt: string) => {
     const id = st.order.find((x) => frames.get(x)?.contentWindow === win);
@@ -1824,7 +1823,9 @@ export default function WorkspaceHost({
     if (!id || !t || !sid) return;
     const href = readFrameLoc(frames.get(id)) ?? t.url;
     if (!isBrowserUrl(href) || chatOf(href)) return;
-    attachWebChat(id, sid, profileOf(href) ?? defaultProfileId(), webUrlOf(href));
+    // It works in the profile's folder (browser_call_chat `profile_folder`).
+    const profile = profileOf(href) ?? defaultProfileId();
+    attachWebChat(id, sid, profile, webUrlOf(href), profileById(profile)?.path ?? null);
   };
 
   // A CALL'S QUESTION IN A TAB NOT ON SCREEN (D1793): the strip marks it.
@@ -1869,16 +1870,16 @@ export default function WorkspaceHost({
     return file ? { kind: "chat", file, query: query || "session_id=" + encodeURIComponent(sid) } : null;
   };
 
-  // A WEB CHAT STARTED ON TAB `id` (D1742, BT-16): the server learns its
-  // origin (the address the tab was on when the message went) and the tab's
+  // A WEB CHAT STARTED ON TAB `id` (D1742, D1816, BT-16): the server learns its
+  // home (`folder`, where it was started) and its first page, and the tab's
   // address carries the chat from now on. A tab closed meanwhile is only told
   // to the server.
-  const attachWebChat = (id: string, sid: string, profile: string | null, web: string | null) => {
+  const attachWebChat = (id: string, sid: string, profile: string | null, web: string | null, folder: string | null) => {
     // A chat started on a site: that site enters Recents (default D8) — not
-    // a blank or search start, whose origin is only provisional.
-    void attachBrowserChat({ session: sid, profile, url: web })
+    // a blank or search start, the profile's own chat.
+    void attachBrowserChat({ session: sid, profile, url: web, folder })
       .then((r) => {
-        if (r?.origin?.path && !r.origin.provisional) noteSiteOpened(r.origin.path);
+        if (r?.origin?.site) noteSiteOpened(r.origin.path);
       })
       .catch(() => undefined);
     const t = st.tabs.get(id);
@@ -1904,13 +1905,13 @@ export default function WorkspaceHost({
 
   // A CHAT OPENED FOR A SITE (default D8): every open of a web chat's tab
   // (`/browser?…&chat=<session>`: a left rail ring, a Tasks row's double-click
-  // or Open, a place tag) puts its origin site file in Recents.
+  // or Open, a place tag) puts its site in Recents.
   const noteWebChatSite = (url: string) => {
     if (!isBrowserUrl(url)) return;
     const sid = chatOf(url);
     if (!sid) return;
     const row = readTasksRows().find((t) => t.session_id === sid) ?? readListing()?.find((t) => t.session_id === sid);
-    if (row?.web && isSiteFile(row.target)) noteSiteOpened(row.target);
+    if (row?.web?.site && row.project) noteSiteOpened(row.project);
   };
 
   // THE PROFILE OF THE WEB CHAT THE RIGHT PANEL SHOWS (D1742; scope D3), or
@@ -1936,7 +1937,7 @@ export default function WorkspaceHost({
     try { return decodeURIComponent(p); } catch { return p; }
   };
   // A WEB CHAT'S PLACE is its browser tab (D1742; claude-rail `webChatHref`, the
-  // rail's own door), never its site file: that file turns itself into a
+  // rail's own door), never its site's folder: that one turns itself into a
   // `/browser` tab naming no chat (SiteFileGate), so no later press found it
   // and each one made another tab. The open rules show the tab already on this
   // chat, wherever it has browsed to since.
@@ -2972,31 +2973,8 @@ export default function WorkspaceHost({
     [activeUrl, activeKnownJson],
   );
   const railPlace = (activePub?.place as RailPlace | undefined) ?? urlPlace ?? NO_PLACE;
-  // A BROWSER TAB'S SITE IS ITS FOLDER ON THE RAIL (D1816; `webTabPlace`): the
-  // rail alone reads this; the panel, the + and the tags keep `railPlace`.
-  // A tab whose page has not said yet asks the server for its site.
-  const webSites = useWebSites(
-    st.order
-      .filter((id) => !liveInfo(R.places.get(id), frames.get(id)))
-      .map((id) => st.tabs.get(id)?.url ?? "")
-      .filter(isBrowserUrl),
-  );
-  // While its page waits for the server to name a new site, a tab keeps the
-  // last one it had, so the rail never empties in between.
-  const lastSite = useRef(new Map<string, string>());
-  const seatPlaceOf = (id: string): RailPlace | null => {
-    const t = st.tabs.get(id);
-    const said = liveInfo(R.places.get(id), frames.get(id))?.place as RailPlace | undefined;
-    const at = said ?? t?.place ?? placeOfUrl(t?.url ?? "");
-    if (!t || !isBrowserUrl(t.url)) return at;
-    const named = said ? (said.kind === "folder" ? said.file : null) : webSites.get(t.url);
-    const kept = at?.kind === "folder" ? (at.file ?? lastSite.current.get(id)) : null;
-    const dir = at?.kind === "folder" ? at.dir : null;
-    const out = webTabPlace(t.url, at, named ?? (kept && kept.slice(0, kept.lastIndexOf("/")) === dir ? kept : null));
-    if (out?.kind === "folder" && out.file) lastSite.current.set(id, out.file);
-    return out;
-  };
-  const seatPlaceJson = JSON.stringify(seatPlaceOf(st.active) ?? NO_PLACE);
+  // What the rail lists by: a browser tab's attached chat with it (D1816).
+  const seatPlaceJson = JSON.stringify(withTabChat(activeUrl, railPlace));
   const seatPlace = useMemo(() => JSON.parse(seatPlaceJson) as RailPlace, [seatPlaceJson]);
   // EVERY OTHER TAB'S PLACE (WS-27), in strip order: what its page published,
   // else what its URL names (a tab not loaded since a reload has published
@@ -3005,8 +2983,13 @@ export default function WorkspaceHost({
   const othersJson = JSON.stringify(
     st.order
       .filter((id) => id !== st.active)
-      // Not loaded: the place its page last said, else its URL's best guess.
-      .map(seatPlaceOf),
+      .map((id) => {
+        const info = liveInfo(R.places.get(id), frames.get(id));
+        const t = st.tabs.get(id);
+        // Not loaded: the place its page last said, else its URL's best guess.
+        const at = info ? (info.place as RailPlace) : t ? (t.place ?? placeOfUrl(t.url)) : null;
+        return t ? withTabChat(t.url, at) : at;
+      }),
   );
   const railRoot = placeRoot(railPlace);
   // THE BOTS TABS (rail-inbox `botsTabsOf`; D1673, D1719): every tab's URL,
@@ -3016,11 +2999,11 @@ export default function WorkspaceHost({
   const botsTabs = useMemo(() => JSON.parse(botsTabsJson) as BotsTabs, [botsTabsJson]);
   const seatKey = railTabKey(seatPlace);
   const otherPlaces = useMemo(() => {
-    const roots = new Set([seatKey]);
+    const keys = new Set([seatKey]);
     const out: RailPlace[] = [];
     for (const p of JSON.parse(othersJson) as (RailPlace | null)[]) {
-      if (!p || roots.has(railTabKey(p))) continue;
-      roots.add(railTabKey(p));
+      if (!p || keys.has(railTabKey(p))) continue;
+      keys.add(railTabKey(p));
       out.push(p);
     }
     return out;
@@ -3274,9 +3257,10 @@ export default function WorkspaceHost({
   const panelRoot =
     railRoot === noPlaceRoot && config.fused_dir ? placeRoot({ kind: "folder", dir: config.fused_dir }) : railRoot;
   // THE ACTIVE TAB AS A WEB TAB (D1742, BT-16; contract §5), read when a
-  // panel chat's first message goes: its profile folder (the place its page
-  // published), the profile's name, the site its page is on — and the attach
-  // the start owes it: the server told, and the tab's address stamped with
+  // panel chat's first message goes: its folder (the place its page
+  // published: its site's, or its profile's; D1816), the profile's name, the
+  // site — and the attach the start owes it: the server told, and the tab's
+  // address stamped with
   // `chat=<session>` (the only tab state that is kept: reload, restore and
   // reopen-closed-tab bring it back attached).
   webTabRef.current = (): WebTabStart | null => {
@@ -3296,10 +3280,10 @@ export default function WorkspaceHost({
       folder: placeNow.dir,
       profile,
       name: row.name,
-      site: siteOfPath(placeNow.file ?? null),
+      site: sitePlaceOf(placeNow.dir)?.site ?? null,
       url: web,
       start: isStartPage(href),
-      attach: (sid) => attachWebChat(id, sid, profile, web),
+      attach: (sid) => attachWebChat(id, sid, profile, web, placeNow.dir),
     };
   };
   // A profile's History page: its home is the profile's, by name alone.

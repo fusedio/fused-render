@@ -6,7 +6,7 @@
 // `preview.png` as an image if there is one, else a live embed. Every iframe
 // carries a pointer-events shield, so a click anywhere on the card opens its
 // target.
-import { siteLabel, webPlaceWords } from "@platform/lib/web-chat";
+import { siteLabel, useWebPlaceWords } from "@platform/lib/web-chat";
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import {
@@ -374,7 +374,7 @@ export function RecentPreviewCard({
   name: string;
 }) {
   // A browser site says its profile and site, never its file.
-  const where = webPlaceWords(path) ?? path;
+  const where = useWebPlaceWords(path) ?? path;
   return (
     <a
       className="fhb-card"

@@ -524,7 +524,7 @@ def web_chats(folders: list[str]) -> dict[str, list[tuple[float, str]]]:
         origin = rec.get("origin")
         if not isinstance(origin, str) or not origin.startswith(roots):
             continue
-        site = os.path.basename(origin)[: -len(browser_sites.EXT)] if origin.endswith(browser_sites.EXT) else ""
+        site = browser_sites.home_site(rec)
         if not site or site == browser_sites.SEARCH_SITE:
             continue
         title = tasks_store.session_title(titles, sid) or \

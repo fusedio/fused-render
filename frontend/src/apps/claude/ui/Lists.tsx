@@ -40,7 +40,7 @@ import type { HomeSplit } from "@shell/claude-rail/claude-rail-lib";
 import { useNow } from "@platform/lib/clock";
 import { useHome } from "@platform/lib/home-path";
 import { useBrowserProfilesWhile } from "@platform/lib/browser-profiles";
-import { isSiteFile } from "@platform/lib/web-chat";
+import { maybeSiteDir, siteDoor } from "@platform/lib/web-chat";
 import { navigateUrl, urlForFsPath } from "@platform/lib/router";
 import { workspaceHost } from "@platform/lib/workspace-bridge";
 import { drawnSections, mayNameProfile, recentSections, type DrawnSection, type SectionChoices } from "./recent-sections";
@@ -88,7 +88,7 @@ export function RecentSkeleton() {
  *  fold's button (chevron, name, path from here, count; the full path in the
  *  hint). Beside it, shown as the Project view shows its +, the folder's door,
  *  the place tag's own (claude-rail PlaceTags): a tab in a workspace, else a
- *  hop. A site's is its site file's, which becomes its tab (SiteFileGate). */
+ *  hop. A site's becomes its tab (SiteFileGate). */
 function ProjectHead({
   id,
   section,
@@ -105,7 +105,8 @@ function ProjectHead({
   onLeave?: (() => void) | undefined;
 }) {
   const home = useHome() ?? "";
-  const href = urlForFsPath(section.folder);
+  // A site's heading opens the site (`section.place`: it is in a profile).
+  const href = section.place && maybeSiteDir(section.folder) ? siteDoor(section.folder) : urlForFsPath(section.folder);
   return (
     <h3 className="tasks-group-head">
       <span className="tasks-group-lead">
@@ -132,7 +133,7 @@ function ProjectHead({
                 onLeave?.();
                 ws.openPage(href, { newTab: true });
               } else if (onNavigate) onNavigate(href);
-              else void navigateUrl(href, { isDir: !isSiteFile(section.folder) });
+              else void navigateUrl(href, { isDir: true });
             }}
           >
             {ICON_GROUP_LINK}

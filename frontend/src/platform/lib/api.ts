@@ -104,6 +104,8 @@ export interface FsEntry {
   // entry (for a folder: anything beneath it). Independent of `git`. Absent
   // when zero, no upstream, or not in a repo.
   git_ahead?: number;
+  /** A web site's folder in a browser profile: its menu opens the site (D1816). */
+  site?: boolean;
 }
 
 export type GitEntryStatus = "conflicted" | "modified" | "untracked" | "staged";
@@ -7900,7 +7902,7 @@ export interface BrowserProfile {
   /** The sites its store is signed in to, as labels ("Google", "GitHub"):
    *  the bots' cookie reader pointed at the profile's cookie jar. */
   sites: string[];
-  /** How many site files (`*.fusedsite`) its folder holds. */
+  /** How many sites it has used. */
   site_count: number;
   /** Its folder is gone (moved or deleted outside the app). */
   missing: boolean;
@@ -7969,8 +7971,9 @@ export function copyBrowserSignins(id: string, body: { kind: SigninSource["kind"
   return postJson<{ copied: number; sites: string[] }>("/api/browser/profiles/" + encodeURIComponent(id) + "/copy-signins", body);
 }
 
-// -- Site files (D1742, SPEC BT-16) -------------------------------------------
-// `<profile>/<site key>.fusedsite`: one web site a profile has loaded. The
+// -- Site records (D1742, D1816, SPEC BT-16) ------------------------------------
+// `<profile>/<site key>/`: the folder of one web site a profile has loaded, its
+// record in `.fused/site.json` (a `<site key>.fusedsite` file before). The
 // server cleans every string (they come from web pages): they are data here,
 // shown as text, never as markup.
 
@@ -8002,19 +8005,24 @@ export interface BrowserSiteFile {
   last_url: string;
   visits: BrowserSiteVisit[];
   chats: Record<string, BrowserSiteChat>;
-  /** The profile whose folder holds the file; null for a file elsewhere. */
+  /** The profile whose folder holds the site; null for a file elsewhere. */
   profile: { id: string; name: string; colour: string } | null;
+  /** A site's folder: the chats that work in it, and whether it holds files
+   *  besides the app's record. */
+  chat_count?: number;
+  files?: boolean;
 }
 
-/** A site file, read and cleaned by the server (a broken one reads as empty). */
+/** The record of the site folder (or old site file) at `path`, read and
+ *  cleaned by the server (a broken one reads as empty). */
 export function getBrowserSiteFile(path: string): Promise<BrowserSiteFile> {
   return getJson<BrowserSiteFile>("/api/browser/site-file?path=" + encodeURIComponent(path));
 }
 
-// -- Chats on web tabs, domain files (D1742, SPEC BT-16) ----------------------
+// -- Chats on web tabs (D1742, SPEC BT-16) ----------------------
 // Routes in fused_render/server/routers/browser_profiles.py. The page never
 // computes a site key: it sends the profile id and the web address, and the
-// server answers with the site and its file.
+// server answers with the site and the tab's folder.
 
 /** A web chat's facts, as a task row carries them (`Task.web`). */
 export interface TaskWeb {
@@ -8022,24 +8030,24 @@ export interface TaskWeb {
   /** Null when the profile is gone. */
   profile_name: string | null;
   profile_colour: string | null;
-  /** The ORIGIN site's key (no extension), e.g. `en.wikipedia.org`. */
+  /** The site whose folder the chat lives in, e.g. `en.wikipedia.org`; null:
+   *  the profile's own chat (D1816). */
   site: string | null;
   /** The last page the chat's tab was on ("" before any). */
   last_url: string;
   /** Every site the chat's tab visited, oldest first. */
   sites: string[];
-  /** Still on the search page it was started on (origin google.com). */
-  provisional: boolean;
 }
 
-/** A site and its domain file. */
+/** A site and its folder. */
 export interface BrowserSiteRef {
   key: string;
   path: string;
 }
 
 /** `POST /api/browser/visit`: a settled page of a browser tab in `profile`,
- *  with its attached chat. Null `site`: a page with no site. */
+ *  with its attached chat. Null `site`: a page with no site. `home`: the tab's
+ *  folder on that page (D1816). */
 export function postProfileVisit(body: {
   profile: string | null;
   url: string;
@@ -8047,23 +8055,31 @@ export function postProfileVisit(body: {
   typed?: boolean;
   bump?: boolean;
   chat?: string | null;
-}): Promise<{ site: BrowserSiteRef | null; origin?: { path: string; provisional: boolean; changed?: boolean } }> {
+}): Promise<{ site: BrowserSiteRef | null; home?: string }> {
   const { chat, profile, ...rest } = body;
   return postJson("/api/browser/visit", { ...rest, ...(profile ? { profile } : {}), ...(chat ? { chat } : {}) });
 }
 
-/** `GET /api/browser/site`: the site a web address belongs to in `profile`. */
-export function getBrowserSite(profile: string | null, url: string): Promise<{ key: string | null; path: string | null; exists: boolean }> {
+/** `GET /api/browser/site`: the site a web address belongs to in `profile`,
+ *  and `home`, the folder of a tab on it: the site's, or — a search or sign-in
+ *  page, a site not visited yet — the profile's (D1816). */
+export function getBrowserSite(profile: string | null, url: string): Promise<{ key: string | null; path: string | null; exists: boolean; home: string }> {
   const q = new URLSearchParams({ url, ...(profile ? { profile } : {}) });
   return getJson("/api/browser/site?" + q.toString());
 }
 
 /** `POST /api/browser/chat/attach`: the chat `session` was started on a tab
- *  in `profile` on `url` (null: a blank tab). */
-export function attachBrowserChat(body: { session: string; profile: string | null; url: string | null }): Promise<{ origin: { path: string; provisional: boolean } }> {
+ *  in `profile` on `url` (null: a blank tab), working in `folder`. */
+export function attachBrowserChat(body: {
+  session: string;
+  profile: string | null;
+  url: string | null;
+  folder: string | null;
+}): Promise<{ origin: { path: string; site: string | null } }> {
   return postJson("/api/browser/chat/attach", {
     session: body.session,
     ...(body.profile ? { profile: body.profile } : {}),
     url: body.url ?? "",
+    ...(body.folder ? { folder: body.folder } : {}),
   });
 }

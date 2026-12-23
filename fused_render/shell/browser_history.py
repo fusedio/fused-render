@@ -28,7 +28,7 @@ stalls the list). Garbage on disk reads as empty, entry by entry. Every write is
 atomic (storage.write_json) and serialised by one lock.
 
 While browser profiles are live, a request that names a `profile` reads and
-writes THAT profile's history instead — its domain files and its own picks
+writes THAT profile's history instead — its site records and its own picks
 (`browser_profile_history`, D1743, SPEC BT-17); one that names none, or any
 request while profiles are off, is this file's, exactly as before.
 """
@@ -379,7 +379,7 @@ def get_history(profile: str = "", q: str = "", before: float | None = None,
     shortcut on a sign-in page (`offered`).
 
     With `profile` while profiles are live (D1743, SPEC BT-17): that
-    profile's own — from its domain files and its own picks. Asked with
+    profile's own — from its site records and its own picks. Asked with
     `q`, `before` or `limit` it is the History page's read instead: one page
     of `{visits, next}`, newest first, searched by url and title — the true
     record, sign-in pages listed."""

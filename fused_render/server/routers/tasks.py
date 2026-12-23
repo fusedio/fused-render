@@ -4054,34 +4054,40 @@ def _task_entry_of(target: str) -> str:
 
 def _web_of(task: dict) -> dict | None:
     """The row's `web` field (contract §5, D1742): `{profile, profile_name,
-    profile_colour, site, last_url, sites, provisional}` plus the private
-    `_target` `_place` takes off it, for a session `web.json` knows — None for
-    every other row and while the Browser tabs switch is off."""
+    profile_colour, site, last_url, sites}`, `site` the chat's home site (None:
+    the profile's own chat, D1816), for a session `web.json` knows or a task
+    in a profile's or a site's folder — None for every other row and while the Browser is
+    off."""
     if not browser_profiles.enabled():
         return None
     rec = browser_sites.web_record(task.get("session_id"))
     if rec is None:
-        return _site_file_web(str(task.get("target") or ""))
-    origin = str(rec.get("origin") or "")
+        return _web_of_folder(str(task.get("project") or ""))
     profile = browser_profiles.get(rec.get("profile"))
-    folder = profile["path"] if profile else (os.path.dirname(origin) if origin else "")
-    if origin and _fs("isfile", origin):
-        target = origin
-    else:
-        target = folder or task.get("target") or ""
-    site = os.path.basename(origin)
-    if site.endswith(browser_sites.EXT):
-        site = site[:-len(browser_sites.EXT)]
     return {"profile": rec.get("profile"),
             # A deleted profile's chat names it by its last known name.
             "profile_name": (profile["name"] if profile
                              else browser_profiles.last_known_name(rec.get("profile"))),
             "profile_colour": profile["colour"] if profile else None,
-            "site": site or None,
+            "site": browser_sites.home_site(rec),
             "last_url": str(rec.get("last_url") or ""),
-            "sites": [x for x in rec.get("sites") or [] if isinstance(x, str)],
-            "provisional": bool(rec.get("provisional")),
-            "_target": target}
+            "sites": [x for x in rec.get("sites") or [] if isinstance(x, str)]}
+
+
+def _web_home(task: dict) -> None:
+    """A WEB CHAT WHOSE TRANSCRIPT HAS NOT REACHED ITS SITE'S FOLDER YET (it
+    ran while the sites became folders; `browser_sites.move_chats`, D1816) is
+    listed under its site and opened where the transcript is; one that has,
+    but whose scheduled entry still names the profile, opens in its site."""
+    rec = browser_sites.web_record(task.get("session_id")) if browser_profiles.enabled() else None
+    home = str((rec or {}).get("origin") or "")
+    if not rec or not browser_sites.home_site(rec) or not _fs("isdir", home):
+        return
+    profile = os.path.dirname(home)
+    if rec.get("moving") and task["project"] == profile:
+        task["project"], task["target"] = home, profile
+    elif task["project"] == home and task["target"] == profile:
+        task["target"] = home
 
 
 _SITE_FRONT = re.compile(r"([a-z0-9.-]+?)(?:_(\d+))?")
@@ -4099,35 +4105,28 @@ def _site_front_page(site: str) -> str:
     return f"http://{host}:{port}/" if port else f"https://{host}/"
 
 
-def _site_file_web(target: str) -> dict | None:
-    """A chat with NO `web.json` record whose target is a site file in a
-    profile folder (started from the explorer's "New task here" on it, or
-    the task form) is a web chat all the same (D1742): its `web` derived —
-    the profile from the folder's marker, the site from the file (the `site`
-    inside is its identity), its last page from the file, else the site's
-    front page."""
-    if not target.lower().endswith(browser_sites.EXT) or not _fs("isfile", target):
+def _web_of_folder(folder: str) -> dict | None:
+    """A chat with NO `web.json` record that works in a profile's folder or a
+    site's (started from the explorer's "New task here", or the task form) is
+    that profile's web chat all the same (D1742, D1816): its `web` derived —
+    the profile from the folder's marker, the site and its last page from the
+    record, else the site's front page; in the profile's own folder, neither."""
+    if not browser_profiles.is_under_browser(folder, resolve=False):
         return None
-    folder = os.path.dirname(os.path.abspath(target))
-    if os.path.dirname(folder) != os.path.abspath(browser_profiles.browser_dir()):
+    at_site = browser_profiles.is_site_folder(folder)
+    if not at_site and not browser_profiles.is_profile_folder(folder):
         return None
-    marker = browser_profiles.read_marker(folder)
-    if marker is None:
-        return None
-    data = browser_sites.read_file(target)
-    site = str(data.get("site") or "") or browser_sites._stem(target)
-    last = str(data.get("last_url") or "")
-    if not re.match(r"^https?://", last, re.I):
-        last = _site_front_page(site)
+    at, marker = browser_profiles.profile_at(folder)
+    data = browser_sites.read_file(folder) if at_site else None
+    site = data["site"] if data else None
+    last = (data["last_url"] or _site_front_page(site)) if data else ""
     profile = browser_profiles.get(marker["id"])
     return {"profile": marker["id"],
-            "profile_name": profile["name"] if profile else os.path.basename(folder),
-            "profile_colour": profile["colour"] if profile else marker.get("colour"),
-            "site": site or None,
+            "profile_name": profile["name"] if profile else os.path.basename(at),
+            "profile_colour": profile["colour"] if profile else marker["colour"],
+            "site": site,
             "last_url": last,
-            "sites": [site] if site else [],
-            "provisional": False,
-            "_target": target}
+            "sites": [site] if site else []}
 
 
 def _in_browser_profiles(task_or_row: dict) -> bool:
@@ -4231,13 +4230,10 @@ def _place(task: dict) -> None:
             target = parent
     task["target"] = target or (
         pane if pane and _fs("isfile", pane) else task["project"])
-    # A CHAT STARTED ON A WEB TAB (D1742): its row names the profile and the
-    # site, and opens on its ORIGIN domain file — the profile folder when
-    # that file is gone.
-    web = _web_of(task)
-    task["web"] = web
-    if web is not None:
-        task["target"] = web.pop("_target")
+    # A CHAT STARTED ON A WEB TAB (D1742, D1816) is a chat of its site's
+    # folder, or of its profile's; its row names both.
+    _web_home(task)
+    task["web"] = _web_of(task)
     if first_ts is None and entries:
         first_ts = (tasks_store.epoch(entries[0].get("created"))
                     or _entry_at(entries[0]))
