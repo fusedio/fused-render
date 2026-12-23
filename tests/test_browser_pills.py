@@ -275,12 +275,16 @@ def test_the_local_answer_is_fast_with_many_sites():
     for i in range(300):
         _visit(p, f"https://site{i}.example/page", f"Site {i}", times=3)
     bpl.answer("", None, now=NOW)  # builds the index once
-    t0 = time.perf_counter()
-    for _ in range(10):
-        bpl.answer("", None, now=NOW)
-        bpl.answer("https://site7.example/page", p["id"], now=NOW)
-    per_call = (time.perf_counter() - t0) / 20
-    assert per_call < 0.05, per_call
+    # The fastest of several batches: a batch that lost the CPU to another
+    # worker only slows itself, while a slow answer slows every batch.
+    best = float("inf")
+    for _ in range(5):
+        t0 = time.perf_counter()
+        for _ in range(10):
+            bpl.answer("", None, now=NOW)
+            bpl.answer("https://site7.example/page", p["id"], now=NOW)
+        best = min(best, (time.perf_counter() - t0) / 20)
+    assert best < 0.05, best
 
 
 def test_labels_are_short_and_readable():
