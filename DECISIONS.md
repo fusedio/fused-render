@@ -6217,7 +6217,7 @@ Amends D1689.
 ## D1578: A web page is a tab of the window, drawn by a second Chromium view, behind a switch that is off by default (2026-12-03)
 Amended by D1741.
 Amended by D1762.
-Amended by D1801.
+Amended by D1801, D1812.
 - **Decision.** With "Browser tabs" on (Experimental; the macOS app's Chromium windows only), every external link pressed in the app opens as a tab on the shell page `/browser`; native lays a second Chromium view over its slot and masks it wherever the app paints over it (SPEC §58). A web page gets none of the app's handlers and opens a tab only on a press.
 - **Why.** Akshil, 2026-12-03: "add a browser in the new tab for native window … my dev server urls, github urls", as a new switch, off by default (his ruling). An iframe cannot: most sites refuse framing, and a framed site never gets its sign-in cookie. The engine is unchanged.
 
@@ -6342,7 +6342,7 @@ Amends D1740.
 - **Why.** Owner, 2026-12-20: reuse the bots' logins. Chrome and the engine encrypt cookies with different keys, so files cannot be copied; each side is asked through its own browser.
 
 ## D1745: The chat can read and drive the browser tab on screen, one approved call at a time (2026-12-21)
-Amended by D1748, D1752, D1765, D1795.
+Amended by D1748, D1752, D1765, D1795, D1813.
 - **Decision.** With browser tabs on in the macOS app, the Claude chat gets `browser_*` tools to read a page and act in it, each asked on the approval card. They act on the chat's tab: the one it started on or last used, else the one on screen. Each answers a snapshot: address, title, text, element refs. Only http(s) opens, never the app's own; password and card fields are refused. Page text reaches the model only through such a call, as untrusted data. The person may use the tab meanwhile; the next answer says what they clicked, which field they typed in (never the text) and where it went. A tab in the background answers as a shown one: kept awake, unseen, for the chat's calls. Only on the person's word does the chat move to another open tab, in any profile (`browser_use_tab`), never another chat's; it cannot make or switch profiles. The first note names only profile and site (D1742).
 - **Why.** Owner, 2026-12-21: tell the chat to search and it figures it out in the browser. 2026-12-22: calls to a background tab timed out, and "switch to the tab i am looking at" had no tool.
 
@@ -6388,6 +6388,8 @@ Amends D1750.
 - **Why.** Owner, 2026-12-22: Meet's Present failed. The embedded engine has no picker and captures the whole first display unasked; the macOS system picker is wired only into Chrome's UI.
 ## D1762: Browser tabs on Linux are extra WebKitGTK views over the shell, cut out where the app draws on top (2026-12-21)
 Amends D1578.
+Amended by D1812.
+Amended by D1810.
 - **Decision.** The Linux window host speaks the macOS `fusedBrowser` protocol, so the frontend is unchanged. Each browser tab is a WebKitWebView in a `Gtk.Overlay` above the shell view; layering (holes, block, dim) is a cairo clip on the view's draw plus an input region, and without pycairo a covered view is hidden. BT-10 is a top-frame user script that prefixes a per-window nonce on `postMessage` (the host drops messages without it), because WebKitGTK shows a handler to every frame. Each profile has its own WebContext and cookie store. The chat's browser tools, the Browser expert, "Learn from my browsing" and quick actions stay macOS-only. A page's permission request waits for the one question, as on macOS (D1750), and the answer is kept for the window. Settings shows the row on Linux when native windows are usable; still off by default.
 - **Why.** Owner, 2026-12-21: "we have a browser integration for macos. lets also add it for linux". The DevTools-driven parts depend on the Chromium engine, so they degrade cleanly (the tools and expert are not seeded, the setting is hidden) rather than half-work.
 
@@ -6398,12 +6400,14 @@ Amends D1708.
 
 ## D1765: Copilot and Cursor chats drive the browser tab too, asking as their mode asks (2026-12-22)
 Amends D1745.
+Amended by D1814.
 - **Decision.** Copilot and Cursor chats get the `browser_*` tools under Claude's switch, their instructions, and the web tab's chips. Each call asks on the agent's usual approval card in the modes that ask; in Auto nothing asks, as for their shell commands. An expert's unattended run is refused, as is a call whose chat is unknown. For every agent, Claude included: a chat whose tab was closed or taken is refused until it opens a new one or the person points it at another, never the tab the person has in front. Codex, Gemini and OpenCode do not get the tools yet.
 - **Why.** Owner, 2026-12-21: follow the precedent. In Auto these agents run `terminal_send` (D1326) with no card, and a bot set to "Never ask" drives its browser without one. Rejected: a card from the tool server in every mode (stricter than the terminal, and could be approved after the agent gave up). Accepted: neither agent has a safety check of its own in Auto, as Claude has.
 
 ## D1781: Claude listens to a browser tab's call, transcribed on this Mac, one switch per tab (2026-12-22)
-Amended by D1786, D1782, D1783, D1792.
+Amended by D1786, D1782, D1783, D1792, D1811.
 Amended by D1801.
+Amended by D1810.
 - **Decision.** Behind `browser_listen_enabled` (off), a tab's Listen switch transcribes the tab's audio ("Others") and the microphone ("You") with Apple's on-device SpeechAnalyzer (the `fused-apple-ai listen` helper). Tab audio is captured by a script in the page that taps its call's audio (D1786), pulled over DevTools; CEF's own audio handler is not used because it mutes playback while it captures (measured on CEF 139). `browser_listen` asks on the card; `browser_transcript` is pre-allowed and refused unless the switch is on. Listen only: no speaking, no posting; no notice to the others yet (one hook). The switch lives in memory and dies with the tab.
 - **Why.** Owner, 2026-12-22: Claude should "sit with me on call", listen and transcribe in real time like an intern; audio stays on the Mac.
 
@@ -6495,7 +6499,7 @@ Amended by D1801, D1802.
 - **Why.** Owner, 2026-12-23: "build the voice fingerprint"; signatures are other people's biometric data. Offline on 21 macOS voices: 77% of 3 s lines named clean, 67% with noise and codec, none wrongly.
 ## D1801: One Experimental switch, "Browser", turns every browser and call feature on and off together (2026-12-23)
 Amends D1578, D1747, D1780, D1781, D1782, D1791, D1792, D1800.
-Amended by D1803.
+Amended by D1803, D1810.
 - **Decision.** `browser_enabled` replaces the per-feature switches: browser tabs, the Chromium engine for new windows, learning from browsing, suggestion pills and every call feature (Listen in a tab's bar, live view, call pills, answers and breakouts, screen reads, "Claude, …", notes at the end). Off stops and purges all of it at once. Listening still starts per tab, by the person. Only "Remember voices across calls" (off) and "Call lookups" stay, as ordinary rows under it. Migration, once on first read: Browser = old `browser_tabs_enabled`; every other old key is dropped, so an individual "off" of pills, learning or a call feature, and Listen's own value, are lost. `chromium_windows_enabled` keeps no row: with Browser off its stored value (default on) is still honoured.
 - **Why.** Owner, 2026-12-23: "we have so many flags under browser tab, why should all of them be on a flag"; "all of them should be under the same browser flag".
 ## D1802: A typed question about a call is asked in the call's card, never the composer; an instant fact the app computes is Solid (2026-12-23)
@@ -6506,3 +6510,25 @@ Amends D1800.
 Amends D1801.
 - **Decision.** With `browser_enabled` off the app is as if the family were never built. One gate per layer: every `/api/browser/*` route answers 409 with one sentence (`server/browser_gate.py`); the shell asks `browserFeatureOn()` (`browser-flag.ts`, read once per document); native refuses a page's hello. What is left on disk stays and is plain: folders without avatars, `.fusedsite` as text, transcripts as markdown, still never shared. An old chat's call line keeps its file links and loses Open. Web tabs, pins and closed tabs are not shown. The shipped Browser expert is in no list and learns nothing until the switch is back. Settings search finds only the switch. Turning it off closes every window's web tabs, stops listening, pills and notes, and reloads the windows; no restart. New windows keep the engine `chromium_windows_enabled` says (D1801).
 - **Why.** Owner, 2026-12-23: "hide all the issues that happen when we turn off the browser flag". Each feature gated its own drawing, so reads, history writes, search and the expert leaked.
+## D1810: A browser-tab host says what it can do, and the UI draws only that (2026-12-23)
+Amends D1762, D1781, D1801.
+- **Decision.** Five capabilities (`drive`, `listen`, `perm`, `media`, `share`; `browser_caps.py`), said twice. The server's, in `/api/config`: what its own app can do; the chat's side (pills, a call's questions, the ask row) follows it in any window. The window's, in native `hello`: the tab bar and strip follow it, standing on the server's until hello, so controls do not pop in. Missing: not drawn, no notice. The recogniser is asked once per process, never waited for. "Remember voices" also stays while signatures are kept.
+- **Why.** Owner, 2026-12-23: the browser "should work for all users across platform". One preference stood for every host, so controls failed on click. Rejected: the window's word for all of it, which took working pills from a window with no host.
+## D1812: Where no window can draw a web tab, a headless Chrome of the server's is streamed into it (2026-12-23)
+Amends D1578, D1762.
+Amended by D1813.
+- **Decision.** A third tab host, after the CEF and WebKitGTK ones: a stand-in for the native handler sends the same messages to the Linux host's controller over a DevTools backend, one headless Chrome per profile, sound on, launched by the bots' own process code. It says its capabilities as the others do (D1810): none yet. The tab's page draws the frames in its slot and forwards input. Loopback, own origin and a per-window token on every socket; no `--remote-allow-origins`; the app's own port is unreachable from this Chrome under any host name. Its DevTools port has no password against other local accounts (`--remote-debugging-pipe`, later). Native hosts always win (`browser_chrome._native_host` is the one line to change).
+- **Why.** Owner, 2026-12-23: browser features "should work for all users across platform". An iframe cannot do it (framing refused, no sign-in cookies), and the bots already ran this machinery.
+
+## D1814: Every agent has the browser and call tools, and their helpers run without Claude (2026-12-23)
+Amends D1765.
+- **Decision.** Codex, Gemini and OpenCode chats get what Copilot's and Cursor's have. Outside Auto each browser or call tool asks on a card (these alone: Codex's other app tools stay declined); Auto asks nothing. On these three a chat never starts listening: only the person does, with the ear. Pills and call triage run on Claude while it is on, else on Copilot when it is the default agent, else not at all. A call lookup stays a Claude breakout; without Claude the question goes to the tab's chat.
+- **Why.** Owner, 2026-12-23: these "should work across harnesses"; hearing a call needs a person's yes (D1781). Rejected: a start on an approval card (the agent's own shell can write the card's files), approving Codex's whole server (frees the terminal), a helper on Codex, Gemini, OpenCode or Cursor (a call's words are untrusted, and their one-shot runs are not tool-less for certain), and a breakout on another CLI (its look-only rules are Claude's).
+## D1811: Listen gets a second, on-device speech engine for machines Apple's cannot run on (2026-12-23)
+Amends D1781.
+- **Decision.** Apple's recogniser where it runs, else sherpa-onnx with Kroko's 71 MB streaming models (en, de, es, fr), CPU, one worker per channel, in its own on-demand runner environment (`ai/runners/sherpa_listen`); nothing in the base install. Streaming, not voice-cut utterances. Model commits are pinned. It runs on Intel Macs although other local AI is off there: these wheels exist. No setting; `FUSED_RENDER_LISTEN_ENGINE=local` is for tests.
+- **Why.** Owner, 2026-12-23: browser features "should work for all users across platform". Parakeet v3 (runner-up: 25 languages, CC BY 4.0) made as many errors on the test speech but is 671 MB, up to 1.9 GB of memory per process, and answers only after a pause.
+## D1813: Claude's side of Chrome-backed tabs answers as the macOS engine's does (2026-12-23)
+Amends D1745, D1812.
+- **Decision.** The Chrome host's window object has the very methods the macOS one gives the chat's tools (`browser_chrome_claude.ClaudeSide`), and `browser_engine` picks the host, so ops, rules and refusals stay in one place (`browser_drive`). Clicks and keys are DevTools input off screen too: each page is in a Chrome window of its own and never sleeps. The window a chat means is the one the person was in last. Agents learn of the host from `FUSED_RENDER_BROWSER_HOST`, set by the server. Listen taps the page as on macOS; the person's microphone is captured by the shell page in their own browser, which asks them, and never by the server. A page's camera and microphone request is held in the page, asked in the app, then granted to that origin with `Browser.setPermission`.
+- **Why.** Owner, 2026-12-23: "why can't we have driving stuff and listening stuff in windows and linux". Rejected: a second set of drive ops for this host, whose rules would drift.

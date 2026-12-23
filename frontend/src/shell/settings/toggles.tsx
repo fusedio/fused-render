@@ -54,6 +54,7 @@ import {
   shouldAskRestart,
   useBrowserProfilesWhile,
 } from "@platform/lib/browser-profiles";
+import { NEEDS_CHROME } from "@platform/lib/browser-chrome";
 import { announceBrowserSwitch, seedBrowserOn } from "@platform/lib/browser-flag";
 import { readTasksRows } from "@shell/tasksPulse";
 import {
@@ -69,6 +70,7 @@ import {
 import { openProfileDialog } from "../workspace/browser/ProfileDialogs";
 import { PERMISSION_LABELS } from "@apps/claude/protocol/summaries";
 import { PrefToggleRow, SettingRow, SettingSelect, usePrefWrite, type PrefControlProps } from "./SettingRow";
+import { chromeTabs } from "./registry";
 
 // ── Tasks ──────────────────────────────────────────────────────────────────
 
@@ -295,7 +297,14 @@ export function BrowserControl({ prefs, onChange }: PrefControlProps) {
   // while the browser is on and this server has profiles. Read only while
   // the switch is on: off, Settings never asks the server about profiles.
   const on = prefs.browser?.enabled === true;
-  const noEngine = prefs.browser?.linux !== true && prefs.chromium_windows?.engine?.state !== "ready";
+  // …or, where no window can draw them, a Chrome installed here (D1812).
+  const chrome = prefs.browser?.chrome;
+  const noEngine = prefs.browser?.linux !== true && !chromeTabs(prefs) && prefs.chromium_windows?.engine?.state !== "ready";
+  const why = !chrome?.host
+    ? "This build ships no Chromium engine."
+    : chrome.busy
+      ? "Another Fused Render on this computer is using the browser."
+      : NEEDS_CHROME;
   const profiles = useBrowserProfilesWhile(on);
   // Switched on after this run's engine started without profiles (D1749):
   // ask to restart at once; "Later" reloads into tabs without profiles.
@@ -319,7 +328,7 @@ export function BrowserControl({ prefs, onChange }: PrefControlProps) {
         // Turned on after this run's engine started: profiles wait for the
         // next start (the one-time sign-in copy runs before the engine, D1741).
         status={
-          noEngine ? "This build ships no Chromium engine." : restartNeeded ? "Restart the app to use profiles." : undefined
+          noEngine ? why : restartNeeded ? "Restart the app to use profiles." : undefined
         }
         controlLead={
           restartNeeded ? (

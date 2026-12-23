@@ -9,7 +9,7 @@ disk; only the app's own doors to them close.
 """
 from __future__ import annotations
 
-from fastapi import Depends
+from fastapi import Depends, WebSocket
 from fastapi.responses import JSONResponse
 
 from fused_render.shell import prefs
@@ -29,7 +29,10 @@ async def require_browser() -> None:
 GATE = [Depends(require_browser)]
 
 
-async def _refuse(_request, _exc) -> JSONResponse:
+async def _refuse(request, _exc) -> JSONResponse | None:
+    if isinstance(request, WebSocket):
+        await request.close(code=1008)
+        return None
     return JSONResponse({"error": OFF}, status_code=409)
 
 

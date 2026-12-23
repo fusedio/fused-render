@@ -3,9 +3,10 @@
 // address field, "Open in default browser") and a SLOT under it, which the
 // native side covers with a real web view. The page never talks to native
 // itself: it hands the host a port (workspace-bridge `BrowserPort`) and asks
-// for everything through `browser`. Where that does not exist — a plain
-// browser, the flag off, a window without the native half — the page says
-// the page cannot be shown in a tab here, and offers the url outside.
+// for everything through `browser`. Where no native view can cover the slot
+// and the server runs a Chrome for it, the page is streamed INTO the slot
+// (ChromeStream, D1812). Where neither exists — the flag off, no Chrome — the
+// page says the page cannot be shown in a tab here, and offers the url outside.
 //
 // The slot's own content shows only while no view covers it: a blank tab's
 // empty page, a failed load, a crashed page, or that notice. In those states
@@ -52,6 +53,7 @@ import { usePanelOpen, useWorkspacePlace, workspaceHost, type BrowserPort, type 
 import { getBrowserSite } from "@platform/lib/api";
 import { profileById, profilesNeedRestart, restartForProfiles, useBrowserProfiles } from "@platform/lib/browser-profiles";
 import { displayName } from "@platform/lib/flavor";
+import { chromeMissing, NEEDS_CHROME } from "@platform/lib/browser-chrome";
 import type { BrowserNativeEvent, BrowserPickedElement } from "@platform/lib/browser-native";
 import { useCanvasesFeature } from "@apps/canvases/feature-flag";
 import {
@@ -70,6 +72,7 @@ import {
   keptOf,
   normalizeAddress,
   profileOf,
+  sameStartPage,
   STAND_IN_BLANK_CLASS,
   STAND_IN_SRCDOC,
   WEB_SEARCH_PREFIX,
@@ -81,9 +84,10 @@ import type { OmniRow } from "./omnibox-lib";
 import { useOmnibox, type OmniPick } from "./Omnibox";
 // Browser profiles (D1741, BT-15): which profile the view is made in, and the circle.
 import { openProfileMenu, ProfileButton, ProfileGone } from "./ProfileButton";
+import { useBrowserGates } from "@platform/lib/browser-caps";
 import { ListenControl, useListenOffered } from "./ListenControl";
 import { originOf, permHintText, rawHostOf, type CaptureMark, type ListenMark } from "./browser-lib";
-import { SitePermissionsControl, type SitePerms } from "./SitePermissions";
+import { InUseMark, SitePermissionsControl, type SitePerms } from "./SitePermissions";
 // Suggestion pills on the page while the panel is closed (D1784, BT-29).
 import { PagePills, usePagePillsOn } from "./PagePills";
 // Questions from the call and their answers over the page (D1791, BT-34).
@@ -91,6 +95,8 @@ import { CallCards, useCallAttention } from "./CallCards";
 import { addDismissed, dismissKey, pagePillsAsk, readDismissed } from "./page-pills-lib";
 import { notePillClick, useSuggestionPills, type PillTarget } from "@apps/claude/ui/SuggestionPills";
 import { useTabProfile } from "./use-tab-profile";
+// Where no native view covers the slot, the page is streamed into it (D1812).
+import { ChromeStream, type ChromeStreamHandle } from "./ChromeStream";
 
 type Status =
   | { kind: "ok" }
@@ -186,7 +192,7 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
   const [shownAddress, setShownAddress] = useState<string | null>(boot.url);
   const [title, setTitle] = useState("");
   // This tab's Listen switch as native last said (D1781); null = off.
-  const [heard, setHeard] = useState<ListenMark | null>(null);
+  const [heardMark, setHeard] = useState<ListenMark | null>(null);
   // What the page captures now (the engine's count), its site's permissions
   // as native last said, and the remembered-Allow line (D1788).
   const [capture, setCapture] = useState<CaptureMark | null>(null);
@@ -194,6 +200,11 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
   const [permHint, setPermHint] = useState<string | null>(null);
   const endPermHint = useCallback(() => setPermHint(null), []);
   const listenOffered = useListenOffered();
+  // Hidden, never forgotten, while Listen is not offered: only native ends a
+  // session, and a later hello can offer it again with one still on (D1810).
+  const heard = listenOffered ? heardMark : null;
+  // A control the tab host cannot serve is not drawn (D1810).
+  const gates = useBrowserGates();
   // THE PILLS ON THE PAGE (D1784): the panel's state, the page's own full
   // screen, the preference, and this session's dismissed sites.
   const panelOpen = usePanelOpen(!!api);
@@ -205,11 +216,6 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
     window.addEventListener("storage", sync);
     return () => window.removeEventListener("storage", sync);
   }, []);
-  // Either switch going off (the preference, Browser tabs) clears this tab's
-  // pill at once; native ends the session too (SPEC BT-26).
-  useEffect(() => {
-    if (!listenOffered) setHeard(null);
-  }, [listenOffered]);
   const [loading, setLoading] = useState(false);
   const [canBack, setCanBack] = useState(false);
   const [canForward, setCanForward] = useState(false);
@@ -233,6 +239,11 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
   const profiles = useBrowserProfiles();
   const profileRow = tab.on && !tab.gone ? profileById(tab.profile, profiles) : null;
   const [site, setSite] = useState<{ host: string | null; path: string } | null>(null);
+
+  // Fixed for the window's life: a native view over the slot, or a stream in
+  // it (BT-38). The view is made before its stream opens, and outlives it.
+  const streams = useMemo(() => api?.stream?.(boot.id) !== undefined, []);
+  const streamRef = useRef<ChromeStreamHandle>(null);
 
   const slotRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -299,6 +310,11 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
   // click that brought the keyboard back is a click from outside.
   const fieldFocus = useRef(false);
   const refocus = useRef(false);
+  // The field's text as it lost the keyboard. On the window's return the page
+  // may have a new address: that one takes its place and is selected whole, so
+  // that typing replaces it (never joins its end).
+  const leftWith = useRef<string | null>(null);
+  const wholeIfAddress = useRef(false);
   // A press on the field under way, and whether its release selects it all.
   const fieldPress = useRef(false);
   const selectOnRelease = useRef(false);
@@ -384,7 +400,8 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
         if (startRef.current) {
           const sl = startLoad.current;
           if (sl.at !== null) {
-            if (e.url !== sl.at) endStart();
+            if (sameStartPage(e.url, sl.at)) sl.at = e.url;
+            else endStart();
           } else if (e.loading) sl.loading = true;
           else if (sl.loading || e.url === boot.url) sl.at = e.url;
           else endStart();
@@ -449,6 +466,9 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
       case "crash":
         setLoading(false);
         setStatus({ kind: "crash" });
+        return;
+      case "focus":
+        streamRef.current?.focus();
         return;
       case "shot":
         onShot.current(e);
@@ -957,6 +977,10 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
   // Esc's revert selects the page's address whole once React has written it.
   useLayoutEffect(() => {
     const input = inputRef.current;
+    if (wholeIfAddress.current && input) {
+      wholeIfAddress.current = false;
+      if (document.activeElement === input && input.value === atRestRef.current) input.select();
+    }
     if (!selectAllNext.current || !input) return;
     selectAllNext.current = false;
     if (document.activeElement === input) input.select();
@@ -1007,7 +1031,7 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
   // closed (its block is the one place then).
   const dismissedKey = dismissKey(url, startPage);
   const pillsAsk =
-    !!api && tab.on && !tab.gone && !!dismissedKey && pagePillsAsk({ on: pagePillsOn, panelOpen, fullscreen, dismissed: pillsHidden.has(dismissedKey) });
+    !!api && gates.pills && tab.on && !tab.gone && !!dismissedKey && pagePillsAsk({ on: pagePillsOn, panelOpen, fullscreen, dismissed: pillsHidden.has(dismissedKey) });
   const callAsk = !!api && tab.on && !tab.gone && pagePillsOn && !!heard && heard.state !== "error" && !startPage;
   const pollTarget: PillTarget | null = pillsAsk || callAsk ? { url: url ?? "", profile: tab.profile, start: startPage, site: null } : null;
   const pollRef = useRef(pollTarget);
@@ -1023,7 +1047,10 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
   const onFieldFocus = (e: FocusEvent<HTMLInputElement>) => {
     if (api) omni.focus(atRest);
     else setDraft(atRest);
-    if (refocus.current && !fieldPress.current) return;
+    if (refocus.current && !fieldPress.current) {
+      wholeIfAddress.current = e.currentTarget.value !== atRest || (leftWith.current !== null && leftWith.current !== atRest);
+      return;
+    }
     fieldFocus.current = true;
     if (!fieldPress.current) e.currentTarget.select();
   };
@@ -1101,6 +1128,7 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
       // True wherever the page can land without its view: a plain browser,
       // the desktop app with browser tabs switched off, a WebKit window.
       title: "This web page can't be shown in a tab here.",
+      ...(chromeMissing() ? { line: NEEDS_CHROME } : {}),
       ...(url ? { action: { label: "Open in browser", run: openOutside } } : {}),
     };
   } else if (status.kind === "fail") {
@@ -1145,11 +1173,13 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
             : navButton("Reload", <RotateCw {...ICON} />, !api || !url, () => nav("reload"))}
         </div>
         {/* Chrome's tune icon: the site's permissions, and what the page
-            uses now (D1788). On a web page only, never a start page. */}
-        {canOpenOutside && !startPage && (
+            uses now (D1788). On a web page only, never a start page, and
+            only on a host that answers it (D1810). */}
+        {gates.sitePermissions && canOpenOutside && !startPage && (
           <SitePermissionsControl
             site={hostOf(shownAddress) ?? ""}
-            capture={capture}
+            capture={gates.inUse ? capture : null}
+            sharing={gates.sharing}
             info={sitePerms}
             hint={permHint}
             disabled={!api}
@@ -1163,6 +1193,7 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
             onHintDone={endPermHint}
           />
         )}
+        {!gates.sitePermissions && canOpenOutside && !startPage && <InUseMark capture={gates.inUse ? capture : null} />}
         <input
           ref={inputRef}
           className="browser-address"
@@ -1185,8 +1216,9 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
             selectOnRelease.current = false;
             e.currentTarget.select();
           }}
-          onBlur={() => {
+          onBlur={(e) => {
             fieldFocus.current = false;
+            leftWith.current = e.currentTarget.value;
             if (api) omni.blur();
             else setDraft(null);
           }}
@@ -1269,6 +1301,11 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
               aria-hidden={!frozen}
               style={frozen ? { pointerEvents: "auto" } : undefined}
             />
+          )}
+          {/* Over the stand-in, as a native view is; under it while the
+              page's picture stands in for it. */}
+          {shown && streams && (
+            <ChromeStream ref={streamRef} stream={() => api?.stream?.(boot.id)} hidden={frozen} onNav={nav} canBack={canBack} canForward={canForward} />
           )}
           {api && tab.gone && <ProfileGone api={api} url={url} />}
           {note && !tab.gone && (

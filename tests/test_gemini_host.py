@@ -1717,3 +1717,20 @@ def test_the_hosts_mode_table_is_agent_pys(host_mod, agent):
     assert host_mod._GEMINI_MODES == agent._GEMINI_MODES
     assert set(host_mod._GEMINI_MODES) == {"default", "acceptEdits", "auto"}
     assert set(host_mod._GEMINI_MODES.values()) == {"default", "autoEdit", "yolo"}
+
+
+@pytest.mark.parametrize("call_id,tool,ref", [
+    ("mcp_fused_render_browser_click__1_0", "mcp__fused_render__browser_click", "sb1"),
+    ("mcp_playwright_browser_click__1_0", "browser_click(ref: sb1)", None)])
+def test_a_browser_call_raises_the_hosts_card(start, agent, call_id, tool, ref):
+    """D1814: a browser call asks on Gemini's own request, as `terminal_send` does; `yolo` (Auto) sends none.
+    The card is ours by the call's id, never by its title alone."""
+    s = start(fake_args=["--perm-mcp", "browser_click(ref: sb1)", "--perm-id", call_id],
+              mcp={agent.PERMISSION_SERVER: {"command": "x", "env": {"FUSED_RENDER_BROWSER_ORIGIN": "http://x"}}})
+    s.say("click")
+    assert _wait_for(lambda: s.perm_requests())
+    card = s.perm_requests()[0]
+    assert card["tool"] == tool and card["input"].get("ref") == ref
+    s.decide(card["id"], decision="deny")
+    s.wait_results(1)
+    assert _perm_answers(s, _perm_rpc_id(s))[0]["result"]["outcome"]["optionId"] == "o-no"

@@ -52,6 +52,7 @@ from fused_render.server.routers.apps import router as apps_router
 from fused_render.server.routers.app_api import router as app_api_router
 from fused_render.server.routers.background_apps import router as background_apps_router
 from fused_render.server import browser_gate
+from fused_render.server.routers.browser_chrome import router as browser_chrome_router
 from fused_render.server.routers.browser_drive import router as browser_drive_router
 from fused_render.server.routers.browser_profiles import router as browser_profiles_router
 from fused_render.server.routers.browser_signins import router as browser_signins_router
@@ -941,6 +942,21 @@ def create_app(start_dir: str, lean: bool = False) -> FastAPI:
 
         capture.stop_all()
 
+    # A server that was killed left its browser tabs' Chromes running, signed
+    # in (D1812): they quit, off the event loop.
+    @on_startup
+    async def _startup_browser_chrome():
+        from fused_render import browser_chrome
+
+        threading.Thread(target=browser_chrome.startup, name="chrome-tabs-sweep", daemon=True).start()
+
+    # The browser tabs' headless Chromes (D1812) quit with the server.
+    @on_shutdown_always
+    async def _shutdown_browser_chrome():
+        from fused_render import browser_chrome
+
+        await asyncio.to_thread(browser_chrome.shutdown)
+
     @on_shutdown_always
     async def _shutdown_ai_workers():
         from fused_render.ai import supervisor
@@ -1195,6 +1211,9 @@ def create_app(start_dir: str, lean: bool = False) -> FastAPI:
     app.include_router(browser_signins_router, dependencies=browser_gate.GATE)
     # The chat drives the browser tab on screen (D1745).
     app.include_router(browser_drive_router, dependencies=browser_gate.GATE)
+    # Browser tabs where no native window can draw them: a headless Chrome,
+    # streamed into the tab (D1812). This machine only.
+    app.include_router(browser_chrome_router, dependencies=browser_gate.GATE)
     # Uninstall (AF-15): off every list and, by the user's choice, off disk —
     # with or without the app's own `.fused/` data.
     app.include_router(app_uninstall_router)

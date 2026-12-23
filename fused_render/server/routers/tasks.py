@@ -10423,7 +10423,14 @@ def _erase_session_files(session_id: str, path: str | None) -> tuple[int, bool, 
                 logger.warning("erase: could not remove %s", candidate, exc_info=True)
                 failed += 1
     if codex and not failed and not refused:
-        for rollout in _codex_rollout_files(session_id):
+        # Codex may know the thread by another id (`agent_roots.codex_thread`):
+        # never one that is a chat of its own here.
+        thread = agent_roots.codex_thread(session_id)
+        if thread != session_id and agent_roots.find_transcript(thread):
+            thread = session_id
+        renamed = [os.path.join(agent_roots.base_dir("codex"), "threads", session_id)] if thread != session_id else []
+        for rollout in (_codex_rollout_files(session_id)
+                        + (_codex_rollout_files(thread) if renamed else []) + renamed):
             try:
                 os.remove(rollout)
                 removed += 1

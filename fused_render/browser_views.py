@@ -58,8 +58,11 @@ from AppKit import (
 )
 from Foundation import NSKeyValueObservingOptionNew, NSURL, NSURLRequest
 
+from fused_render import browser_caps as bc
 from fused_render import browser_policy as bp
 from fused_render import window_policy
+from fused_render.browser_policy import DESCRIBE_FN as _DESCRIBE_FN
+from fused_render.browser_policy import PERSON_LOG_MAX
 
 logger = logging.getLogger(__name__)
 
@@ -100,36 +103,6 @@ def _sig(signature: bytes):
 
 def _url_string(url) -> str | None:
     return str(url.absoluteString()) if url is not None else None
-
-
-#: THE PERSON'S ACTIONS (D1745): what the reader's own press or key landed
-#: on, described in the page at that moment — its role and its visible text
-#: or label (at most PERSON_TEXT_MAX characters), never what is typed; a
-#: password, card or one-time-code field is only "private".
-PERSON_LOG_MAX = 10
-PERSON_TEXT_MAX = 60
-_DESCRIBE_FN = r"""function(el, how) {
-  if (!el || el.nodeType !== 1) return null;
-  const ACT = 'a,button,input,select,textarea,summary,label,[role=button],[role=link],[role=tab],[role=menuitem],[role=option],[role=checkbox],[role=radio],[role=switch],[role=textbox],[role=combobox],[contenteditable=true],[onclick]';
-  let t = el.closest(ACT);
-  if (!t) { for (let a = el, i = 0; a && a !== document.body && i < 6; a = a.parentElement, i++) if (getComputedStyle(a).cursor === 'pointer') { t = a; break; } }
-  t = t || el;
-  if (t.tagName === 'LABEL' && t.control) t = t.control;
-  const tag = t.tagName.toLowerCase(), type = (t.type || '').toLowerCase(), r = (t.getAttribute('role') || '').toLowerCase();
-  const field = tag === 'textarea' || t.isContentEditable || r === 'textbox' || r === 'combobox' ||
-    (tag === 'input' && !['button', 'submit', 'reset', 'checkbox', 'radio', 'image', 'file', 'range', 'color'].includes(type));
-  const ac = (t.autocomplete || '').toLowerCase();
-  const hint = [ac, t.name, t.id, t.getAttribute('aria-label'), t.placeholder].filter(Boolean).join(' ').toLowerCase();
-  const priv = field && (type === 'password' || /password|one-time-code|^cc-|cc-/.test(ac) ||
-    /(card.?number|cardnum|cc.?num|credit.?card|cvc|cvv|csc|security.?code|otp|one.?time|passcode|pin|ssn)/.test(hint));
-  const clean = s => String(s || '').trim().replace(/\s+/g, ' ').slice(0, """ + str(PERSON_TEXT_MAX) + r""");
-  const label = () => clean((t.labels && t.labels[0] && t.labels[0].innerText) || t.getAttribute('aria-label') ||
-    t.placeholder || t.title || t.name || '');
-  const role = field ? 'field' : (r || ({a: 'link', button: 'button', select: 'dropdown', summary: 'button'}[tag]) ||
-    (tag === 'input' ? (type === 'checkbox' || type === 'radio' ? type : 'button') : 'element'));
-  const text = field ? label() : clean(t.getAttribute('aria-label') || t.innerText || (tag === 'input' ? t.value : '') || t.title || t.alt || label());
-  return {how, role, text: priv ? '' : text, private: !!priv};
-}"""
 
 
 def _devtools_error(error) -> str:
@@ -803,6 +776,9 @@ class BrowserViews:
         self._pending_keys: dict[int, object] = {}
         self._key_seq = 0
         self._popup_seq = 0
+        # The hello being answered, and the recogniser's word it was told (D1810).
+        self._hello_n = 0
+        self._hello_listen = False
         # A `load` asked for a view the next sync will make.
         self._first_loads: dict[str, str] = {}
         # A site's answers, by browser profile, origin and kind, as this
@@ -851,7 +827,7 @@ class BrowserViews:
             self.enabled = True
             self._keys = frozenset(msg["keys"])
             _install_key_monitor()
-            self._emit(bp.hello_event(self._profiles_ready(), True))
+            self._say_hello()
             return
         if op == "bye":
             self.close_all()
@@ -884,6 +860,31 @@ class BrowserViews:
             self._listen(msg["id"], msg["on"])
         elif op == "perm":
             self._perm(msg)
+
+    def _say_hello(self) -> None:
+        """The answer to `hello`, with what this host can do here (D1810 /
+        SPEC BT-36). Whether a recogniser runs is asked once per process, off
+        the main thread: not known yet, hello says no and is said again if
+        the answer is yes."""
+        from PyObjCTools import AppHelper
+
+        self._hello_n += 1
+        turn = self._hello_n
+        said = bc.recogniser_runs(
+            then=lambda now: AppHelper.callAfter(self._recogniser_known, turn, now))
+        self._emit_hello(said is True)
+
+    def _recogniser_known(self, turn: int, now: bool) -> None:
+        if self.enabled and turn == self._hello_n and now != self._hello_listen:
+            self._emit_hello(now)
+
+    def _emit_hello(self, recogniser: bool) -> None:
+        from fused_render import browser_drive
+
+        self._hello_listen = recogniser
+        caps = bc.host_caps(bc.CHROMIUM, drive=browser_drive.available() is None,
+                            recogniser=recogniser)
+        self._emit(bp.hello_event(self._profiles_ready(), True, caps))
 
     def _listen(self, vid: str, on: bool) -> None:
         """The tab bar's Listen switch (D1781 / SPEC BT-26): the person turns

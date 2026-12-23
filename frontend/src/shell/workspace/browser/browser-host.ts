@@ -24,10 +24,11 @@ import {
   type BrowserSyncView,
   SITE_PERMISSION_KINDS,
 } from "@platform/lib/browser-native";
+import { chromePagesLeft, chromeStreamAt, keepLeftFor, type ChromeStreamAt } from "@platform/lib/browser-chrome";
 import { BROWSER_PROFILES_NATIVE_EVENT, type BrowserPort, type WorkspaceBrowserApi } from "@platform/lib/workspace-bridge";
 import { isMod } from "@platform/lib/platform";
 import { defaultProfileId, lastUsedProfileId, noteProfileUsed, removeProfile } from "@platform/lib/browser-profiles";
-import { adoptIdOf, BROWSER_PAGE, browserPageUrl, chatOf, driveShown, holeTuple, isProfileMenuKey, isWebUrl, rectTuple, sameBrowserPage, slotInHost, tabProfile, type CaptureMark, type DriveMark, type ListenMark, type Rect } from "./browser-lib";
+import { adoptIdOf, BROWSER_PAGE, browserPageUrl, chatOf, driveShown, holeTuple, isProfileMenuKey, isWebUrl, rectTuple, sameBrowserPage, slotInHost, tabProfile, type CaptureMark, type DriveMark, type ListenMark, type Rect, profileOf, webUrlOf } from "./browser-lib";
 import { ScanScheduler, scanOcclusion } from "./occluders";
 import { clearListenLive, setCallNotes, setListenLive } from "./listen-live";
 import { historyPageUrl, historyProfileOf, isHistoryKey } from "./history-lib";
@@ -197,6 +198,7 @@ export class BrowserHostController implements WorkspaceBrowserApi {
   // it has, or from an older native.
   private nativeProfiles: boolean | null = null;
   private nativePick = false;
+  private helloHeard = false;
 
   /** Views the chat's browser tools drove, and by which chat (native's
    *  `drive`, D1745); a mark that is off and whose chat's turn ended goes. */
@@ -480,6 +482,10 @@ export class BrowserHostController implements WorkspaceBrowserApi {
     return this.nativeProfiles;
   }
 
+  stream(id: string): ChromeStreamAt | null | undefined {
+    return chromeStreamAt(id);
+  }
+
   pickNative(): boolean {
     return this.nativePick;
   }
@@ -512,6 +518,20 @@ export class BrowserHostController implements WorkspaceBrowserApi {
     return removeProfile(profile);
   }
 
+  /** The window's tabs as they stand (WorkspaceHost, after each render): the
+   *  streamed pages a reload left for tabs not drawn yet end with those tabs
+   *  (BT-38). Nothing where tabs are native. */
+  tabsStand(): void {
+    if (this.disposed || !chromePagesLeft()) return;
+    const views = new Map(Array.from(this.ports.keys(), (id) => [this.tabOf(id), id]));
+    keepLeftFor(
+      this.host
+        .tabs()
+        .filter((t) => webPageTab(t.url))
+        .map((t) => ({ view: views.get(t.id) ?? null, url: webUrlOf(t.url), profile: profileOf(t.url) })),
+    );
+  }
+
   /** The shown tab may have changed (WorkspaceHost `activate`): sync on the
    *  next frame, and keep the loop running if a browser tab is now shown. */
   poke(): void {
@@ -530,9 +550,14 @@ export class BrowserHostController implements WorkspaceBrowserApi {
     this.schedule();
     switch (e.type) {
       case "hello":
-        // Native starts over from what it is told next: the whole state again.
-        this.last = "";
-        this.closedEarly.clear();
+        // Native starts over from what it is told next: the whole state
+        // again. A document asks once, so a later hello only says its
+        // capabilities anew (D1810): the views stand.
+        if (!this.helloHeard) {
+          this.helloHeard = true;
+          this.last = "";
+          this.closedEarly.clear();
+        }
         // …and says whether it keeps profiles apart: every page hears it.
         this.nativeProfiles = e.profiles;
         this.nativePick = e.pick;

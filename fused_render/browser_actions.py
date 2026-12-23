@@ -164,13 +164,13 @@ def for_tab_on_screen(parts: bool = False) -> dict:
     (`browser_pills`, D1780). Server thread."""
     from fused_render import browser_drive as drive
     from fused_render import browser_policy as bp
-    from fused_render import browser_views
+    from fused_render import browser_engine
     from fused_render.shell import browser_sites
 
     if drive.available():
         return {"kind": "", "actions": []}
     main = drive._engine_main()
-    found = main(browser_views.on_screen_tab)
+    found = main(browser_engine.on_screen_tab)
     if found is None:
         return {"kind": "", "actions": []}
     owner, vid = found

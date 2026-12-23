@@ -15036,7 +15036,9 @@ a feature's own switch or "Browser tabs" is on, read: Browser is on. On macOS
 it exists only in a Chromium window, the switch disabled where no engine is
 on disk. On Linux it exists in a native window of
 the WebKitGTK host (D1762) with the switch on, and the row is drawn whenever
-native windows are usable. A plain browser and a macOS WebKit window are
+native windows are usable. Where no window of the app can draw them, a plain
+browser included, a Chrome installed there does (BT-38). A macOS WebKit
+window is
 exactly as before — their external links go to the default browser (§12), and
 nothing of this section is drawn.
 
@@ -15380,9 +15382,9 @@ nothing of this section is drawn.
   desktop app with profiles live. Cookie values are never logged or sent to
   the page. Accounts tied to one device may sign out again (D1744).
 - **BT-19 The chat drives the tab on screen.** With browser tabs on in the
-  desktop app, a Claude, Copilot or Cursor chat may read the browser tab on
+  desktop app, a chat (Claude or any other agent, BT-40) may read the browser tab on
   screen and act in it through tools the person approves on the card (none is
-  pre-allowed; on Copilot and Cursor it is the agent's usual card in the modes
+  pre-allowed; on the other agents it is the agent's usual card in the modes
   that ask, and Auto asks nothing, as for their shell commands, D1765):
   `browser_read` (with an offset for more elements), `browser_open` (http(s)
   only, never the app's own address), `browser_find` (elements holding a
@@ -15514,7 +15516,7 @@ nothing of this section is drawn.
   at most 40 waiting, the oldest dropped first. Turning it off drops what
   was not yet filed (D1747).
 - **BT-21 Quick actions on a web tab.** Over a browser tab that shows a page,
-  the panel home and a chat on that tab (Claude, Copilot or Cursor) show up to four chips in
+  the panel home and a chat on that tab (any agent, BT-40) show up to four chips in
   one row above the composer (the home composer's sample chips; the row
   scrolls when they overflow, each with an icon and its label as caption),
   best first, recomputed as the page or the person's last action changes,
@@ -15568,8 +15570,8 @@ nothing of this section is drawn.
   an old Chrome by its user-agent (Slack's "your browser is not supported"
   at Chrome 142 and below) open (D1751).
 - **BT-25 Suggestion pills.** One row of pills above the composer of the
-  panel's chat whose agent has the browser tools (Claude, Copilot, Cursor;
-  D1765), on its home and in a chat, with browser profiles
+  panel's chat whose agent has the browser tools (every agent;
+  D1765, D1814), on its home and in a chat, with browser profiles
   live and Browser on (pills are part of it, D1801). It replaces BT-21's chips: same look, one line that scrolls, each
   label cut on its own pill; no pills, no row and no gap. A click sends the
   pill's prompt at once (a new chat from the home); while a turn runs, a
@@ -15619,7 +15621,8 @@ nothing of this section is drawn.
   while the person is muted in the call), the two independent: either
   failing leaves the other, by Apple's on-device speech
   model (SpeechAnalyzer, macOS 26 on Apple silicon; the model downloads
-  once, from Apple, through the OS). While on, the bar shows a pill
+  once, from Apple, through the OS), or by a second engine everywhere else
+  (BT-37). While on, the bar shows a pill
   ("Starting…" with what it waits for, "Listening", or "Can’t listen" with
   why and the fix: not supported here, the model still downloading, macOS
   refusing a permission; a narrow bar shows its dot alone, the words in its
@@ -15970,3 +15973,163 @@ nothing of this section is drawn.
   the file. A failed turn stays pending (Summarise now). Shorter calls get
   "Too short to summarise". Every chat's prompt names the calls folders; the
   read-only `calls_list` tool lists them (D1792, D1794).
+
+- **BT-36 What a tab host can do, from two sources.** Five booleans
+  (`fused_render/browser_caps.py`): `drive` (the chat's `browser_*` tools act
+  on its tabs), `listen` (a tab's call can be heard and a recogniser runs on
+  this machine), `perm` (it answers `perm`, BT-31), `media` (pages can use
+  the camera and microphone), `share` (pages can share the screen). Not said
+  is false. (a) THE SERVER'S: what the app around this server can do,
+  `browser_caps` in `/api/config`, read before the first render. The chat's
+  side works through the server, so it follows this in any window, one with
+  no tab host included: the suggestion pills (BT-25; BT-29 on a tab's page)
+  need `drive`, the chat's call questions and ask row (BT-34) `drive` or
+  `listen`; their cards on a tab's page need that tab listening, so (b). (b) THE HOST'S: what this window's native half says in `hello`
+  (`caps`). The tab bar and strip follow it: `listen` the ear, the
+  "Listening" pill, the strip's mark and the panel's live view (native's own
+  events); `perm` the site-permissions control and its remembered-Allow
+  line; `media` the in-use marks, in the strip and the bar (without `perm`,
+  a plain glyph with nothing to press); `share` the sharing mark; `drive` the
+  driven mark. A window with the native half stands on (a) until its hello,
+  so nothing pops in
+  (but the ear, when the recogniser has not answered by then); a later hello never ends a session (its pill hides and
+  comes back with `listen`); one without it has none of (b). A missing capability
+  draws nothing: no disabled control, no word. The macOS Chromium host has
+  all five, `listen` only where the recogniser runs: asked once per process,
+  off the main thread, from the app's start, and hello is said again if a yes
+  comes late. The Linux WebKitGTK host has at most `media` and `share`; the
+  Chrome-backed one (BT-38) all but `share`; a server with no tab host none. `GET /api/prefs` `browser.listen` (null: not known
+  yet; Settings asks again) draws "Remember voices across calls" and "Call
+  lookups"; with Browser on and
+  its engine there, the first is also drawn while voice signatures are kept,
+  for its Forget (D1810).
+
+- **BT-38 Chrome-backed tabs.** Where no window of the app can lay a web view
+  over a tab (the app served to a plain browser on any OS: Windows, a pip
+  install, a Mac whose app ships no engine), a tab's page is a Chrome,
+  Chromium, Edge or Brave found on that computer, run by the server headless
+  and drawn into the tab's slot (D1812). Same page, bar, rules and
+  events as the native hosts, which always come first. *Profiles.* One Chrome
+  per profile, its own store under the app's home, kept across restarts; it
+  starts with the profile's first tab, quits five minutes after the last, with
+  the server, and at once when Browser goes off. Deleting a profile or clearing
+  its sign-ins removes the store. *What works.* Address, search, links, back,
+  forward, reload, stop, title, icon, loading, scroll, typing and input
+  methods, copy and paste, a page's own Copy button, drag, selects and date
+  pickers, dialogs, HTTP sign-in, file fields (the reader's own browser
+  picks; the files are uploaded to the server and dropped with the tab),
+  downloads into ~/Downloads (the native hosts' press rules), popups and `target=_blank` as
+  tabs keeping their opener, page zoom, a right-click menu, comment rounds.
+  *A reload* of the app's page in the reader's browser, or a dropped
+  connection, goes on with the same pages (history, scroll, typing, zoom): the
+  server keeps a gone window's pages ten seconds, those of tabs not shown again
+  yet ten minutes in all, silent and still until they are; closing such a tab
+  ends its page. After a server restart each tab is made again on its last
+  address; meanwhile it says it is not connected. A Chrome that cannot start
+  says why where the page would be. *Sound* is
+  the page's own, out of that computer's speakers: it goes on while another
+  tab is shown and ends with the tab. *Not.* Screen sharing (its BT-36
+  capability is false: refused, no control or row for it), location, clipboard
+  reading and notifications (refused), passkeys (refused, so a site offers another way) and printing.
+  Claude's side is BT-39. *Who may connect.* This computer's own
+  shell only: loopback peer and loopback name, this app's origin, a token the
+  window makes; never the phone or away listener. *What a page there may do.*
+  Nothing on the app's own port is found by this Chrome, under any host name
+  (one re-pointed at this computer too), for a page, a frame, a worker, a
+  shared or service worker or a WebSocket; redirects are followed to the same
+  refusal. (Not covered: the app served on port 80 or 443, where only its
+  loopback names are refused; a system proxy on this same computer that
+  resolves names itself.) What a page says of itself (a cursor, a menu's rows,
+  a picker, a link) is checked by the shell before it is used. *Known limit.*
+  Chrome's DevTools port answers no web page and no other computer, but it has
+  no password: another program or another account on this computer that finds
+  it can use the browser signed in as the reader. The bots' Chrome is the
+  same. The fix, `--remote-debugging-pipe`, is not built. *Settings.* The Browser row
+  is drawn there; with no such browser installed it is off and says so, as a web tab does; one
+  Fused Render per home runs them at a time. A profile takes about 110 MB of
+  Chrome's own lists (Safe Browsing, revocation) on disk; its AI models are not
+  fetched.
+- **BT-40 Every agent.** Codex, Gemini and OpenCode chats have the browser
+  and call tools as Copilot's and Cursor's do: the same tool server, the same
+  words in their instructions, the same pills and refusals (an expert's
+  unattended run, a chat that cannot be named, a tab closed or taken). Outside
+  Auto each call asks on the agent's card (Codex's host raises it for these
+  tools alone; OpenCode's config names each as "ask"); Auto asks nothing.
+  Codex refuses in Auto what is not approved at launch, so its host relaunches
+  the CLI on the same thread, between turns, when the mode crosses into or out
+  of Auto, whichever road the next message takes; when that fails the message
+  stays in the chat with the reason under it and is not run in another mode.
+  ONLY THE PERSON STARTS LISTENING on these three: `browser_listen` can stop,
+  and a start is refused in every mode with one sentence, to ask the person to
+  press the ear in the tab's bar. Reading a call the person's ear is on is as
+  for any agent. For every agent, a chat whose tab was closed or taken neither
+  starts nor reads until it has a tab again, none reads or starts on another
+  chat's tab (D1765), and each can always stop what it started. A card is
+  drawn as ours only when the call names our server (OpenCode's by its tool
+  name, Gemini's by its call id).
+  The background model calls that belong to no chat (the pills' refine, a
+  call's triage) run on Claude while it is switched on, exactly as before;
+  with Claude off, on the person's default agent when its one-shot run has no
+  tools for certain, since they carry other people's words: Copilot, on its
+  cheapest known model, fewer an hour, each killed after 20 s
+  (`registry.HELPER_AGENTS`). Any other default agent makes no such call:
+  the pills are the local ones and the local triage decides. Meeting notes run in the tab's
+  chat, on its agent. A question's look-only breakout stays Claude's: with
+  Claude off nothing runs by itself, its buttons hand the question to the
+  tab's chat, "Call lookups" is not in Settings, and "Codex, …" wakes it as
+  "Claude, …" does (D1814).
+- **BT-37 A second speech engine.** Where Apple's recogniser cannot run
+  (macOS 12 to 25, Intel Macs, Linux, Windows) a tab is transcribed on the
+  computer by a small streaming model on the CPU (sherpa-onnx, Kroko's
+  community models), one process per channel, under BT-26's privacy rules.
+  Words show within about a second, two at most; a line is final when its
+  sentence ends or after a pause. English, German, Spanish and French, by the
+  system's language; any other gets English. The first Listen installs the
+  engine (about 35 MB to download, 85 MB on disk) and the model (71 MB,
+  Spanish 156 MB): the pill's "Starting…" line says which, with a percentage
+  for the model, and turning Listen off stops either at once. Speech
+  meanwhile is kept 30 s at most, in memory. Offline, a full disk or a failed
+  install is one plain "Can't listen" line, for the whole tab: a channel that
+  fails to start ends the other too; the words being heard are written, then
+  nothing more is, captions included, and nothing is painted over it. A
+  microphone whose engine stops later is let go, and the line says so. Turned
+  off, the engine has 5 s to give the last words it heard, then it is killed;
+  no line is taken after that, and the Browser switch going off meanwhile
+  ends it at once. One function says whether a
+  machine can transcribe, and why not (`FACTORIES["recognizer"].problem()`),
+  from platform facts and file checks alone. A Mac Apple's engine runs on but
+  whose copy lacks its helper uses this engine and says so once.
+  No setting chooses the engine (D1811). The microphone ("You") is macOS's
+  in the desktop app, the person's own browser's for Chrome-backed tabs
+  (BT-39).
+- **BT-39 Claude on Chrome-backed tabs.** A chat reads and drives a
+  Chrome-backed tab (BT-38) with the same tools, answers and refusals as a tab
+  of the macOS app (BT-19): its own tab, never the one on screen after its own
+  was closed or taken; real clicks and keys, on a tab off screen too; the
+  driven mark; what the person did since. The window meant is the one the
+  person was in last. A chat keeps its tab over a dropped connection and over
+  a reload of the app's page; until the tab is drawn again it is told to try
+  again shortly. The pills and quick actions follow. "Learn from my browsing" is not
+  there: nothing records visits on this host. *Listen.* The ear hears the
+  tab's side in the page as on macOS (BT-26); the person's side ("You") is captured by the page the app is
+  shown in: their browser asks them, once Listen is on, and the sound goes to
+  this computer's own server on the window's socket, in memory only, until the
+  last listening tab stops, the connection drops, the app's page reloads or
+  Browser goes off. Refused
+  or missing, the tab says only it is heard. No microphone is ever opened by
+  the server for this. *Camera and microphone for the page.* A page's request
+  waits while the app asks, in the tab, once per site and profile and both
+  kinds in one question; Allow and Don't Allow are kept (BT-31's store and
+  control), closing the question refuses once and keeps nothing. Only a yes
+  makes the tab's Chrome grant that one origin. A frame of another site asks
+  nothing and has what the tab's site was given. The computer's own privacy
+  settings still apply to that Chrome. A page let to either is closed the
+  moment its window goes, and made again on its address after a reload: a call
+  ends with the page it was drawn in. Block or reset ends a capture under way
+  at once (Chrome does it) and a reload is offered wherever there had been a
+  grant. A press begun in the question's first half second does not answer it;
+  closed unanswered, it is not put again until the person acts in the page or
+  it moves. Speech recognition by the browser is refused there: it would use
+  the microphone with no mark. The in-use marks count the page's live tracks
+  from inside the page: right for an honest page, a best effort against a
+  hostile one, unlike the macOS engine's own count (D1813).

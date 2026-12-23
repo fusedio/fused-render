@@ -1282,3 +1282,12 @@ def browser_switch_on(monkeypatch):
     from fused_render.shell import prefs
 
     monkeypatch.setattr(prefs, "browser_enabled", lambda: True)
+
+
+@pytest.fixture(autouse=True)
+def _no_browser_host_left_over():
+    """A served `/api/config` tells this process's environment which tab host
+    it has (`browser_chrome.tell_agents`, D1813): never the next test's."""
+    os.environ.pop("FUSED_RENDER_BROWSER_HOST", None)
+    yield
+    os.environ.pop("FUSED_RENDER_BROWSER_HOST", None)

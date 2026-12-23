@@ -42,7 +42,8 @@ describe("suggestion pills (D1780)", () => {
   });
 
   test("only agents with the browser tools draw pills (D1765)", () => {
-    expect(["claude", "copilot", "cursor", "codex", "gemini", "opencode"].filter(hasBrowserTools)).toEqual(["claude", "copilot", "cursor"]);
+    expect(["claude", "copilot", "cursor", "codex", "gemini", "opencode"].every(hasBrowserTools)).toBe(true);
+    expect(hasBrowserTools("something-new")).toBe(false);
   });
 
   test("only an edge with more beyond it fades", () => {

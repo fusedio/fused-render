@@ -205,3 +205,35 @@ def test_switched_off_in_a_session_everything_stops_at_once(left_over, monkeypat
         assert _running() == [] and len(asked) == 1        # the queued ones never went out
         assert _tree(left_over / "browser") == before      # …and the late answer was not kept
         assert client.get("/api/browser/history").status_code == 409
+
+
+@pytest.mark.parametrize("mode", ["default", "acceptEdits", "auto"])
+@pytest.mark.parametrize("backend", ["codex", "gemini", "opencode"])
+def test_the_other_agents_are_launched_as_before_it_existed(left_over, monkeypatch, tmp_path, backend, mode):
+    """D1814: arguments, tool server env, prompt and injected config carry nothing of the browser or a call."""
+    agent = _agent()
+    monkeypatch.setenv("FUSED_RENDER_DESKTOP_INSTANCE_ID", "test")
+    monkeypatch.setenv("FUSED_RENDER_ORIGIN", "http://127.0.0.1:1")
+    monkeypatch.setattr(agent.sys, "platform", "darwin")
+    monkeypatch.setattr(agent, "_s3_tools_supported", lambda: False)
+    monkeypatch.setattr(agent, "_shots_dir", lambda: {"error": "none"})
+    monkeypatch.setattr(agent, "_%s_bin" % backend, lambda: "/bin/" + backend)
+    monkeypatch.setattr(agent._opencode_config(), "local_models", lambda: [])
+    run, target = tmp_path / "run", tmp_path / "target"
+    run.mkdir()
+    target.mkdir()
+    argv = getattr(agent, "_%s_argv" % backend)(str(run), False, mode, "sess-1", "", "", [], str(target))
+    env = json.loads((run / "mcp.json").read_text())["mcpServers"][agent.PERMISSION_SERVER]["env"]
+    assert set(env) == {"FUSED_RENDER_PERMISSION_TIMEOUT", "PYTHONUTF8", "FUSED_RENDER_CANVAS_SHOT_TIMEOUT",
+                        "FUSED_RENDER_TERMINAL_ORIGIN"}
+    written = "".join(p.read_text() for p in run.rglob("*") if p.is_file()) + " ".join(argv)
+    assert not re.search(r"browser_|BROWSER|LISTEN|calls_list|ask_tools|approval_mode", written)
+    if backend == "codex":
+        assert [a.split("=")[0] for a in argv[3::2]] == ["mcp_servers.fused_render." + k
+                                                         for k in ("command", "args", "env")]
+        assert agent._stamped_browser_note(str(run), "codex") == ""
+    if backend == "opencode":
+        spawn = {}
+        agent._opencode_env(spawn, str(run))
+        cfg = agent._opencode_config()
+        assert json.loads(spawn[cfg.CONTENT_ENV])["permission"] == cfg.PERMISSIONS[mode]

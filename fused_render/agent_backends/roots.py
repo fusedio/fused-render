@@ -47,6 +47,7 @@ codex_dir = _shared.codex_dir
 gemini_dir = _shared.gemini_dir
 opencode_dir = _shared.opencode_dir
 cursor_dir = _shared.cursor_dir
+codex_thread = _shared.codex_thread
 base_dir = _shared.base_dir
 projects_dir = _shared.projects_dir
 sessions_dir = _shared.sessions_dir

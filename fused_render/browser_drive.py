@@ -175,6 +175,8 @@ NO_WINDOW = ("No Fused Render window with browser tabs is open. Ask the person t
 MARK_TAIL_S = 4.0
 GONE = ("The browser tab this chat was using is gone. Call browser_open to "
         "open a page in a new one.")
+RECONNECTING = ("The app's window is reconnecting or was just reloaded, and this chat's tab is not drawn "
+                "again yet: try again in a few seconds, or call browser_open for a new one.")
 PERSON_HEAD = "Since your last action the person:"
 PERSON_TAIL = "The snapshot below is the page as it is now."
 STALE_AFTER_PERSON = "Your ref was from the earlier page; choose again from this snapshot."
@@ -868,6 +870,16 @@ def shrink_jpeg(png: bytes, max_side: int = SHOT_MAX_SIDE, quality: float = SHOT
     return bytes(out), Quartz.CGImageGetWidth(img), Quartz.CGImageGetHeight(img)
 
 
+def jpeg_size(data: bytes) -> tuple[int, int]:
+    """``(width, height)`` of a JPEG, from its frame header. Pure."""
+    i = 2
+    while i + 9 <= len(data) and data[i] == 0xFF:
+        if 0xC0 <= data[i + 1] <= 0xCF and data[i + 1] not in (0xC4, 0xC8, 0xCC):
+            return int.from_bytes(data[i + 7:i + 9], "big"), int.from_bytes(data[i + 5:i + 7], "big")
+        i += 2 + int.from_bytes(data[i + 2:i + 4], "big")
+    raise RuntimeError("the picture could not be read")
+
+
 def point_on_page(shot: dict | None, x: float, y: float) -> tuple[float, float, bool]:
     """``(css x, css y, on_page)`` for a point of the last screenshot: its
     pixels over its scale, plus its origin (page coordinates for a full page
@@ -953,7 +965,7 @@ class _Tab:
 
     def __init__(self, owner, vid, main):
         self.owner, self.vid, self._main = owner, vid, main
-        self.key = (id(owner), vid)
+        self.key = (getattr(owner, "token", None) or id(owner), vid)
         self.ws = EngineSession(lambda calls, t: owner.devtools_batch(vid, calls, t))
         self.ops = _page_ops()
 
@@ -1096,15 +1108,15 @@ def _text_js() -> str:
 
 
 def _on_screen():
-    from fused_render import browser_views
+    from fused_render import browser_engine
 
-    return browser_views.on_screen_tab()
+    return browser_engine.on_screen_tab()
 
 
 def _front_window():
-    from fused_render import browser_views
+    from fused_render import browser_engine
 
-    return browser_views.front_window()
+    return browser_engine.front_window()
 
 
 def _find_tab(main) -> "_Tab | None":
@@ -1141,6 +1153,9 @@ def _bound_tab(main, chat: str, op: str) -> "_Tab | None":
     owner = held[0]()
     if owner is not None and main(lambda: owner.has_view(held[1])):
         return _Tab(owner, held[1], main)
+    away = getattr(held[0], "away", None)
+    if away is not None and away() and (op != "open" or main(_front_window) is None):
+        raise Refused(RECONNECTING, 503)  # its window dropped or was reloaded: not gone
     _BOUND.pop(chat, None)
     _LOST.add(chat)
     if op != "open":
@@ -1153,9 +1168,9 @@ def _chat_tab(main, chat: str) -> "_Tab | None":
     started on it), whatever tab is on screen now."""
     if not chat:
         return None
-    from fused_render import browser_views
+    from fused_render import browser_engine
 
-    found = main(lambda: browser_views.chat_tab(chat))
+    found = main(lambda: browser_engine.chat_tab(chat))
     if found is None or _GIVEN.get(chat) == found[1]:
         return None  # none, or another chat took it since (`use_tab`)
     return _Tab(found[0], found[1], main)
@@ -1170,13 +1185,25 @@ def _another_chats(tab: "_Tab", chat: str) -> bool:
     return bool(other) and other != chat
 
 
+def view_moved(was: str, owner, vid: str) -> None:
+    """The page of view ``was`` is ``owner``'s ``vid`` now (a Chrome-backed
+    window reloaded, D1813): its chat goes with it."""
+    for c, held in list(_BOUND.items()):
+        if held[1] == was:
+            _BOUND[c] = (owner.ref(vid), vid)
+    for c, held_vid in list(_GIVEN.items()):
+        if held_vid == was:
+            _GIVEN[c] = vid
+
+
 def _bind(chat: str, tab: "_Tab") -> None:
     if not chat:
         return
     import weakref
 
     _BOUND.pop(chat, None)
-    _BOUND[chat] = (weakref.ref(tab.owner), tab.vid)
+    ref = getattr(tab.owner, "ref", None)  # a Chrome-backed tab outlives its window's socket (D1813)
+    _BOUND[chat] = (ref(tab.vid) if ref else weakref.ref(tab.owner), tab.vid)
     _TAKEN.discard(chat)
     _LOST.discard(chat)
     while len(_BOUND) > MAX_BOUND:
@@ -1557,21 +1584,30 @@ def _open_new(main, url: str) -> "_Tab":
 
 
 def _engine_main():
-    from fused_render import browser_views
+    from fused_render import browser_engine
 
-    return lambda fn: browser_views.run_on_main(fn, CALL_TIMEOUT_S)
+    return lambda fn: browser_engine.run_on_main(fn, CALL_TIMEOUT_S)
 
 
 def available() -> str | None:
     """Why the browser tools cannot run in this process, or None when they can."""
     import sys
 
-    if sys.platform != "darwin" or not os.environ.get("FUSED_RENDER_DESKTOP_INSTANCE_ID"):
-        return "Browser tabs exist only in the macOS desktop app."
-    from fused_render.shell import browser_profiles
+    from fused_render import browser_chrome
+    from fused_render.shell import browser_profiles, prefs
 
     if not browser_profiles.enabled():
         return "The browser is off (Settings → Experimental flags → Browser)."
+    if sys.platform == "darwin" and os.environ.get("FUSED_RENDER_DESKTOP_INSTANCE_ID") \
+            and prefs.chromium_engine_in_use():
+        return None
+    state = browser_chrome.status()  # Chrome-backed tabs (D1813)
+    if not state["host"]:
+        return "This app's browser tabs cannot be driven from a chat."
+    if not state["chrome"]:
+        return "Browser tabs need Chrome, Chromium, Edge or Brave installed on this computer."
+    if state["busy"]:
+        return "Another Fused Render on this computer runs the browser tabs."
     return None
 
 
@@ -1850,6 +1886,14 @@ def _screenshot(tab: "_Tab", a: dict) -> dict:
     elif a.get("full_page"):
         css_w, css_h, page = float(geo.get("pw") or css_w), float(geo.get("ph") or css_h), True
         params.update(clip={"x": 0, "y": 0, "width": css_w, "height": css_h, "scale": 1}, captureBeyondViewport=True)
+    small = getattr(tab.owner, "small_shots", False)
+    if small:
+        # Chrome makes the JPEG at its final size itself (D1813): no imaging
+        # library to need, and nothing big on the wire.
+        clip = params.setdefault("clip", {"x": float(geo.get("sx") or 0), "y": float(geo.get("sy") or 0),
+                                          "width": css_w, "height": css_h})
+        clip["scale"] = min(1.0, SHOT_MAX_SIDE / max(1.0, max(css_w, css_h) * tab.owner.pixel_ratio(tab.vid)))
+        params.update(format="jpeg", quality=round(SHOT_QUALITY * 100))
     url = tab.state().get("url") or ""
     if _closed_field_holds_value(tab):
         raise Refused("A private field the page keeps out of reach holds a value, so no screenshot was taken.", 403)
@@ -1865,7 +1909,11 @@ def _screenshot(tab: "_Tab", a: dict) -> dict:
             pass  # another document by now: the covers went with the old one
     if (tab.state().get("url") or "") != url:
         raise Refused("The page changed while the screenshot was taken: take a new one.", 409)
-    data, w, h = shrink_jpeg(base64.b64decode(shot.get("data") or ""))
+    data = base64.b64decode(shot.get("data") or "")
+    if small:
+        w, h = jpeg_size(data)
+    else:
+        data, w, h = shrink_jpeg(data)
     scale = w / css_w if css_w else 1.0
     _SHOTS[tab.key] = {"scale": scale, "x0": x0, "y0": y0, "page": page, "url": url,
                        "sx": float(geo.get("sx") or 0), "sy": float(geo.get("sy") or 0)}
@@ -1966,13 +2014,20 @@ def _point_kind(tab: "_Tab", cx: float, cy: float) -> dict | None:
     return tab.ops._on_node(tab.ws, backend, _POINT_KIND_FN) or {}
 
 
+def _takes_input(tab: "_Tab") -> bool:
+    """Does its page take real pointer events now: on screen, or on a host
+    whose tabs off screen do too (`view_state`'s `input`, D1813)?"""
+    st = tab.state()
+    return bool(st.get("input") or st.get("shown", True))
+
+
 def _mouse(tab: "_Tab", box, kinds=("mouseMoved", "mousePressed", "mouseReleased")) -> None:
     """Mouse events at ``box`` ({x, y}); a hidden view (a tab in the
     background) acks no pointer move until the engine's input timeout (5 s),
     so it gets no move."""
     if not (isinstance(box, dict) and "x" in box):
         return
-    if not tab.state().get("shown", True):
+    if not _takes_input(tab):
         kinds = tuple(k for k in kinds if k != "mouseMoved")
     for kind in kinds:
         params = {"type": kind, "x": box["x"], "y": box["y"]}
@@ -2025,7 +2080,7 @@ def _run(op: str, tab: _Tab, a: dict) -> dict:
         tab.cursor(ref)
         tab._main(lambda: tab.owner.tool_pressed(tab.vid))
         prep = _same_tab(tab, ref)
-        if tab.state().get("shown", True):
+        if _takes_input(tab):
             box = tab.on_ref(ref, bb._CLICK_FN)
             if isinstance(box, dict) and not box.get("clicked"):
                 _mouse(tab, box)

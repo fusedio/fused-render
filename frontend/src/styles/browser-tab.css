@@ -170,6 +170,62 @@
   pointer-events: none;
 }
 
+/* A streamed tab (SPEC §58 BT-38, ChromeStream.tsx): the page's own picture,
+   at the slot's top left, under the stand-in and the app's menus. */
+.browser-stream[hidden] {
+  display: none;
+}
+
+.browser-stream {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+
+.browser-stream canvas {
+  display: block;
+}
+
+.browser-stream-keys {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  resize: none;
+  pointer-events: none;
+}
+
+.browser-stream-picker {
+  position: absolute;
+}
+
+.browser-stream-away {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg);
+}
+
+.browser-stream-saved {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  max-width: calc(100% - 24px);
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--fg);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
 .browser-note {
   display: flex;
   flex-direction: column;
@@ -474,6 +530,16 @@
 }
 .bar-ctl.browser-perm-btn.is-in-use,
 .bar-ctl.browser-perm-btn.is-in-use:hover:not(:disabled) {
+  color: var(--rec-bg);
+}
+/* The mark alone, where the host keeps no site permissions (D1810). */
+.browser-in-use {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
   color: var(--rec-bg);
 }
 .browser-perm-hint {

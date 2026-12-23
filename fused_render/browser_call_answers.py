@@ -117,11 +117,15 @@ SOURCE_LABELS = {
 
 def enabled() -> bool:
     """Browser tabs, suggestion pills, call listening, suggestions from calls
-    and "Answer questions on calls": the breakout runs."""
+    and "Answer questions on calls": the breakout runs. A breakout is a
+    look-only `claude -p` session (its safety is that CLI's own path and
+    command rules), so with no Claude nothing runs and a lookup is handed to
+    the tab's chat, on whatever agent that is (D1814)."""
     try:
+        from fused_render.agent_backends import registry
         from fused_render.shell import prefs
 
-        return bool(lp.enabled() and prefs.browser_call_answers_enabled())
+        return bool(lp.enabled() and prefs.browser_call_answers_enabled() and registry.helper_id() == "claude")
     except Exception:  # noqa: BLE001 — unknown is off
         return False
 
@@ -1533,6 +1537,14 @@ class Answers:
         if mine:
             logger.info("call questions: %d block(s) removed (listening ended on %s)", len(mine), vid)
 
+    def busy_runs(self) -> bool:
+        """Is anything running, waiting or kept warm?"""
+        with self.lock:
+            if self.running or self.waiting or any(q["queue"] for q in self.qs.values()):
+                return True
+        count = getattr(self.warm, "count", None)
+        return bool(count()) if callable(count) else self.warm is not None
+
     def stop_runs(self) -> None:
         """"Answer questions on calls" went off: every run stops now, and no
         process waits warm."""
@@ -1666,6 +1678,8 @@ def stop_if_disabled() -> bool:
         job.purge()
         return True
     if not job.on():
-        job.stop_runs()
+        # The watchdog asks every few seconds: only when something runs.
+        if job.busy_runs():
+            job.stop_runs()
         return True
     return False

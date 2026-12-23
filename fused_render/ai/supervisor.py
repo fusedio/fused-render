@@ -3229,7 +3229,13 @@ def unload_all() -> None:
     the outgoing process running with nothing left tracking it — the same
     orphan-holding-gigabytes failure this function's own weights-only-fetch
     handling below exists to prevent.
+
+    "Claude listens" sets its own runner environment up outside these tables
+    (`browser_listen_local`, D1811), so it is told here too, first: it is quick.
     """
+    listening = sys.modules.get("fused_render.browser_listen_local")
+    if listening is not None:
+        listening.shutdown()
     _wait_for_draining()
     unload()
     with _lock:

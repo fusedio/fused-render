@@ -572,8 +572,9 @@ def browser_enabled() -> bool:
     (D1781, still started per tab by the person), the live view, call pills
     (D1782), answers and breakouts (D1791, D1793, D1800), screen reads, the
     "Claude, …" wake phrase and notes at the end (D1792) — all on together.
-    Default off; only a stored ``true`` turns it on. Tabs only do anything in
-    the macOS app's Chromium windows and the Linux app's native windows."""
+    Default off; only a stored ``true`` turns it on. Tabs are drawn
+    by the macOS app's Chromium windows, the Linux app's native windows, or
+    where there is neither by a Chrome found here (browser_chrome.py, D1812)."""
     return read_prefs().get(BROWSER_KEY) is True
 
 
@@ -1461,11 +1462,16 @@ def _prefs_response() -> dict:
         # The one Experimental "Browser" switch (`browser_enabled`, D1801; off
         # by default). `linux`: this Linux app shows native windows, which
         # draw the tabs' pages as web views of their own (no Chromium engine
-        # to wait for).
-        "browser": {"enabled": browser_enabled(), "linux": _browser_tabs_on_linux()},
+        # to wait for). `chrome`: with no native host at all, tabs are a
+        # headless Chrome's (browser_chrome.status, D1812). `listen`: a tab's
+        # call can be heard and transcribed on this machine (D1810; null: not
+        # known yet, ask again); Settings draws the call rows only then.
+        "browser": {"enabled": browser_enabled(), "linux": browser_tabs_on_linux(),
+                    "chrome": _browser_tabs_on_chrome(), "listen": _browser_listens()},
         # Under Browser: remember voices (`browser_listen_voices_enabled`;
         # off by default, D1798) and call lookups' model (D1800).
-        "browser_listen_voices": {"enabled": browser_listen_voices_enabled()},
+        "browser_listen_voices": {"enabled": browser_listen_voices_enabled(),
+                                  "stored": _browser_voices_stored()},
         "browser_call_lookup": {"model": browser_call_lookup_model()},
         # Stable AI Tasks titles (`task_summary_titles_enabled`).
         "task_summary_titles": {"enabled": task_summary_titles_enabled()},
@@ -1566,7 +1572,13 @@ def _chromium_windows_state() -> dict:
             "stale_windows": stale}
 
 
-def _browser_tabs_on_linux() -> bool:
+def _browser_tabs_on_chrome() -> dict:
+    from fused_render import browser_chrome
+
+    return browser_chrome.status()
+
+
+def browser_tabs_on_linux() -> bool:
     """Whether Browser tabs can run here as the Linux window host's web
     views: a Linux app whose native windows are in use."""
     import sys
@@ -1575,6 +1587,33 @@ def _browser_tabs_on_linux() -> bool:
         return False
     state = _native_windows_state()
     return bool(state["available"] and state["enabled"])
+
+
+def chromium_engine_in_use() -> bool:
+    """Whether this process is the macOS app showing windows, with the
+    Chromium engine on disk: the only place its browser tabs exist."""
+    from fused_render import chromium
+
+    state = _native_windows_state()
+    return bool(state["available"] and state["enabled"]
+                and chromium.status()["state"] == chromium.READY)
+
+
+def _browser_listens() -> bool | None:
+    from fused_render import browser_caps
+
+    return browser_caps.server_listens()
+
+
+def _browser_voices_stored() -> bool:
+    """Whether voice signatures are kept on this machine: the row with their
+    Forget stays reachable where listening cannot run (D1810). Not looked for
+    while Browser is off (D1803)."""
+    if not browser_enabled():
+        return False
+    from fused_render import browser_voices
+
+    return browser_voices.stored()
 
 
 def _native_windows_state() -> dict:
@@ -2322,6 +2361,11 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
             except Exception:  # noqa: BLE001 — the next event drops it anyway
                 pass
     if browser_off:
+        # The headless Chromes behind the tabs quit (D1812), off the request;
+        # their watch does the same within a second anyway.
+        mod = sys.modules.get("fused_render.browser_chrome")
+        if mod is not None:
+            threading.Thread(target=mod.stop_if_disabled, name="chrome-tabs-off", daemon=True).start()
         # Browser off (D1801): every call
         # feature stops and purges at once — call pills (D1782), screen reads
         # and their pictures (D1800), answers, waiting questions and the

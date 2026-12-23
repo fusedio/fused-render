@@ -60,7 +60,9 @@ MODES = ("prompt", "acceptEdits", "auto")
 def _terminal_resume(cwd: str, session_id: str) -> str:
     cmd = "codex"
     if session_id:
-        cmd += " resume " + shlex.quote(session_id)
+        from fused_render.agent_backends import roots
+
+        cmd += " resume " + shlex.quote(roots.codex_thread(session_id))
     return f"cd {shlex.quote(cwd)} && {cmd}"
 
 

@@ -154,21 +154,27 @@ def test_tab_and_microphone_lines_reach_the_transcript_and_the_file(listen):
         unsubscribe()
 
 
-def test_stopping_closes_the_sources_and_recognisers_and_late_finals_still_land(listen):
+def test_stopping_closes_the_sources_and_recognisers_and_their_last_lines_land(listen):
     owner = _Owner()
     bl.start(owner, "w1")
     tab_rec = _Rec.made[0]
-    assert bl.stop(owner, "w1") is True
-    assert all(s.stopped for s in _Src.made) and all(r.closed for r in _Rec.made)
-    session_file = []
+
     # The recogniser finalizes after its input closed: the line goes to the
     # person's file, never to the model (the switch is off).
-    tab_rec.on_segment(0.0, 1.0, "last words", True)
-    tab_rec.on_segment(0.0, 1.0, "half a wor", False)
+    def last(timeout):
+        assert tab_rec.closed and bl.transcript(owner, "w1") == {"error": bl.OFF_NOTE}
+        tab_rec.on_segment(0.0, 1.0, "last words", True)
+        tab_rec.on_segment(0.0, 1.0, "half a wor", False)
+
+    tab_rec.wait = last
+    assert bl.stop(owner, "w1") is True
+    assert all(s.stopped for s in _Src.made) and all(r.closed for r in _Rec.made)
+    tab_rec.on_segment(1.0, 2.0, "after the end", True)   # the end is complete: too late (D1811)
     assert bl.transcript(owner, "w1") == {"error": bl.OFF_NOTE}
     files = list((listen / "calls").glob("*.md"))
     assert files and "last words" in files[0].read_text() and "half a wor" not in files[0].read_text()
-    assert bl.stop(owner, "w1") is False and not session_file
+    assert "after the end" not in files[0].read_text()
+    assert bl.stop(owner, "w1") is False
 
 
 def test_closing_the_tab_turns_listening_off(listen):
@@ -413,7 +419,7 @@ def test_a_failed_microphone_recogniser_leaves_the_call_side_listening(listen):
     tab_rec, mic_rec = _Rec.made
     mic_rec.on_state("error", None)
     snap = bl.session_of(owner, "w1").snapshot()
-    assert snap["state"] == bl.LISTENING and "Your voice" in snap["detail"]
+    assert snap["state"] == bl.LISTENING and "Your microphone is off" in snap["detail"] and _Src.made[1].stopped
     tab_rec.on_state("error", None)
     snap = bl.session_of(owner, "w1").snapshot()
     assert snap["state"] == bl.ERROR and "Turn Listen off and on" in snap["detail"]
@@ -1318,11 +1324,11 @@ def test_the_voices_switch_alone_is_saved_default_off_and_its_routes(monkeypatch
     monkeypatch.setenv("FUSED_RENDER_HOME", str(tmp_path / "home"))
     client = TestClient(create_app(start_dir=str(tmp_path)))
     H = {"X-Fused": "1"}
-    assert client.get("/api/prefs").json()["browser_listen_voices"] == {"enabled": False}
+    assert client.get("/api/prefs").json()["browser_listen_voices"] == {"enabled": False, "stored": False}
     for value in (True, False, True):
         assert client.put("/api/prefs", json={"browser_listen_voices_enabled": value}, headers=H).status_code == 200
         assert prefs.read_prefs().get("browser_listen_voices_enabled") is value
-        assert client.get("/api/prefs").json()["browser_listen_voices"] == {"enabled": value}
+        assert client.get("/api/prefs").json()["browser_listen_voices"] == {"enabled": value, "stored": False}
     assert client.put("/api/prefs", json={"browser_listen_voices_enabled": "yes"}, headers=H).status_code == 400
     monkeypatch.setattr(bv, "listing", lambda: [{"profile": "bp_a", "profile_name": "P", "name": "Ada", "last": 1, "site": "x"}])
     assert client.get("/api/browser/listen/voices").json() == {"voices": bv.listing()}
@@ -1342,3 +1348,132 @@ def test_after_the_call_closes_no_voices_are_made_and_no_audio_is_kept(voices):
     s._keep(b"\x01\x00" * 1600)                                     # a feed already under way
     assert not s._ring and s._voices_of() is None and s._voices is None
     assert s._by_voice(0.0, 1.0, "Ada") == "Ada"
+
+
+from fused_render import browser_drive as _drive  # noqa: E402
+
+_REAL_CHAT_TAB = _drive._chat_tab
+
+
+def _chats_tabs(monkeypatch, on_screen, listening):
+    """Tabs w1 (chat A's), w2 (chat B's) and mail (nobody's); `listening` are heard. -> started, tool(op, chat)"""
+    from fused_render import browser_drive as drive
+
+    class _Own:
+        def has_view(self, vid):
+            return vid in views
+
+        def view_state(self, vid):
+            return {"chat": {"w2": "chat-bb"}.get(vid, "")}
+
+    views, owner, started = {"w1", "w2", "mail"}, _Own(), []
+    main = lambda fn: fn()  # noqa: E731
+    for name in ("_BOUND", "_LOST", "_TAKEN", "_GIVEN"):
+        monkeypatch.setattr(drive, name, type(getattr(drive, name))())
+    monkeypatch.setattr(drive, "_chat_tab", lambda m, chat: None)
+    monkeypatch.setattr(drive, "_find_tab", lambda m: drive._Tab(owner, on_screen, m))
+    monkeypatch.setattr(bl, "enabled", lambda: True)
+    monkeypatch.setattr(bl, "session_of", lambda o, vid: object() if vid in listening else None)
+    monkeypatch.setattr(bl, "transcript", lambda o, vid, since: {"lines": [vid]})
+    monkeypatch.setattr(bl, "start", lambda o, vid, by="": started.append(vid) or {"state": bl.LISTENING})
+    drive._bind("chat-aa", drive._Tab(owner, "w1", main))
+    drive._bind("chat-bb", drive._Tab(owner, "w2", main))
+    return views, started, lambda op, chat: bl.tool({"op": op, "chat": chat}, main=main), drive
+
+
+@pytest.mark.parametrize("how", ["closed", "taken"])
+def test_a_chat_that_lost_its_tab_neither_starts_nor_reads(monkeypatch, how):
+    views, started, tool, drive = _chats_tabs(monkeypatch, "mail", {"mail", "w2"})
+    if how == "closed":
+        views.discard("w1")
+    else:
+        drive._BOUND.pop("chat-aa")
+        drive._TAKEN.add("chat-aa")
+    for op in ("on", "transcript", "on", "transcript"):      # a retry is refused as the first was
+        with pytest.raises(bl.Refused) as exc:
+            tool(op, "chat-aa")
+        assert exc.value.status == 409 and "tab" in str(exc.value)
+    assert started == [] and "chat-aa" in drive._LOST        # still lost: listening never binds it to another
+    views.add("new")
+    drive._bind("chat-aa", drive._Tab(drive._find_tab(None).owner, "new", lambda fn: fn()))
+    assert tool("on", "chat-aa")["listening"] and started == ["new"]
+
+
+def test_a_chat_never_hears_or_starts_on_another_chats_tab(monkeypatch):
+    _views, started, tool, _drive = _chats_tabs(monkeypatch, "w2", {"w2"})
+    for chat in ("chat-aa", "chat-cc"):
+        with pytest.raises(bl.Refused):
+            tool("transcript", chat)
+    with pytest.raises(bl.Refused):
+        tool("on", "chat-cc")                                # no tab of its own, another's in front
+    assert started == [] and tool("transcript", "chat-bb")["lines"] == ["w2"]
+
+
+def test_a_tab_the_person_switched_on_is_still_read(monkeypatch):
+    _views, _started, tool, _drive = _chats_tabs(monkeypatch, "mail", {"mail"})
+    assert tool("transcript", "chat-aa")["lines"] == ["mail"] and tool("transcript", "chat-cc")["lines"] == ["mail"]
+
+
+def test_a_chat_can_always_stop_what_it_started(monkeypatch):
+    """Its tab taken since, it may not start or read, but the listening it began is its to end."""
+    from types import SimpleNamespace
+
+    views, _started, tool, drive = _chats_tabs(monkeypatch, "mail", set())
+    owner, sessions, stopped = drive._BOUND["chat-aa"][0](), {}, []
+
+    def start(o, vid, by=""):
+        sessions[(id(o), vid)] = SimpleNamespace(owner=o, vid=vid)
+        return {"state": bl.LISTENING}
+
+    monkeypatch.setattr(bl, "_SESSIONS", sessions)
+    monkeypatch.setattr(bl, "session_of", lambda o, vid: sessions.get((id(o), vid)))
+    monkeypatch.setattr(bl, "start", start)
+    monkeypatch.setattr(bl, "stop", lambda o, vid, why: stopped.append(vid) or sessions.pop((id(o), vid)))
+    tool("on", "chat-aa")
+    drive._BOUND.pop("chat-aa")
+    drive._TAKEN.add("chat-aa")
+    with pytest.raises(bl.Refused):
+        tool("transcript", "chat-aa")
+    drive._LOST.add("chat-cc")
+    with pytest.raises(bl.Refused):
+        tool("off", "chat-cc")                               # not its own, and it lost its tab
+    assert tool("off", "chat-aa") == {"listening": False, "state": bl.OFF} and stopped == ["w1"]
+    # One the person's ear started is not the chat's, even when the chat asked for it again.
+    sessions[(id(owner), "w2")] = SimpleNamespace(owner=owner, vid="w2")
+    tool("on", "chat-bb")
+    assert getattr(sessions[(id(owner), "w2")], "chat", "") == ""
+
+
+def test_a_new_chat_on_a_tab_an_earlier_chat_drove_reads_it(monkeypatch):
+    """The person opens a new chat on the tab and presses the ear. The tab's address names the new chat from its
+    start (`attachWebChat`); the earlier one is still bound to the tab, and both may read it."""
+    import sys
+    from types import SimpleNamespace
+
+    import fused_render
+
+    views, _started, tool, drive = _chats_tabs(monkeypatch, "w1", {"w1"})
+    owner = drive._BOUND["chat-aa"][0]()
+    # A stand-in for the native module, which needs PyObjC.
+    native = SimpleNamespace(chat_tab=lambda chat: (owner, "w1") if chat == "chat-nn" else None)
+    monkeypatch.setitem(sys.modules, "fused_render.browser_views", native)
+    monkeypatch.setattr(fused_render, "browser_views", native, raising=False)
+    monkeypatch.setattr(drive, "_chat_tab", _REAL_CHAT_TAB)
+    assert tool("transcript", "chat-nn")["lines"] == ["w1"] and tool("transcript", "chat-aa")["lines"] == ["w1"]
+    with pytest.raises(bl.Refused):
+        tool("transcript", "chat-cc")                        # a chat that is not on that tab
+
+
+def test_a_call_heard_on_another_chats_tab_says_how_to_reach_it(monkeypatch):
+    """The person pressed the ear on the tab in front, which still names an older chat: "off" would be false."""
+    _views, _started, tool, drive = _chats_tabs(monkeypatch, "w2", {"w2"})
+    for chat in ("chat-cc", "chat-aa"):
+        with pytest.raises(bl.Refused) as exc:
+            tool("transcript", chat)
+        assert str(exc.value) == bl.OTHER_CHATS_CALL and "browser_use_tab" in str(exc.value)
+    drive._bind("chat-cc", drive._Tab(drive._BOUND["chat-bb"][0](), "w2", lambda fn: fn()))    # as browser_use_tab does
+    assert tool("transcript", "chat-cc")["lines"] == ["w2"]
+    _views, _started, tool, _drive = _chats_tabs(monkeypatch, "w2", set())
+    with pytest.raises(bl.Refused) as exc:
+        tool("transcript", "chat-cc")
+    assert str(exc.value) == bl.OFF_NOTE

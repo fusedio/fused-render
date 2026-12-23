@@ -154,6 +154,16 @@ def remember_owner(owner, vid: str, chat=None) -> None:
             _CHATS.pop(gone, None)
 
 
+def view_moved(was: str, owner, vid: str) -> None:
+    """View ``was`` is ``owner``'s ``vid`` now (a reload, D1813): notes still
+    being written find the window, under either id."""
+    with _OWNERS_LOCK:
+        if was in _OWNERS:
+            _OWNERS[vid] = _OWNERS[was] = weakref.ref(owner)
+        if was in _CHATS:
+            _CHATS[vid] = _CHATS[was]
+
+
 def owner_of(vid: str):
     with _OWNERS_LOCK:
         ref = _OWNERS.get(vid)
@@ -161,12 +171,12 @@ def owner_of(vid: str):
 
 
 def _main(fn):
-    """`fn()` on the AppKit main thread (directly when already there)."""
+    """`fn()` on the tab host's thread (directly when already there)."""
     if threading.current_thread() is threading.main_thread():
         return fn()
-    from fused_render import browser_views
+    from fused_render import browser_engine
 
-    return browser_views.run_on_main(fn, 5.0)
+    return browser_engine.run_on_main(fn, 5.0)
 
 
 def tab_chat(vid: str) -> str:
@@ -211,9 +221,9 @@ def tell(vid: str, event: dict, need_view: bool = True) -> None:
     if owner is None:
         return
     try:
-        from PyObjCTools import AppHelper
+        from fused_render import browser_engine
 
-        AppHelper.callAfter(lambda: owner.enabled and (not need_view or owner.has_view(vid))
+        browser_engine.post(owner, lambda: owner.enabled and (not need_view or owner.has_view(vid))
                             and owner._emit(event))
     except Exception:  # noqa: BLE001 — no AppKit (tests)
         pass
