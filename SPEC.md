@@ -15459,9 +15459,9 @@ nothing of this section is drawn.
   with refs); `fused_render/browser_drive.py` documents its shape. Page text
   reaches the model only through such a call, and is untrusted data; the
   chat's first note still names only the profile and site (BT-16). While
-  a call runs, and for 4 s after the last one, the driven tab wears a full
-  accent outline in the strip (shown or not), its caption "A chat is using
-  this tab"; after the last call it stays while that chat's turn runs. The
+  a call runs, and for 4 s after the last one, the driven tab wears its top
+  edge in the accent in the strip (shown or not), its caption "A chat is using
+  this tab"; after the last call it stays until that chat's turn ends (BT-44). The
   page itself shows no bar and no border: it never changes size. Before a click
   or a type on a tab the person can see, a pointer in the app's accent with a
   black edge (larger than the system's) glides to the element and pulses; it takes no input, is in neither the snapshot's text
@@ -16005,6 +16005,21 @@ nothing of this section is drawn.
   "Too short to summarise". Every chat's prompt names the calls folders; the
   read-only `calls_list` tool lists them (D1792, D1794).
 
+- **BT-44 Holding, closing and the first tab** (D1818). The drive mark is the
+  tab's top edge in the accent. It stays while the chat is in its turn,
+  waiting on an approval card included, and goes the moment the turn ends
+  (done, stopped, failed, a limit); the tab is then free for another chat's
+  `browser_use_tab`, and the chat's next turn still finds it. Closing a
+  marked tab (×, ⌘W, Delete, the menu's Close) asks "Claude is working in
+  this tab": Close tab / Keep; a pinned one after its second press. The question
+  goes by itself when the mark does.
+  Switching Browser on in the app leaves one web tab, shown, on the start page
+  of the default profile after the reload or restart, unless the window has
+  or pins one. A profile's History page stands on its profile: the panel
+  shows the profile's name, and a chat started there is an ordinary one in it. An empty chat on a web tab says "Ask Claude about this page…".
+  Deleting a site file asks first and says what goes. Hints, ⌘K (section
+  "Sites") and file lists name a site "Personal / reddit.com", never by its
+  path or `.fusedsite`.
 - **BT-41 Assisted calls and suggested actions.** Settings › Experimental flags, under
   Browser and drawn only while it is on; off by default, also for whoever had
   Browser on before (`browser_assist_enabled`). It carries BT-20 learning,

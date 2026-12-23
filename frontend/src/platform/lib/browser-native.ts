@@ -148,8 +148,8 @@ export type BrowserNativeEvent =
   | { type: "pick"; id: string; n: number; el: BrowserPickedElement | null }
   | { type: "key"; n: number; combo: string }
   /** The chat's browser tools are driving this view (`on`), or let go;
-   *  `chat`: the session driving it (D1745). */
-  | { type: "drive"; id: string; on: boolean; chat: string | null }
+   *  `chat`: the session driving it (D1745); `over`: its turn ended (D1818). */
+  | { type: "drive"; id: string; on: boolean; chat: string | null; over?: true }
   /** A page of this view shares the screen (`on`), or stopped (D1785). */
   | { type: "share"; id: string; on: boolean }
   /** Show the tab of this view: the chat's browser_show (D1745). */
@@ -349,7 +349,7 @@ export function parseBrowserNativeEvent(detail: unknown): BrowserNativeEvent | n
     }
     case "drive":
       return isViewId(d.id)
-        ? { type: "drive", id: d.id, on: bool(d.on), chat: typeof d.chat === "string" && CHAT_ID_RE.test(d.chat) ? d.chat : null }
+        ? { type: "drive", id: d.id, on: bool(d.on), chat: typeof d.chat === "string" && CHAT_ID_RE.test(d.chat) ? d.chat : null, ...(d.over === true ? { over: true as const } : {}) }
         : null;
     case "share":
       return isViewId(d.id) ? { type: "share", id: d.id, on: bool(d.on) } : null;

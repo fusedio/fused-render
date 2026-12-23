@@ -398,7 +398,8 @@ export class BrowserHostController implements WorkspaceBrowserApi {
 
   private setDriven(id: string, mark: DriveMark | null): void {
     const was = this.driven.get(id);
-    if (!mark && !was) return;
+    // An `off` for a view with no mark (its chat's turn is over) brings none back.
+    if (!was && !mark?.on) return;
     if (mark && was && was.on === mark.on && was.chat === mark.chat) return;
     if (mark) this.driven.set(id, { on: mark.on, chat: mark.chat ?? was?.chat ?? null });
     else this.driven.delete(id);
@@ -562,7 +563,7 @@ export class BrowserHostController implements WorkspaceBrowserApi {
         this.onKey(e.n, e.combo);
         return;
       case "drive":
-        this.setDriven(e.id, { on: e.on, chat: e.chat });
+        this.setDriven(e.id, e.over ? null : { on: e.on, chat: e.chat });
         this.deliver(e.id, e);
         return;
       case "share":

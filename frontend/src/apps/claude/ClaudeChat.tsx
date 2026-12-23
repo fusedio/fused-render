@@ -5903,6 +5903,8 @@ function ChatBody(props: ChatBodyProps) {
   // The web tab a new chat here would start on (D1742): the home names its
   // site, not the profile folder's path.
   const homeWeb = !inChat && file ? webStartFor(props.newTaskHere, file) : null;
+  // …and on a profile's History page: the profile's name alone.
+  const homeHistory = !inChat && !homeWeb && !!file && !!props.newTaskHere?.history && props.newTaskHere.target === file;
   // SUGGESTION PILLS (D1780; the web tab's quick actions of D1748 are this
   // row): in the panel's chat whose agent has the browser tools
   // (`hasBrowserTools`, D1765), with
@@ -8656,10 +8658,9 @@ function ChatBody(props: ChatBodyProps) {
             {...card}
             name={name}
             // ON A WEB TAB (D1742): the site under the profile's name, not
-            // its folder's path, and the plain placeholder — Claude is told
-            // the profile and the site, it does not see the page.
-            {...(homeWeb ? (homeWeb.site ? { path: homeWeb.site } : {}) : file ? { path: file } : {})}
-            placeholder={homePlaceholderFor(homeWeb ? "" : pane.noun, agentLabel(chatBackend))}
+            // its folder's path, and "about this page".
+            {...(homeWeb ? (homeWeb.site ? { path: homeWeb.site } : {}) : file && !homeHistory ? { path: file } : {})}
+            placeholder={homePlaceholderFor(homeWeb ? "page" : homeHistory ? "" : pane.noun, agentLabel(chatBackend))}
             recent={recent}
             listed={recentWide}
             split={homeCut}

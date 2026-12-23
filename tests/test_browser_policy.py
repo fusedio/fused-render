@@ -540,6 +540,7 @@ def test_drive_event_names_a_chat_only_when_it_is_an_id():
     assert bp.drive_event("w1", True, "sess-1") == {"type": "drive", "id": "w1", "on": True, "chat": "sess-1"}
     assert bp.drive_event("w1", False, "a b")["chat"] is None
     assert bp.drive_event("w1", False)["chat"] is None
+    assert "over" not in bp.drive_event("w1", False, "s") and bp.drive_event("w1", False, "s", True)["over"] is True
 
 
 def test_sync_names_the_chat_a_tab_carries():

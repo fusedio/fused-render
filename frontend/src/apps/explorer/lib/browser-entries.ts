@@ -8,7 +8,8 @@
 // `browser/` opens in the default profile). Its label everywhere is the site
 // key: the name without the extension (the frontend never computes a key).
 import type { BrowserProfile, BrowserSiteFile, BrowserSiteVisit } from "@platform/lib/api";
-import { isSiteName } from "@platform/lib/web-chat";
+import type { ProfilesState } from "@platform/lib/browser-profiles";
+import { isSiteName, maybeProfileDir, profileOfDir, siteLabel } from "@platform/lib/web-chat";
 
 // What a site file's name is and shows: ONE copy, in web-chat.
 export { isSiteName, SITE_EXT, siteLabel } from "@platform/lib/web-chat";
@@ -64,6 +65,27 @@ export function profileOfSiteFile(
   profiles: readonly BrowserProfile[],
 ): BrowserProfile | null {
   return isSiteName(path) ? profileOfFolder(parentOf(path), fusedDir, profiles) : null;
+}
+
+/** THE QUESTION BEFORE SITE FILES GO TO THE TRASH: what goes with them. Null
+ *  when none of `rows` is a site (a plain delete, unasked). */
+export function siteDeleteAsk(
+  rows: readonly { path: string; name: string; isDir: boolean }[],
+  profiles?: ProfilesState,
+): { title: string; message: string } | null {
+  const sites = rows.filter((r) => !r.isDir && isSiteName(r.name));
+  if (!sites.length) return null;
+  const dir = parentOf(sites[0].path);
+  // Named only when it is the one profile they are all in.
+  const profile = sites.every((r) => parentOf(r.path) === dir) && maybeProfileDir(dir) ? (profileOfDir(dir, profiles)?.name ?? dir.slice(dir.lastIndexOf("/") + 1)) : "";
+  const where = profile ? ` in ${profile}` : "";
+  if (rows.length === 1) {
+    return { title: `Delete ${siteLabel(sites[0].name)}?`, message: `Its history${where} and its links to chats go to the Trash.` };
+  }
+  return {
+    title: `Delete ${rows.length} ${sites.length === rows.length ? "sites" : "items"}?`,
+    message: `The history${where} and the links to chats of ${sites.length === 1 ? siteLabel(sites[0].name) : `${sites.length} sites`} go to the Trash.`,
+  };
 }
 
 function isHttp(url: string | null | undefined): url is string {

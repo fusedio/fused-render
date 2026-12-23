@@ -932,17 +932,17 @@
   left: calc(50% + 11px);
 }
 
-/* The chat's browser tools drive this tab (D1745): a full outline in the
+/* The chat's browser tools drive this tab (D1745): the tab's top edge in the
    accent, inside the tab's own box so it never changes the tab's size or
    overlaps its neighbours, on the tab whether it is shown or not. */
 .ws-tab.is-driven {
-  box-shadow: inset 0 0 0 1.5px var(--accent);
+  box-shadow: inset 0 1.5px 0 var(--accent);
 }
 
 /* Claude listens to this tab's call (D1781 / SPEC BT-26): the drive mark's
-   twin, the same accent line inside the tab's box but DASHED, so the two read
-   as one family and tell apart; on a driven tab too (the dashes over the
-   solid line). */
+   accent inside the tab's box, but all round and DASHED, so the two read as
+   one family and tell apart; on a driven tab too (the dashes over the solid
+   top edge). */
 .ws-tab.is-listening {
   outline: 1.5px dashed var(--accent);
   outline-offset: -1.5px;
@@ -1194,7 +1194,7 @@
   text-overflow: ellipsis;
 }
 
-/* A page of this tab shares the screen (D1785): the same outline, in the
+/* A page of this tab shares the screen (D1785): a full outline in the
    recording red, for as long as the share is live. It wins over the drive
    mark: what leaves the Mac is the louder fact. */
 .ws-tab.is-sharing {

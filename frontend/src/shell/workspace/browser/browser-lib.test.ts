@@ -395,8 +395,9 @@ describe("the drive mark (D1745)", () => {
     const running = runningChats([
       { key: "s1", status: "in_progress" },
       { key: "s2", status: "done" },
+      { key: "s3", status: "needs_attention" },
     ]);
-    expect([...running]).toEqual(["s1"]);
+    expect([...running]).toEqual(["s1", "s3"]);
     expect(driveShown(undefined, running)).toBe(false);
     expect(driveShown({ on: true, chat: null }, running)).toBe(true);
     expect(driveShown({ on: false, chat: "s1" }, running)).toBe(true);
