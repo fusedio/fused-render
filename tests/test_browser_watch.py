@@ -48,7 +48,7 @@ def test_caps_per_site_per_day_and_waiting():
 
 
 def test_learning_follows_calls_and_suggestions(monkeypatch):
-    # "Calls and suggestions" carries learning (D1815); the old key means nothing.
+    # "Assisted calls and suggested actions" carries learning (D1815); the old key means nothing.
     from fused_render.shell import prefs
 
     monkeypatch.setattr(prefs, "read_prefs", lambda: {})

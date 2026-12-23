@@ -120,7 +120,8 @@ OFF, STARTING, LISTENING, ERROR = "off", "starting", "listening", "error"
 
 OFF_NOTE = ("Listening is off for this tab. Ask the person to turn on Listen in the "
             "tab's bar, or call browser_listen with on: true (they approve it).")
-NOT_ENABLED = "Calls and suggestions are off (Settings → Experimental flags → Calls and suggestions)."  # D1815
+NOT_ENABLED = ("Assisted calls and suggested actions are off "  # D1815
+               "(Settings → Experimental flags → Assisted calls and suggested actions).")
 NO_TAB = "No browser tab to listen to: open the call in a browser tab first."
 NO_PAGE = "The browser tab shows no page to listen to."
 

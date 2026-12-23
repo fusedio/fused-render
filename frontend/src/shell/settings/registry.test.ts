@@ -226,7 +226,7 @@ describe("visibility", () => {
     expect(visibleSettings(none).map((s) => s.id)).not.toContain("browser");
   });
 
-  test("Experimental flags: ONE Browser switch (D1801), Calls and suggestions under it (D1815); Tasks on the left and its inbox are not switches (D1686)", () => {
+  test("Experimental flags: ONE Browser switch (D1801), Assisted calls and suggested actions under it (D1815); Tasks on the left and its inbox are not switches (D1686)", () => {
     const on = ctx({}, { chromium_windows: { available: true, enabled: true, engine: { state: "ready" } } } as unknown as Partial<Prefs>);
     const secs = sectionsOf(visibleSettings(on), "features");
     expect(secs.map((s) => s.section)).toEqual(["Other"]);
@@ -239,7 +239,7 @@ describe("visibility", () => {
       } as unknown as Partial<Prefs>);
     // Browser off: its row alone.
     expect(drawn(state(false))).toEqual(["browser"]);
-    // Browser on: "Calls and suggestions" under it, nothing else (D1815)…
+    // Browser on: "Assisted calls and suggested actions" under it, nothing else (D1815)…
     expect(drawn(state(true))).toEqual(["browser", "browser-assist"]);
     // …and with that on, its two ordinary call settings.
     expect(drawn(state(true, "ready", true))).toEqual(["browser", "browser-assist", "browser-listen-voices", "browser-call-lookup-model"]);

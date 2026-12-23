@@ -49,7 +49,7 @@ export interface Config {
   // not only in Prefs, because the shell decides before its first render.
   // Absent (older server) reads as off.
   browser_tabs_enabled?: boolean;
-  // "Calls and suggestions" under it (D1815), for the same reason.
+  // "Assisted calls and suggested actions" under it (D1815), for the same reason.
   browser_assist_enabled?: boolean;
   // Self-update state (fused_render/update/mac.py) — present only when the
   // packaged mac app started the update manager; absent on dev servers and
@@ -1731,7 +1731,7 @@ export interface Prefs {
   // Under Browser: calls and suggestions (`browser_assist_enabled`, D1815; off by default).
   browser_assist?: { enabled: boolean };
   // Under that: remember voices across calls (`browser_listen_voices_enabled`, D1798; off by default).
-  // `stored`: sent only while Calls and suggestions is off and voices are still saved (D1815).
+  // `stored`: sent only while Assisted calls and suggested actions is off and voices are still saved (D1815).
   browser_listen_voices?: { enabled: boolean; stored?: boolean };
   // Under that: call lookups' model (`browser_call_lookup_model`, D1800).
   browser_call_lookup?: { model: "fast" | "smarter" };
@@ -2326,7 +2326,7 @@ export function putBrowserEnabled(enabled: boolean): Promise<Prefs> {
   return putJson<Prefs>("/api/prefs", { browser_enabled: enabled });
 }
 
-/** "Calls and suggestions" under it (`browser_assist_enabled`, D1815). */
+/** "Assisted calls and suggested actions" under it (`browser_assist_enabled`, D1815). */
 export function putBrowserAssistEnabled(enabled: boolean): Promise<Prefs> {
   return putJson<Prefs>("/api/prefs", { browser_assist_enabled: enabled });
 }

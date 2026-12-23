@@ -4,7 +4,7 @@
 // still waiting ("Starting…", with what it waits for), or the error line with
 // its fix — and a press on it turns listening off. The strip's dashed outline
 // (`.ws-tab.is-listening`) and the panel's row say the same while it is on.
-// Offered only while "Calls and suggestions" is on (`listenOffered`, D1815);
+// Offered only while "Assisted calls and suggested actions" is on (`listenOffered`, D1815);
 // it going off clears every mark at once.
 import { Ear } from "lucide-react";
 import { useBrowserAssist } from "@platform/lib/browser-flag";

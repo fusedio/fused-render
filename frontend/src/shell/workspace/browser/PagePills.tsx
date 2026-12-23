@@ -19,7 +19,7 @@ import { pillHint, pillIcon, type Pill, type PillTarget } from "@apps/claude/ui/
 import { useBrowserAssist } from "@platform/lib/browser-flag";
 import { COLLAPSE_MS, LEAVE_MS, NARROW_SLOT_PX, stackAnchor, unfoldsFor } from "./page-pills-lib";
 
-/** Are suggestion pills on ("Calls and suggestions", D1815)? */
+/** Are suggestion pills on ("Assisted calls and suggested actions", D1815)? */
 export function usePagePillsOn(on: boolean): boolean {
   return useBrowserAssist() && on;
 }

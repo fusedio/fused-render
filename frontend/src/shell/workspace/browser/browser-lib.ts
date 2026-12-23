@@ -541,7 +541,7 @@ export const DRIVEN_PHRASE = "A chat is using this tab";
  *  (D1781 / SPEC BT-26), the twin of `DRIVEN_PHRASE`. */
 export const LISTENING_PHRASE = "Claude is listening to this tab";
 
-/** Listen is offered only while "Calls and suggestions" is on under Browser
+/** Listen is offered only while "Assisted calls and suggested actions" is on under Browser
  *  (D1815, SPEC BT-26): the ear, the pill, the strip's mark and the panel's
  *  row all follow this. */
 export function listenOffered(p: { browser?: { enabled: boolean }; browser_assist?: { enabled: boolean } } | null | undefined): boolean {

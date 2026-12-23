@@ -83,7 +83,7 @@ test("a window that booted on the other answer reloads with the switch", async (
   expect(reloads).toBe(1);
 });
 
-test("Calls and suggestions (D1815): off by default under Browser, moves live, and never without Browser", () => {
+test("Assisted calls and suggested actions (D1815): off by default under Browser, moves live, and never without Browser", () => {
   const Probe = () => <i>{useBrowserAssist() ? "on" : ""}</i>;
   const line = "[Open](fused:call-breakouts/c1)";
   seedBrowserOn({ browser_tabs_enabled: true });

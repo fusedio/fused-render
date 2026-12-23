@@ -171,7 +171,7 @@ export const browserOn = (prefs: Prefs): boolean =>
   prefs.browser?.enabled === true &&
   (prefs.browser.linux === true || prefs.chromium_windows?.engine?.state === "ready");
 
-/** "Calls and suggestions" reads on (D1815): its switch and Browser's. */
+/** "Assisted calls and suggested actions" reads on (D1815): its switch and Browser's. */
 const browserAssistRowOn = (prefs: Prefs): boolean => browserOn(prefs) && prefs.browser_assist?.enabled === true;
 
 /** "Remember voices" is drawn with it, and also while it is off for as long as
@@ -547,9 +547,9 @@ const ENTRIES = [
     id: "browser-assist",
     group: "features",
     section: "Other",
-    label: "Calls and suggestions",
-    description: "Claude listens to calls in a tab and suggests next steps. Early.",
-    keywords: "call calls meeting listen transcript notes pills suggestions suggest learn browsing",
+    label: "Assisted calls and suggested actions",
+    description: "AI listens to calls from a tab and suggests next steps. It transcribes meeting notes and suggests actions it can take, based on your patterns or common tasks on that website.",
+    keywords: "assisted call calls meeting listen transcript notes pills suggestions suggested actions suggest learn browsing ai",
     available: ({ prefs }) => !!prefs.chromium_windows?.available || prefs.browser?.linux === true,
     child: true,
     parent: { id: "browser", on: browserOn },
@@ -557,7 +557,7 @@ const ENTRIES = [
   // REMEMBER VOICES (D1798, BT-33): a voice signature of the people on a
   // call is other people's biometric data, so off by default; the list and
   // Forget live in the row. Names from the page never need it. An ordinary
-  // setting under Calls and suggestions (D1815), drawn while it is on
+  // setting under Assisted calls and suggested actions (D1815), drawn while it is on
   // or voices are still saved.
   {
     id: "browser-listen-voices",
@@ -572,14 +572,14 @@ const ENTRIES = [
     parent: { id: "browser-assist", on: voicesRowOn },
   },
   // CALL LOOKUPS (D1800): the model a call question's breakout looks the
-  // answer up with. An ordinary setting under Calls and suggestions (D1815).
+  // answer up with. An ordinary setting under Assisted calls and suggested actions (D1815).
   {
     id: "browser-call-lookup-model",
     group: "features",
     section: "Other",
-    label: "Call lookups",
-    description: "The model a call question's breakout looks the answer up with. Fast (Haiku) answers sooner; Smarter (Sonnet) reads more carefully.",
-    keywords: "call lookup model haiku sonnet fast smarter answer breakout",
+    label: "AI model that listens to your call",
+    description: "The AI model that answers questions during a call. Fast answers sooner. Smarter is more careful.",
+    keywords: "call lookup lookups ai model listens haiku sonnet fast smarter answer breakout",
     macOnly: true,
     available: ({ prefs }) => !!prefs.chromium_windows?.available,
     child: true,

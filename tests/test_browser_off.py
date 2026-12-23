@@ -207,7 +207,7 @@ def test_switched_off_in_a_session_everything_stops_at_once(left_over, monkeypat
         assert client.get("/api/browser/history").status_code == 409
 
 
-# ---- "Calls and suggestions" off while Browser stays on (D1815) ------------------------
+# ---- "Assisted calls and suggested actions" off while Browser stays on (D1815) ------------------------
 
 #: The parked family's own routes; every other browser route is the tabs'.
 PARKED = re.compile(r"^/api/browser/(listen(?!/voices)|calls$|actions$|pills|call-)")

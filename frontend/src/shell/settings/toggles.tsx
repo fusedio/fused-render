@@ -382,7 +382,7 @@ export function BrowserControl({ prefs, onChange }: PrefControlProps) {
   );
 }
 
-/** "Calls and suggestions" (D1815): the call features and pills under
+/** "Assisted calls and suggested actions" (D1815): the call features and pills under
  *  Browser, off unless switched on. Live: nothing reloads. */
 export function BrowserAssistControl({ prefs, onChange }: PrefControlProps) {
   return (
@@ -402,7 +402,7 @@ export function BrowserAssistControl({ prefs, onChange }: PrefControlProps) {
  *  and times only: a signature never reaches the page. */
 export function BrowserListenVoicesControl({ prefs, onChange }: PrefControlProps) {
   const on = prefs.browser_listen_voices?.enabled === true;
-  // Calls and suggestions off with voices still saved: only the deleting works (D1815).
+  // Assisted calls and suggested actions off with voices still saved: only the deleting works (D1815).
   const parked = prefs.browser_assist?.enabled !== true;
   const listed = on || parked;
   const [voices, setVoices] = useState<ListenVoice[]>([]);
@@ -452,7 +452,7 @@ export function BrowserListenVoicesControl({ prefs, onChange }: PrefControlProps
       disabled={parked}
       put={putBrowserListenVoicesEnabled}
       onChange={onChange}
-      status={note ?? (parked ? "Turn on Calls and suggestions to use this." : undefined)}
+      status={note ?? (parked ? "Turn on Assisted calls and suggested actions to use this." : undefined)}
       controlLead={
         <Button variant="outline" size="sm" disabled={busy} onClick={() => forget()}>
           Forget all voices

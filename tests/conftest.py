@@ -1277,7 +1277,7 @@ def _no_cursor_warm_spares(monkeypatch):
 
 @pytest.fixture
 def browser_switch_on(monkeypatch):
-    """The Experimental "Browser" switch on (D1801) with "Calls and suggestions"
+    """The Experimental "Browser" switch on (D1801) with "Assisted calls and suggested actions"
     under it (D1815), for a test of the browser family itself: off, none of it
     answers (D1803)."""
     from fused_render.shell import prefs

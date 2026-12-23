@@ -97,7 +97,7 @@ def listen(monkeypatch, tmp_path):
 def test_off_by_default_and_nothing_starts_while_the_preference_is_off(monkeypatch):
     from fused_render.shell import prefs
 
-    # "Calls and suggestions" under Browser carries listening (D1815).
+    # "Assisted calls and suggested actions" under Browser carries listening (D1815).
     monkeypatch.setattr(prefs, "read_prefs", lambda: {})
     assert prefs.browser_listen_enabled() is False
     assert bl.enabled() is False

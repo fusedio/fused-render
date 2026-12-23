@@ -205,7 +205,7 @@ Promise.all([getConfig({ signal: AbortSignal.timeout(CONFIG_TIMEOUT_MS) }), uiSt
     // render, and a seed a tick later is a flash of the wrong name.
     seedFlavor(config);
     seedBrowserOn(config);
-    // "Calls and suggestions" moves live, in every document (D1815).
+    // "Assisted calls and suggested actions" moves live, in every document (D1815).
     onPrefsWrittenElsewhere((p) => publishBrowserAssist(listenOffered(p)));
     if (window.top === window) followBrowserSwitch(() => location.reload());
     document.title = displayName();

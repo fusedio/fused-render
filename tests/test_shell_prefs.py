@@ -1582,7 +1582,7 @@ def test_browser_linux_flag_follows_native_windows(tmp_path, monkeypatch):
     assert client.get("/api/prefs").json()["browser"]["linux"] is False
 
 
-#: Every part "Calls and suggestions" carries (D1815); the tabs are Browser's alone.
+#: Every part "Assisted calls and suggested actions" carries (D1815); the tabs are Browser's alone.
 _ASSIST_FEATURES = ("browser_learn_enabled", "browser_pills_enabled",
                      "browser_listen_enabled", "browser_live_pills_enabled",
                      "browser_call_answers_enabled", "browser_call_lookup_tools_enabled",

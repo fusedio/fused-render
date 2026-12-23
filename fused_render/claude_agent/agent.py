@@ -2948,7 +2948,7 @@ def _switch_on(prefs, key: str, legacy: str) -> bool:
 
 def _listen_tools_supported() -> bool:
     """Whether a run offered the browser tools also gets `browser_listen` /
-    `browser_transcript` (D1781): the "Calls and suggestions" switch under
+    `browser_transcript` (D1781): the "Assisted calls and suggested actions" switch under
     Browser (`_listen_pref`, D1815)."""
     return _browser_tools_supported() and _listen_pref()
 
@@ -3010,7 +3010,7 @@ CALLS_NOTE_OWN = 5
 
 
 def _listen_pref() -> bool:
-    """"Calls and suggestions" (`browser_assist_enabled`, D1815) stored True
+    """"Assisted calls and suggested actions" (`browser_assist_enabled`, D1815) stored True
     under Browser on, read with the stdlib like `_canvases_pref`."""
     try:
         with open(os.path.join(_home_dir(), "prefs.json"), encoding="utf-8") as fh:

@@ -510,8 +510,8 @@ class Notes:
             # Switched off meanwhile: no "Summarise now" is there to press (D1815).
             write(rec["notes"], outline(rec, "Summary pending: it could not be written yet. "
                                                 "Press Summarise now in the panel to try again." if self.on() else
-                                        "Summary pending: it was not finished because Calls and suggestions "
-                                        "was switched off."))
+                                        "Summary pending: it was not finished because Assisted calls "
+                                        "and suggested actions were switched off."))
             self._state(rec, PENDING)
 
     def _idle_chat(self, rec: dict) -> str | None:

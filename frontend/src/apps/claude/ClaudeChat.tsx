@@ -5912,7 +5912,7 @@ function ChatBody(props: ChatBodyProps) {
   // patterns).
   const chatWeb = file ? (homeWeb ?? webStartFor(props.newTaskHere, file)) : null;
   const profilesNow = useBrowserProfilesWhile(!!props.newTaskHere && hasBrowserTools(chatBackend));
-  const assistOn = useBrowserAssist(); // "Calls and suggestions" off: no pills, no call block, nothing asked (D1815)
+  const assistOn = useBrowserAssist(); // "Assisted calls and suggested actions" off: no pills, no call block, nothing asked (D1815)
   const pillTarget =
     assistOn && !props.seatHidden && !compact && hasBrowserTools(chatBackend) && !!props.newTaskHere && !!profilesNow && profilesOn(profilesNow)
       ? pillTargetOf(chatWeb, !inChat)

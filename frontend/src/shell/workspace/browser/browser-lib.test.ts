@@ -406,7 +406,7 @@ describe("the drive mark (D1745)", () => {
 });
 
 describe("Listen is offered (D1781 / SPEC BT-26)", () => {
-  test("only with Calls and suggestions on under Browser (D1815)", () => {
+  test("only with Assisted calls and suggested actions on under Browser (D1815)", () => {
     expect(listenOffered({ browser: { enabled: true }, browser_assist: { enabled: true } })).toBe(true);
     expect(listenOffered({ browser: { enabled: true }, browser_assist: { enabled: false } })).toBe(false);
     expect(listenOffered({ browser: { enabled: true } })).toBe(false);

@@ -337,7 +337,7 @@ export const WorkspacePanel = memo(function WorkspacePanel(p: WorkspacePanelProp
 
   if (!drawn) return null;
   // CLAUDE IS LISTENING, LIVE (D1786): above the shown chat's composer; gone
-  // with "Calls and suggestions" (D1815), an ended call's line too.
+  // with "Assisted calls and suggested actions" (D1815), an ended call's line too.
   const listenView = assistOn ? <ListenLive mark={p.listening} onStop={p.onStopListening} onOpenNotes={p.onOpenNotes} /> : null;
   let body: ReactNode = null;
   if (!v) {

@@ -7,7 +7,7 @@ Experimental "Browser" switch (`browser_enabled`, D1801) is off, each answers
 409 `{"error": OFF}` before it reads or writes anything. The files stay on
 disk; only the app's own doors to them close.
 
-ASSIST_GATE (D1815) is the same for the routes of "Calls and suggestions"
+ASSIST_GATE (D1815) is the same for the routes of "Assisted calls and suggested actions"
 alone (listening, call questions, notes, voices, pills): they refuse while
 that switch is off, and the tabs' own routes still answer.
 """
@@ -19,7 +19,8 @@ from fastapi.responses import JSONResponse
 from fused_render.shell import prefs
 
 OFF = "The browser is off (Settings → Experimental flags → Browser)."
-ASSIST_OFF = "Calls and suggestions are off (Settings → Experimental flags → Calls and suggestions)."
+ASSIST_OFF = ("Assisted calls and suggested actions are off "
+              "(Settings → Experimental flags → Assisted calls and suggested actions).")
 
 
 class BrowserOff(Exception):

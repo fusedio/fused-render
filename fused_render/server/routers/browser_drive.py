@@ -13,7 +13,7 @@ from fused_render.server import browser_gate
 from fused_render.server.common import _error, _require_fused
 
 router = APIRouter()
-#: What belongs to "Calls and suggestions" refuses while that switch is off
+#: What belongs to "Assisted calls and suggested actions" refuses while that switch is off
 #: (D1815). Not the saved voices' list and Forget: deleting other people's
 #: voice signatures is always reachable while Browser is on.
 assist = APIRouter(dependencies=browser_gate.ASSIST_GATE)

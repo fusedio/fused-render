@@ -117,7 +117,7 @@ def enabled() -> bool:
 
 
 def _parked() -> bool:
-    """Remembering was left on and only "Calls and suggestions" being off
+    """Remembering was left on and only "Assisted calls and suggested actions" being off
     holds it (D1815)."""
     try:
         from fused_render.shell import prefs
@@ -395,7 +395,7 @@ def _profiles() -> list:
 def listing() -> list:
     """Settings' list: [{profile, profile_name, name, last, site}] — names and
     times only, never a vector. Empty while the preference is off (nothing
-    is read); parked by "Calls and suggestions" with it still on, the names
+    is read); parked by "Assisted calls and suggested actions" with it still on, the names
     are listed so each can be forgotten (D1815)."""
     if not enabled() and not _parked():
         return []

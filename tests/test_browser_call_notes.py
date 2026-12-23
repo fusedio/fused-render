@@ -187,7 +187,7 @@ def test_a_failed_summary_still_saves_the_outline_as_pending(tmp_path):
 
 
 def test_switched_off_during_a_summary_the_notes_name_no_hidden_button(tmp_path):
-    """D1815: "Summarise now" is not there while Calls and suggestions is off."""
+    """D1815: "Summarise now" is not there while Assisted calls and suggested actions is off."""
     p = _transcript(tmp_path)
     rig = _Rig()
 
@@ -198,7 +198,8 @@ def test_switched_off_during_a_summary_the_notes_name_no_hidden_button(tmp_path)
     rig.chat.send = off_then_fail
     rig.job.on_event(_off(p))
     notes = open(cn.notes_path(p)).read()
-    assert "Summary pending: it was not finished because Calls and suggestions was switched off." in notes
+    assert ("Summary pending: it was not finished because Assisted calls and suggested actions "
+            "were switched off.") in notes
     assert "Summarise now" not in notes and "- Duration: 10 min" in notes
 
 
