@@ -390,13 +390,15 @@ def test_clear_live_drops_the_calls_pills(row):
     assert bpl._live_for("meet.google.com") == []
 
 
-def test_call_pills_follow_the_browser_switch(monkeypatch):
-    # One switch carries call pills (D1801).
+def test_call_pills_follow_calls_and_suggestions(monkeypatch):
+    # One switch under Browser carries call pills (D1815).
     from fused_render.shell import prefs
 
-    monkeypatch.setattr(prefs, "read_prefs", lambda: {"browser_enabled": True})
+    monkeypatch.setattr(prefs, "read_prefs", lambda: {"browser_enabled": True, "browser_assist_enabled": True})
     assert prefs.browser_live_pills_enabled() is True and lp.enabled() is True
-    monkeypatch.setattr(prefs, "read_prefs", lambda: {"browser_enabled": False})
+    monkeypatch.setattr(prefs, "read_prefs", lambda: {"browser_enabled": True})
+    assert lp.enabled() is False
+    monkeypatch.setattr(prefs, "read_prefs", lambda: {"browser_enabled": False, "browser_assist_enabled": True})
     assert lp.enabled() is False
     monkeypatch.setattr(prefs, "read_prefs", lambda: {})
     assert lp.enabled() is False
@@ -412,7 +414,7 @@ def test_any_preference_going_off_purges_lines_and_questions():
     assert len(rig.prompts) == 1
 
 
-@pytest.mark.parametrize("key", ["browser_enabled", "browser_tabs_enabled"])
+@pytest.mark.parametrize("key", ["browser_enabled", "browser_tabs_enabled", "browser_assist_enabled"])
 def test_a_preference_write_turning_browser_off_purges_the_call_questions(monkeypatch, tmp_path, key):
     from fastapi.testclient import TestClient
 
@@ -421,6 +423,7 @@ def test_a_preference_write_turning_browser_off_purges_the_call_questions(monkey
 
     monkeypatch.setenv("FUSED_RENDER_HOME", str(tmp_path / "home"))
     prefs.write_pref("browser_enabled", True)
+    prefs.write_pref("browser_assist_enabled", True)
     rig = _Rig()
     rig.job.on = lp.enabled
     rig.say("Akshil, what were the Q3 numbers?")
@@ -431,8 +434,8 @@ def test_a_preference_write_turning_browser_off_purges_the_call_questions(monkey
     assert rig.sink.purged >= 1 and rig.job.tabs == {}
 
 
-def test_the_browser_switch_alone_turns_call_pills_on_and_off(monkeypatch, tmp_path):
-    # A PUT carrying only the Browser key reaches the disk and carries call pills (D1801).
+def test_calls_and_suggestions_turns_call_pills_on_and_off(monkeypatch, tmp_path):
+    # A PUT carrying only its key reaches the disk and carries call pills (D1815).
     from fastapi.testclient import TestClient
 
     from fused_render.server import create_app
@@ -440,9 +443,10 @@ def test_the_browser_switch_alone_turns_call_pills_on_and_off(monkeypatch, tmp_p
 
     monkeypatch.setenv("FUSED_RENDER_HOME", str(tmp_path / "home"))
     client = TestClient(create_app(start_dir=str(tmp_path)))
+    prefs.write_pref("browser_enabled", True)
     for value in (False, True, False):
-        assert client.put("/api/prefs", json={"browser_enabled": value}, headers={"X-Fused": "1"}).status_code == 200
-        assert prefs.read_prefs().get("browser_enabled") is value
+        assert client.put("/api/prefs", json={"browser_assist_enabled": value}, headers={"X-Fused": "1"}).status_code == 200
+        assert prefs.read_prefs().get("browser_assist_enabled") is value
         assert prefs.browser_live_pills_enabled() is value
 
 

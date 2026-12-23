@@ -507,8 +507,11 @@ class Notes:
             with self.lock:
                 self.busy.discard(rec["notes"])
         if not ok:
+            # Switched off meanwhile: no "Summarise now" is there to press (D1815).
             write(rec["notes"], outline(rec, "Summary pending: it could not be written yet. "
-                                                "Press Summarise now in the panel to try again."))
+                                                "Press Summarise now in the panel to try again." if self.on() else
+                                        "Summary pending: it was not finished because Calls and suggestions "
+                                        "was switched off."))
             self._state(rec, PENDING)
 
     def _idle_chat(self, rec: dict) -> str | None:

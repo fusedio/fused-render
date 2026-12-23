@@ -107,6 +107,8 @@ def api_config(
         # /api/prefs because the shell decides before its first render,
         # and prefs are read after it.
         "browser_tabs_enabled": shell_prefs.browser_tabs_enabled(),
+        # …and "Calls and suggestions" with them (D1815), for the same reason.
+        "browser_assist_enabled": shell_prefs.browser_assist_enabled(),
     }
     # Self-update state (update/mac.py, update/linux.py) — present only when
     # this platform started an in-app manager (mac, or Linux running from an

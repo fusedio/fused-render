@@ -6,6 +6,10 @@ added to one of them later is gated with no line of its own: while the
 Experimental "Browser" switch (`browser_enabled`, D1801) is off, each answers
 409 `{"error": OFF}` before it reads or writes anything. The files stay on
 disk; only the app's own doors to them close.
+
+ASSIST_GATE (D1815) is the same for the routes of "Calls and suggestions"
+alone (listening, call questions, notes, voices, pills): they refuse while
+that switch is off, and the tabs' own routes still answer.
 """
 from __future__ import annotations
 
@@ -15,6 +19,7 @@ from fastapi.responses import JSONResponse
 from fused_render.shell import prefs
 
 OFF = "The browser is off (Settings → Experimental flags → Browser)."
+ASSIST_OFF = "Calls and suggestions are off (Settings → Experimental flags → Calls and suggestions)."
 
 
 class BrowserOff(Exception):
@@ -23,14 +28,20 @@ class BrowserOff(Exception):
 
 async def require_browser() -> None:
     if not prefs.browser_enabled():
-        raise BrowserOff()
+        raise BrowserOff(OFF)
+
+
+async def require_assist() -> None:
+    if not prefs.browser_assist_enabled():
+        raise BrowserOff(ASSIST_OFF)
 
 
 GATE = [Depends(require_browser)]
+ASSIST_GATE = [Depends(require_assist)]
 
 
-async def _refuse(_request, _exc) -> JSONResponse:
-    return JSONResponse({"error": OFF}, status_code=409)
+async def _refuse(_request, exc) -> JSONResponse:
+    return JSONResponse({"error": str(exc)}, status_code=409)
 
 
 def install(app) -> None:

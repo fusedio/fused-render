@@ -57,9 +57,10 @@ app's NEW windows are hosted by the Chromium engine the app ships instead of
 WKWebView — default ON, ``false`` opts out; the Browser switch forces it on;
 see ``chromium_windows_enabled`` and `fused_render.chromium`),
 **browser_enabled** (the one Experimental "Browser" switch, D1801: browser
-tabs, the engine, learning, pills and every call feature on together; the
-old per-feature keys fold into it once — see ``_fold_legacy`` and
-``BROWSER_LEGACY_KEYS``),
+tabs and the engine; the old per-feature keys fold into it once — see
+``_fold_legacy`` and ``BROWSER_LEGACY_KEYS``),
+**browser_assist_enabled** ("Calls and suggestions" under Browser, D1815,
+default off: learning, pills and every call feature),
 **remote_index_selected** (which S3 bucket indexes are kept on this machine,
 per Workbench environment and account; absent = all; written by the
 remote-index routes, not by this router — see ``REMOTE_INDEX_SELECTED_KEY``),
@@ -202,12 +203,15 @@ def read_prefs() -> dict:
 #: The old Share-sheet GitHub-link switch (module docstring), folded away.
 LEGACY_GITHUB_LINK_KEY = "github_link_enabled"
 
-#: The one Experimental "Browser" switch (D1801): browser tabs, the Chromium
-#: engine for windows, learning from browsing, suggestion pills AND every
-#: call feature (listening in a tab, the live view, call pills, answers and
-#: breakouts, screen reads, the "Claude, …" wake phrase, notes at the end).
-#: Listening itself still starts per tab, by the person.
+#: The one Experimental "Browser" switch (D1801): browser tabs, profiles and
+#: the Chromium engine for windows.
 BROWSER_KEY = "browser_enabled"
+#: "Calls and suggestions" under it, default off (D1815): learning from
+#: browsing, suggestion pills AND every call feature (listening in a tab, the
+#: live view, call pills, answers and breakouts, screen reads, the
+#: "Claude, …" wake phrase, notes at the end). Listening itself still starts
+#: per tab, by the person.
+BROWSER_ASSIST_KEY = "browser_assist_enabled"
 #: The per-feature switches it replaces, folded ONCE (`_fold_legacy`):
 #: Browser = the old `browser_tabs_enabled`; every other value (Listen
 #: included) is dropped — they follow Browser now. `chromium_windows_enabled`
@@ -567,11 +571,8 @@ def canvas_shot_slow_fallback_enabled() -> bool:
 
 def browser_enabled() -> bool:
     """The one Experimental "Browser" switch (D1801): browser tabs (SPEC
-    §58), the Chromium engine for windows, learning from browsing (D1747),
-    suggestion pills (D1780) and every call feature — listening in a tab
-    (D1781, still started per tab by the person), the live view, call pills
-    (D1782), answers and breakouts (D1791, D1793, D1800), screen reads, the
-    "Claude, …" wake phrase and notes at the end (D1792) — all on together.
+    §58), profiles and the Chromium engine for windows. Learning, pills and
+    the call features wait for `browser_assist_enabled` too (D1815).
     Default off; only a stored ``true`` turns it on. Tabs only do anything in
     the macOS app's Chromium windows and the Linux app's native windows."""
     return read_prefs().get(BROWSER_KEY) is True
@@ -583,28 +584,36 @@ def browser_tabs_enabled() -> bool:
     return browser_enabled()
 
 
+def browser_assist_enabled() -> bool:
+    """The "Calls and suggestions" switch under Browser (D1815): learning from
+    browsing, suggestion pills and every call feature, parked together.
+    Default off; counts only while Browser is on, and only a stored ``true``
+    turns it on."""
+    return browser_enabled() and read_prefs().get(BROWSER_ASSIST_KEY) is True
+
+
 def browser_learn_enabled() -> bool:
     """Whether the Browser expert learns from the person's own browsing in
-    browser tabs (D1747): the Browser switch (D1801)."""
-    return browser_enabled()
+    browser tabs (D1747): the "Calls and suggestions" switch (D1815)."""
+    return browser_assist_enabled()
 
 
 def browser_pills_enabled() -> bool:
-    """Whether the panel chat shows suggestion pills (D1780): the Browser
-    switch (D1801)."""
-    return browser_enabled()
+    """Whether the panel chat shows suggestion pills (D1780): the "Calls and suggestions"
+    switch (D1815)."""
+    return browser_assist_enabled()
 
 
 def browser_live_pills_enabled() -> bool:
     """Whether a call's transcript proposes pills while a tab listens
-    (D1782, SPEC BT-27): the Browser switch (D1801)."""
-    return browser_enabled()
+    (D1782, SPEC BT-27): the "Calls and suggestions" switch (D1815)."""
+    return browser_assist_enabled()
 
 
 def browser_call_answers_enabled() -> bool:
     """Whether a question on a call is answered in a breakout shown over the
-    page (D1791, SPEC BT-34): the Browser switch (D1801)."""
-    return browser_enabled()
+    page (D1791, SPEC BT-34): the "Calls and suggestions" switch (D1815)."""
+    return browser_assist_enabled()
 
 
 def browser_call_lookup_model() -> str:
@@ -617,41 +626,52 @@ def browser_call_lookup_model() -> str:
 
 def browser_call_lookup_tools_enabled() -> bool:
     """Whether call lookups may use the person's connected tools, their read
-    tools only (D1800): the Browser switch (D1801)."""
-    return browser_enabled()
+    tools only (D1800): the "Calls and suggestions" switch (D1815)."""
+    return browser_assist_enabled()
 
 
 def browser_call_wake_enabled() -> bool:
     """Whether "Claude, …" said on a call becomes a breakout (D1800), while
-    the microphone is live in the call: the Browser switch (D1801)."""
-    return browser_enabled()
+    the microphone is live in the call: the "Calls and suggestions" switch (D1815)."""
+    return browser_assist_enabled()
 
 
 def browser_call_screen_enabled() -> bool:
     """Whether a settled change of the shared screen is read into a text
-    line (D1800): the Browser switch (D1801)."""
-    return browser_enabled()
+    line (D1800): the "Calls and suggestions" switch (D1815)."""
+    return browser_assist_enabled()
 
 
 def browser_call_notes_enabled() -> bool:
-    """Whether a call's end makes meeting notes (D1792, SPEC BT-35): the
-    Browser switch (D1801)."""
-    return browser_enabled()
+    """Whether a call's end makes meeting notes (D1792, SPEC BT-35): the "Calls and
+    suggestions" switch (D1815)."""
+    return browser_assist_enabled()
 
 
 def browser_listen_enabled() -> bool:
-    """Whether a browser tab's bar offers Listen (D1781, SPEC BT-26): the
-    Browser switch (D1801); listening itself starts per tab."""
-    return browser_enabled()
+    """Whether a browser tab's bar offers Listen (D1781, SPEC BT-26): the "Calls and
+    suggestions" switch (D1815); listening itself starts per tab."""
+    return browser_assist_enabled()
 
 
 def browser_listen_voices_enabled() -> bool:
     """Whether Listen remembers voices across calls (D1798, SPEC BT-33): a
     voice signature of the people on a call, saved beside the profile's
     call transcripts on this Mac only, never audio. Other people's biometric
-    data: default off; only a stored ``true`` turns it on. Off, the voices
-    file is never read or written."""
-    return read_prefs().get("browser_listen_voices_enabled") is True
+    data: default off; only a stored ``true`` turns it on, and it reads off
+    while "Calls and suggestions" is (D1815; the stored value is kept). Off,
+    the voices file is never read or written."""
+    return browser_assist_enabled() and read_prefs().get("browser_listen_voices_enabled") is True
+
+
+def _voices_left() -> dict:
+    """``{"stored": True}`` while "Calls and suggestions" is off and voices are
+    still saved: Settings then keeps the row to delete them (D1815)."""
+    if not browser_enabled() or browser_assist_enabled():
+        return {}
+    from fused_render import browser_voices
+
+    return {"stored": True} if browser_voices.stored() else {}
 
 
 def task_summary_titles_enabled() -> bool:
@@ -1463,9 +1483,12 @@ def _prefs_response() -> dict:
         # draw the tabs' pages as web views of their own (no Chromium engine
         # to wait for).
         "browser": {"enabled": browser_enabled(), "linux": _browser_tabs_on_linux()},
-        # Under Browser: remember voices (`browser_listen_voices_enabled`;
+        # Under Browser: learning, pills and calls (`browser_assist_enabled`;
+        # off by default, D1815).
+        "browser_assist": {"enabled": browser_assist_enabled()},
+        # Under that: remember voices (`browser_listen_voices_enabled`;
         # off by default, D1798) and call lookups' model (D1800).
-        "browser_listen_voices": {"enabled": browser_listen_voices_enabled()},
+        "browser_listen_voices": {"enabled": browser_listen_voices_enabled(), **_voices_left()},
         "browser_call_lookup": {"model": browser_call_lookup_model()},
         # Stable AI Tasks titles (`task_summary_titles_enabled`).
         "task_summary_titles": {"enabled": task_summary_titles_enabled()},
@@ -1895,6 +1918,13 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
                 return JSONResponse({"error": "'%s' must be a boolean" % BROWSER_KEY}, status_code=400)
             prefs[BROWSER_KEY] = value
             changed = True
+        if BROWSER_ASSIST_KEY in body:
+            # "Calls and suggestions" under it (D1815).
+            value = body.get(BROWSER_ASSIST_KEY)
+            if not isinstance(value, bool):
+                return JSONResponse({"error": "'%s' must be a boolean" % BROWSER_ASSIST_KEY}, status_code=400)
+            prefs[BROWSER_ASSIST_KEY] = value
+            changed = True
         if "browser_listen_voices_enabled" in body:
             value = body.get("browser_listen_voices_enabled")
             if not isinstance(value, bool):
@@ -2273,7 +2303,7 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
                           "'chat_recap_enabled', 'auto_retry_blocked', "
                           "'holiday_decorations_enabled', "
                           "'canvas_shot_slow_fallback_enabled', "
-                          "'browser_enabled', "
+                          "'browser_enabled', 'browser_assist_enabled', "
                           "'browser_listen_voices_enabled', 'browser_call_lookup_model', "
                           "'task_summary_titles_enabled', "
                           "'claude_strict_mcp_enabled', 'claude_default_permission', "
@@ -2303,26 +2333,29 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
         from fused_render import tasks_watch
 
         tasks_watch.notify_all()
-    if body.get("browser_listen_voices_enabled") is False or body.get(BROWSER_KEY) is False:
+    browser_off = body.get(BROWSER_KEY) is False
+    # The parked family goes off with its own switch or with Browser (D1815).
+    assist_off = browser_off or body.get(BROWSER_ASSIST_KEY) is False
+    if body.get("browser_listen_voices_enabled") is False or assist_off:
         # Remembering voices off: a voices write in flight finishes before
         # this returns, and none starts after it (D1798).
         from fused_render import browser_voices
 
         browser_voices.opted_out()
-    browser_off = body.get(BROWSER_KEY) is False
-    if browser_off:
+    if assist_off:
         # Browser off (D1801): the tabs close, and what they were recording is
-        # dropped now (D1747, D1803).
+        # dropped now (D1747, D1803). Only "Calls and suggestions" off (D1815):
+        # the recording alone goes, the tabs stay.
         mod = sys.modules.get("fused_render.browser_views")
         if mod is not None:
             try:
                 from PyObjCTools import AppHelper
 
-                AppHelper.callAfter(mod.shut_down)
+                AppHelper.callAfter(mod.shut_down if browser_off else mod.stop_learning)
             except Exception:  # noqa: BLE001 — the next event drops it anyway
                 pass
-    if browser_off:
-        # Browser off (D1801): every call
+    if assist_off:
+        # Browser off (D1801) or "Calls and suggestions" off (D1815): every call
         # feature stops and purges at once — call pills (D1782), screen reads
         # and their pictures (D1800), answers, waiting questions and the
         # cards on the page (D1791), and every tab's listening, capture and
@@ -2342,13 +2375,13 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
                 mod.unprime_all()
             except Exception:  # noqa: BLE001
                 pass
-    if body.get(BROWSER_KEY) is True:
+    if body.get(BROWSER_KEY) is True or body.get(BROWSER_ASSIST_KEY) is True:
         # Listening offered: open tabs get the call registry at their next
         # load (D1786); dormant until a tab listens.
         mod = sys.modules.get("fused_render.browser_listen")
         if mod is not None:
             try:
-                mod.prime_all()
+                mod.prime_all()   # nothing while listening is not offered
             except Exception:  # noqa: BLE001 — a tab gets it when it listens anyway
                 pass
     if body.get(BROWSER_KEY) is True and body.get("canvases_enabled") is not True:

@@ -58,6 +58,7 @@ def client(tmp_path):
 
 def _profile():
     prefs.write_pref("browser_enabled", True)
+    prefs.write_pref("browser_assist_enabled", True)
     return bp.ensure_default()
 
 
@@ -262,11 +263,12 @@ def test_off_with_the_browser_switch_off(client):
     assert body["pills"] == [] and body.get("off") is True
 
 
-def test_the_browser_switch_alone_turns_pills_on_and_off(client):
-    # A PUT carrying only the Browser key reaches the disk and carries pills (D1801).
+def test_calls_and_suggestions_turns_pills_on_and_off(client):
+    # A PUT carrying only its key reaches the disk and carries pills (D1815).
+    prefs.write_pref("browser_enabled", True)
     for value in (False, True, False):
-        assert client.put("/api/prefs", json={"browser_enabled": value}, headers=H).status_code == 200
-        assert prefs.read_prefs().get("browser_enabled") is value
+        assert client.put("/api/prefs", json={"browser_assist_enabled": value}, headers=H).status_code == 200
+        assert prefs.read_prefs().get("browser_assist_enabled") is value
         assert prefs.browser_pills_enabled() is value
 
 

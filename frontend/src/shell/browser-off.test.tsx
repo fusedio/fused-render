@@ -2,7 +2,7 @@
 // of the browser and call family is drawn, linked or fetched.
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { followBrowserSwitch, announceBrowserSwitch, browserFeatureOn, seedBrowserOn } from "@platform/lib/browser-flag";
+import { followBrowserSwitch, announceBrowserSwitch, browserAssistOn, browserFeatureOn, publishBrowserAssist, seedBrowserOn, useBrowserAssist } from "@platform/lib/browser-flag";
 import { knownProfiles, profilesOn, profilesState, refreshProfiles, useBrowserProfilesWhile } from "@platform/lib/browser-profiles";
 import { isSiteFile, isSiteName, siteLabel } from "@platform/lib/web-chat";
 import { parseMarkdownStage } from "@apps/claude/protocol/markdown";
@@ -20,7 +20,7 @@ beforeAll(() => {
   }) as typeof fetch;
 });
 afterAll(() => {
-  seedBrowserOn({ browser_tabs_enabled: true });
+  seedBrowserOn({ browser_tabs_enabled: true, browser_assist_enabled: true });
   globalThis.fetch = real;
 });
 
@@ -81,4 +81,19 @@ test("a window that booted on the other answer reloads with the switch", async (
   announceBrowserSwitch(true);
   await new Promise((r) => setTimeout(r, 30));
   expect(reloads).toBe(1);
+});
+
+test("Calls and suggestions (D1815): off by default under Browser, moves live, and never without Browser", () => {
+  const Probe = () => <i>{useBrowserAssist() ? "on" : ""}</i>;
+  const line = "[Open](fused:call-breakouts/c1)";
+  seedBrowserOn({ browser_tabs_enabled: true });
+  expect(browserFeatureOn()).toBe(true);
+  expect(renderToStaticMarkup(<Probe />)).toBe("<i></i>");
+  expect(parseMarkdownStage(line)).not.toContain("data-call-breakouts");
+  publishBrowserAssist(true);
+  expect(renderToStaticMarkup(<Probe />)).toBe("<i>on</i>");
+  expect(parseMarkdownStage(line)).toContain("data-call-breakouts");
+  seedBrowserOn({ browser_tabs_enabled: false, browser_assist_enabled: true });
+  expect(browserAssistOn()).toBe(false);
+  seedBrowserOn({ browser_tabs_enabled: false });
 });

@@ -33,6 +33,7 @@
 // NO OPEN/CLOSE SLIDE: a width animation reflows every tab frame on every
 // frame of it (stage 2's brief: never), and a transform slide would need the
 // tabs to stop at the panel's final edge from the first frame — not cheap.
+import { useBrowserAssist } from "@platform/lib/browser-flag";
 import type { NewTaskHere } from "@platform/lib/chat-focus";
 import { ListenLive, type PanelListen } from "./browser/ListenLive";
 import { ComposerTop } from "@apps/claude/ui/composer-top";
@@ -152,6 +153,7 @@ export const WorkspacePanel = memo(function WorkspacePanel(p: WorkspacePanelProp
   // the rail measured, never the frames, so a drag reflows nothing extra.
   const [layout, setLayout] = useState<{ overlay: boolean; width: number; right: number }>({ overlay: false, width: PANEL_MIN_W, right: 0 });
   const tasksLeft = useTasksLeft();
+  const assistOn = useBrowserAssist();
   useLayoutEffect(() => {
     const row = boxRef.current?.parentElement;
     if (!drawn || !row) return;
@@ -334,8 +336,9 @@ export const WorkspacePanel = memo(function WorkspacePanel(p: WorkspacePanelProp
   };
 
   if (!drawn) return null;
-  // CLAUDE IS LISTENING, LIVE (D1786): above the shown chat's composer.
-  const listenView = <ListenLive mark={p.listening} onStop={p.onStopListening} onOpenNotes={p.onOpenNotes} />;
+  // CLAUDE IS LISTENING, LIVE (D1786): above the shown chat's composer; gone
+  // with "Calls and suggestions" (D1815), an ended call's line too.
+  const listenView = assistOn ? <ListenLive mark={p.listening} onStop={p.onStopListening} onOpenNotes={p.onOpenNotes} /> : null;
   let body: ReactNode = null;
   if (!v) {
     body = null;

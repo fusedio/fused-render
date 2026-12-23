@@ -9,10 +9,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   putAppSharingEnabled,
   putCanvasesEnabled,
+  putBrowserAssistEnabled,
   putBrowserEnabled,
   putBrowserListenVoicesEnabled,
   fetchListenVoices,
   forgetListenVoices,
+  getPrefs,
   type ListenVoice,
   putBrowserCallLookupModel,
   putGitAutoSyncEnabled,
@@ -54,7 +56,7 @@ import {
   shouldAskRestart,
   useBrowserProfilesWhile,
 } from "@platform/lib/browser-profiles";
-import { announceBrowserSwitch, seedBrowserOn } from "@platform/lib/browser-flag";
+import { announceBrowserSwitch, publishBrowserAssist, seedBrowserOn } from "@platform/lib/browser-flag";
 import { readTasksRows } from "@shell/tasksPulse";
 import {
   AlertDialog,
@@ -380,12 +382,29 @@ export function BrowserControl({ prefs, onChange }: PrefControlProps) {
   );
 }
 
+/** "Calls and suggestions" (D1815): the call features and pills under
+ *  Browser, off unless switched on. Live: nothing reloads. */
+export function BrowserAssistControl({ prefs, onChange }: PrefControlProps) {
+  return (
+    <PrefToggleRow
+      id="browser-assist"
+      checked={prefs.browser_assist?.enabled === true}
+      put={putBrowserAssistEnabled}
+      after={(next) => publishBrowserAssist(next.browser?.enabled === true && next.browser_assist?.enabled === true)}
+      onChange={onChange}
+    />
+  );
+}
+
 /** "Remember voices across calls" (D1798, BT-33): off unless switched on.
  *  "Forget all voices" beside the switch, on or off (deleting reads
  *  nothing); while on, the people remembered, each with its Forget. Names
  *  and times only: a signature never reaches the page. */
 export function BrowserListenVoicesControl({ prefs, onChange }: PrefControlProps) {
   const on = prefs.browser_listen_voices?.enabled === true;
+  // Calls and suggestions off with voices still saved: only the deleting works (D1815).
+  const parked = prefs.browser_assist?.enabled !== true;
+  const listed = on || parked;
   const [voices, setVoices] = useState<ListenVoice[]>([]);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
@@ -400,12 +419,12 @@ export function BrowserListenVoicesControl({ prefs, onChange }: PrefControlProps
     );
   }, []);
   useEffect(() => {
-    if (on) load();
+    if (listed) load();
     else {
       seq.current++;
       setVoices([]);
     }
-  }, [on, load]);
+  }, [listed, load]);
   const forget = (one?: { profile: string; name: string }) => {
     setBusy(true);
     setNote(null);
@@ -417,7 +436,9 @@ export function BrowserListenVoicesControl({ prefs, onChange }: PrefControlProps
             setVoices([]);
             setNote("Every remembered voice is forgotten.");
           }
-          if (on) load();
+          if (listed) load();
+          // The last one gone: the row goes too.
+          if (parked) void getPrefs().then(onChange, () => undefined);
         },
         () => setNote("The voices could not be forgotten. Try again."),
       )
@@ -428,16 +449,17 @@ export function BrowserListenVoicesControl({ prefs, onChange }: PrefControlProps
     <PrefToggleRow
       id="browser-listen-voices"
       checked={on}
+      disabled={parked}
       put={putBrowserListenVoicesEnabled}
       onChange={onChange}
-      status={note ?? undefined}
+      status={note ?? (parked ? "Turn on Calls and suggestions to use this." : undefined)}
       controlLead={
         <Button variant="outline" size="sm" disabled={busy} onClick={() => forget()}>
           Forget all voices
         </Button>
       }
     >
-      {on &&
+      {listed &&
         voices.map((v) => (
           <div className="settings-subrow" key={`${v.profile}\n${v.name}`}>
             <span className="settings-subrow-main">

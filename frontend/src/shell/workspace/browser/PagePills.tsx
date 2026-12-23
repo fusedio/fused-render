@@ -16,29 +16,12 @@ import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "re
 import { createPortal } from "react-dom";
 import { Sparkles, X } from "lucide-react";
 import { pillHint, pillIcon, type Pill, type PillTarget } from "@apps/claude/ui/SuggestionPills";
-import { getPrefsShared, onPrefsWrittenElsewhere, type Prefs } from "@platform/lib/api";
+import { useBrowserAssist } from "@platform/lib/browser-flag";
 import { COLLAPSE_MS, LEAVE_MS, NARROW_SLOT_PX, stackAnchor, unfoldsFor } from "./page-pills-lib";
 
-const pillsPref = (p: Prefs) => p.browser?.enabled === true;
-
-/** Are suggestion pills on (the Browser switch, D1801)? One read, then other
- *  documents' writes; false until known. */
+/** Are suggestion pills on ("Calls and suggestions", D1815)? */
 export function usePagePillsOn(on: boolean): boolean {
-  const [yes, setYes] = useState(false);
-  useEffect(() => {
-    if (!on) return;
-    let live = true;
-    getPrefsShared().then(
-      (p) => live && setYes(pillsPref(p)),
-      () => undefined,
-    );
-    const off = onPrefsWrittenElsewhere((p) => setYes(pillsPref(p)));
-    return () => {
-      live = false;
-      off();
-    };
-  }, [on]);
-  return on && yes;
+  return useBrowserAssist() && on;
 }
 
 export function PagePills({

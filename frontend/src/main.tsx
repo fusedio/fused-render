@@ -27,7 +27,7 @@ import {
 import { ONBOARDING_PATH } from "@shell/onboarding/state";
 import { installSettingsFrame } from "@platform/lib/settings-modal";
 import { installNetTiming, shellPageIdentity } from "@platform/lib/netTiming";
-import { clearListPrefetch, getConfig, getPrefsShared } from "@platform/lib/api";
+import { clearListPrefetch, getConfig, getPrefsShared, onPrefsWrittenElsewhere } from "@platform/lib/api";
 import { BROWSER_NATIVE_EVENT, browserNativePort, startBrowserTabs } from "@platform/lib/browser-native";
 import { pauseWhileHidden } from "@platform/lib/pause-while-hidden";
 import { notifyFsChanged } from "@apps/explorer/listing/fsChangeBus";
@@ -38,11 +38,12 @@ import { hydrateRecents } from "@apps/explorer/lib/recents";
 import { hydrateNotificationsState } from "@shell/notifications-seen-store";
 import { loadTaskSprite } from "@shell/task-sprite";
 import { notifyBookmarksChanged } from "@platform/lib/hooks";
-import { browserFeatureOn, followBrowserSwitch, seedBrowserOn } from "@platform/lib/browser-flag";
+import { browserFeatureOn, followBrowserSwitch, publishBrowserAssist, seedBrowserOn } from "@platform/lib/browser-flag";
 import { displayName, seedFlavor } from "@platform/lib/flavor";
 import { openTerminal, type TerminalRequest } from "@platform/lib/terminalDockStore";
 import App from "@shell/App";
 import { BOTS_OPEN_EVENT } from "@apps/bots/routes";
+import { listenOffered } from "@shell/workspace/browser/browser-lib";
 import { botsOpenListener } from "@shell/workspace/workspace-lib";
 import { installWorkspaceNewTabClicks } from "@shell/workspace/new-tab-clicks";
 import { hydrateSharedPins } from "@shell/workspace/shared-pins";
@@ -204,6 +205,8 @@ Promise.all([getConfig({ signal: AbortSignal.timeout(CONFIG_TIMEOUT_MS) }), uiSt
     // render, and a seed a tick later is a flash of the wrong name.
     seedFlavor(config);
     seedBrowserOn(config);
+    // "Calls and suggestions" moves live, in every document (D1815).
+    onPrefsWrittenElsewhere((p) => publishBrowserAssist(listenOffered(p)));
     if (window.top === window) followBrowserSwitch(() => location.reload());
     document.title = displayName();
     // A WORKSPACE HOST (D1514) is marked now, before the first render and so

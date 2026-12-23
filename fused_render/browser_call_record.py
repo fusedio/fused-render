@@ -184,10 +184,12 @@ SUFFIX = {"summarising": "Writing notes…", "saved": "", "pending": "Summary pe
 
 
 def _browser_on() -> bool:
+    """Whether the calls' live parts are there to act on: "Calls and
+    suggestions" on, under Browser (D1815)."""
     try:
         from fused_render.shell import prefs
 
-        return prefs.browser_enabled()
+        return prefs.browser_assist_enabled()
     except Exception:  # noqa: BLE001 — unknown is off
         return False
 
@@ -204,7 +206,7 @@ def head(rec: dict) -> str:
     n = int(rec.get("answered") or 0)
     if n and rec.get("breakouts"):
         parts.append("%d question%s answered" % (n, "" if n == 1 else "s"))
-        if browser_on:   # its windows are Browser's: off, no dead control (D1803)
+        if browser_on:   # off, no dead control (D1803, D1815)
             parts.append("[Open](fused:call-breakouts/%s)" % quote(str(rec.get("id") or ""), safe=""))
     todo = int(rec.get("todo") or 0)
     if todo:

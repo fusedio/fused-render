@@ -186,6 +186,22 @@ def test_a_failed_summary_still_saves_the_outline_as_pending(tmp_path):
     assert rig.states[-1] == "pending"
 
 
+def test_switched_off_during_a_summary_the_notes_name_no_hidden_button(tmp_path):
+    """D1815: "Summarise now" is not there while Calls and suggestions is off."""
+    p = _transcript(tmp_path)
+    rig = _Rig()
+
+    def off_then_fail(sid, text):
+        rig.on = False
+        raise RuntimeError("stopped")
+
+    rig.chat.send = off_then_fail
+    rig.job.on_event(_off(p))
+    notes = open(cn.notes_path(p)).read()
+    assert "Summary pending: it was not finished because Calls and suggestions was switched off." in notes
+    assert "Summarise now" not in notes and "- Duration: 10 min" in notes
+
+
 def test_no_reply_in_time_is_pending_and_summarise_now_retries(tmp_path):
     p = _transcript(tmp_path)
     rig = _Rig()
@@ -236,13 +252,13 @@ def test_a_long_transcript_keeps_start_and_end_and_names_the_file(tmp_path, monk
     assert "line 0" in text and "line 59" in text and p in text and len(text) < 400 + len(p) + 80
 
 
-def test_notes_follow_the_browser_switch(monkeypatch):
-    # One switch carries notes at call end (D1801).
+def test_notes_follow_calls_and_suggestions(monkeypatch):
+    # One switch under Browser carries notes at call end (D1815).
     from fused_render.shell import prefs
 
-    monkeypatch.setattr(prefs, "read_prefs", lambda: {"browser_enabled": True})
+    monkeypatch.setattr(prefs, "read_prefs", lambda: {"browser_enabled": True, "browser_assist_enabled": True})
     assert cn.enabled() is True
-    monkeypatch.setattr(prefs, "read_prefs", lambda: {"browser_enabled": False})
+    monkeypatch.setattr(prefs, "read_prefs", lambda: {"browser_enabled": True})
     assert cn.enabled() is False
 
 

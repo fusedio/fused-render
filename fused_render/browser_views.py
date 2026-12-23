@@ -192,6 +192,15 @@ def learning_on(fresh: bool = False) -> bool:
     return _LEARN[1]
 
 
+def _suggesting() -> bool:
+    try:
+        from fused_render import browser_pills
+
+        return browser_pills.enabled()
+    except Exception:  # noqa: BLE001 — unknown is off
+        return False
+
+
 def stop_learning() -> None:
     """Learning turned off: every tab drops what it was recording, unfiled.
     Main thread."""
@@ -199,6 +208,7 @@ def stop_learning() -> None:
     for owner in list(_owners):
         for entry in owner._views.values():
             entry.visit = None
+            entry.recent.clear()
 
 
 def _switch_on() -> bool:
@@ -1602,8 +1612,9 @@ class BrowserViews:
             entry.menu_until = now + bp.MENU_ACTIVATION_S
         if entry.watched or learning_on():
             self._log_person(entry, event, kind)
-        elif kind != _KEY_DOWN or int(event.keyCode()) in (36, 76):
-            # The quick actions read only clicks and an Enter (D1748).
+        elif (kind != _KEY_DOWN or int(event.keyCode()) in (36, 76)) and _suggesting():
+            # The quick actions read only clicks and an Enter (D1748); with
+            # "Calls and suggestions" off nobody reads them (D1815).
             self._log_person(entry, event, kind)
 
     def _log_person(self, entry: _Entry, event, kind: int) -> None:

@@ -51,7 +51,7 @@ def left_over(monkeypatch, tmp_path):
         {"id": "c1", "site": "meet.google.com", "file": str(call), "notes": str(call)[:-3] + "-notes.md",
          "started": 1.8e9, "ended": 1.8e9 + 600, "state": "saved", "answered": 2,
          "breakouts": [{"session": "b" * 12, "file": str(ws)}]}]}}}))
-    for key in prefs.BROWSER_LEGACY_KEYS + ("browser_listen_voices_enabled",):
+    for key in prefs.BROWSER_LEGACY_KEYS + ("browser_listen_voices_enabled", prefs.BROWSER_ASSIST_KEY):
         prefs.write_pref(key, True)
     prefs.write_pref(prefs.BROWSER_KEY, False)
     return ws
@@ -205,3 +205,92 @@ def test_switched_off_in_a_session_everything_stops_at_once(left_over, monkeypat
         assert _running() == [] and len(asked) == 1        # the queued ones never went out
         assert _tree(left_over / "browser") == before      # …and the late answer was not kept
         assert client.get("/api/browser/history").status_code == 409
+
+
+# ---- "Calls and suggestions" off while Browser stays on (D1815) ------------------------
+
+#: The parked family's own routes; every other browser route is the tabs'.
+PARKED = re.compile(r"^/api/browser/(listen(?!/voices)|calls$|actions$|pills|call-)")
+
+
+@pytest.fixture
+def parked(left_over):
+    prefs.write_pref(prefs.BROWSER_KEY, True)
+    prefs.write_pref(prefs.BROWSER_ASSIST_KEY, False)
+    return left_over
+
+
+def test_parked_routes_refuse_and_the_tabs_own_answer(parked):
+    app = create_app(start_dir=str(parked))
+    held = [r for r in _browser_routes(app) if PARKED.match(r[1])]
+    assert len(held) == 10
+    with TestClient(app) as client:
+        for method, path in held:
+            r = client.request(method, path, headers=H, **({} if method == "GET" else {"json": {}}))
+            assert (r.status_code, r.json()) == (409, {"error": browser_gate.ASSIST_OFF}), (method, path)
+        assert client.get("/api/browser/history").status_code == 200
+        assert client.get("/api/browser/profiles").status_code == 200
+        r = client.post("/api/browser/drive", headers=H, json={"op": "nonsense"})
+        assert r.status_code != 409 or r.json()["error"] not in (browser_gate.OFF, browser_gate.ASSIST_OFF)
+        assert client.get("/api/config").json()["browser_assist_enabled"] is False
+        prefs.write_pref(prefs.BROWSER_ASSIST_KEY, True)
+        assert client.get("/api/browser/calls", headers=H).status_code == 200
+
+
+def _mac_app(agent, monkeypatch, ws):
+    monkeypatch.setattr(agent, "_workspace_dir", lambda: str(ws))
+    monkeypatch.setattr(agent, "_origin", lambda: "http://127.0.0.1:9")
+    monkeypatch.setattr(agent.sys, "platform", "darwin")
+    monkeypatch.setenv("FUSED_RENDER_DESKTOP_INSTANCE_ID", "desktop-v1")
+
+
+@pytest.mark.parametrize("on", [False, True])
+def test_a_chat_keeps_the_driving_tools_and_gets_the_call_tools_only_with_the_switch(parked, tmp_path, monkeypatch, on):
+    from test_claude_app_state import _spawn
+
+    prefs.write_pref(prefs.BROWSER_ASSIST_KEY, on)
+    agent = _agent()
+    _mac_app(agent, monkeypatch, parked)
+    run = tmp_path / "run"
+    run.mkdir()
+    env = json.load(open(agent._write_mcp_config(str(run), pane=False, chat_id="chat-one")))[
+        "mcpServers"][agent.PERMISSION_SERVER]["env"]
+    server = _server(tmp_path, env)
+    try:
+        names = {t["name"] for t in server.call("tools/list")["result"]["tools"]}
+    finally:
+        server.close()
+    assert {"browser_open", "browser_read", "browser_click", "browser_screenshot", "browser_show"} <= names
+    calls = {"browser_listen", "browser_transcript", "calls_list"}
+    assert names & calls == (calls if on else set())
+    monkeypatch.setattr(agent, "RUNS", str(tmp_path / "runs"))     # never the app's real run tree
+    argv, _ = _spawn(agent, monkeypatch, str(tmp_path))
+    text = argv[argv.index("--append-system-prompt") + 1]
+    assert "USE THE BROWSER" in text and "Never join a video" in text
+    allowed = [a for a in argv if "browser_transcript" in a or "calls_list" in a]
+    browser = text[text.index(" BROWSER:"):]
+    said = re.search(r"CALLS:|browser_listen|browser_transcript|calls_list|video call|listen to a call|meeting notes", browser)
+    assert bool(said) is on and bool(allowed) is on
+
+
+def test_an_old_call_line_keeps_its_files_and_loses_open(parked):
+    text = record.history_lines("chat-one", [])[0][0]["text"]
+    assert "[Transcript](" in text and "[Notes](" in text and "fused:call-breakouts" not in text
+    assert browser_voices.listing() == [] and browser_pills.answer("https://a.example/")["pills"] == []
+
+
+def test_switched_off_alone_a_listening_tab_stops_and_pills_ask_no_more(parked, monkeypatch):
+    asked = []
+    monkeypatch.setattr(browser_pills, "call_model", lambda *a, **k: asked.append(1) or "[]")
+    with TestClient(create_app(start_dir=str(parked))) as client:
+        put = lambda on: client.put("/api/prefs", json={prefs.BROWSER_ASSIST_KEY: on}, headers=H)  # noqa: E731
+        assert put(True).status_code == 200
+        closed = []
+        monkeypatch.setitem(browser_listen._SESSIONS, (1, "w1"), type("S", (), {
+            "close": lambda self, why, hard=False: closed.append((why, hard))})())
+        assert put(False).status_code == 200
+        assert closed == [("preference off", True)] and not browser_listen._SESSIONS
+        browser_pills.queue_refine(str(parked / "browser" / "Personal"), "a.example", "", {"site": "a.example"})
+        browser_pills.wait_idle()
+        assert asked == []
+        assert client.get("/api/browser/history").status_code == 200    # the tabs are untouched

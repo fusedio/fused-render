@@ -1582,8 +1582,8 @@ def test_browser_linux_flag_follows_native_windows(tmp_path, monkeypatch):
     assert client.get("/api/prefs").json()["browser"]["linux"] is False
 
 
-#: Every feature the one Browser switch carries (D1801).
-_BROWSER_FEATURES = ("browser_tabs_enabled", "browser_learn_enabled", "browser_pills_enabled",
+#: Every part "Calls and suggestions" carries (D1815); the tabs are Browser's alone.
+_ASSIST_FEATURES = ("browser_learn_enabled", "browser_pills_enabled",
                      "browser_listen_enabled", "browser_live_pills_enabled",
                      "browser_call_answers_enabled", "browser_call_lookup_tools_enabled",
                      "browser_call_wake_enabled", "browser_call_screen_enabled",
@@ -1601,6 +1601,7 @@ def test_browser_switch_defaults_off_saves_alone_and_rejects_junk(tmp_path, monk
         stored = json.loads((home / "prefs.json").read_text(encoding="utf-8"))
         assert stored["browser_enabled"] is value
         assert client.get("/api/config").json()["browser_tabs_enabled"] is value
+        assert client.get("/api/config").json()["browser_assist_enabled"] is False
     # The per-feature payloads are gone; the two ordinary settings stay.
     got = client.get("/api/prefs").json()
     for gone in ("browser_tabs", "browser_learn", "browser_pills", "browser_listen", "browser_calls",
@@ -1634,7 +1635,8 @@ def test_browser_switch_defaults_off_saves_alone_and_rejects_junk(tmp_path, monk
 def test_browser_migration_table(tmp_path, monkeypatch, old, browser):
     """D1801's fold, once on the first read: Browser = the old Browser tabs
     value; every other per-feature value is dropped; a stored new key wins.
-    Every feature then answers the switch; the old keys are never written."""
+    The tabs then answer the switch and the parked parts stay off (D1815); the
+    old keys are never written."""
     _client(tmp_path, monkeypatch)
     home = tmp_path / "home"
     home.mkdir(exist_ok=True)
@@ -1644,8 +1646,9 @@ def test_browser_migration_table(tmp_path, monkeypatch, old, browser):
     assert not any(k in stored for k in prefs_mod.BROWSER_LEGACY_KEYS)
     assert stored.get("browser_enabled", False) is browser
     assert stored["chromium_windows_enabled"] is False   # the legacy engine value is kept
-    for name in _BROWSER_FEATURES:
-        assert getattr(prefs_mod, name)() is browser, name
+    assert prefs_mod.browser_tabs_enabled() is browser and "browser_assist_enabled" not in stored
+    for name in _ASSIST_FEATURES:
+        assert getattr(prefs_mod, name)() is False, name
     # The engine: Browser forces Chromium; off, the old opt-out holds.
     assert prefs_mod.chromium_windows_enabled() is browser
 
@@ -1669,20 +1672,70 @@ def test_browser_off_gates_every_feature_and_purges_at_once(tmp_path, monkeypatc
     listen.prime_all = lambda: calls.append("listen-prime")
     monkeypatch.setitem(sys.modules, "fused_render.browser_listen", listen)
     monkeypatch.setattr(prefs_mod, "_start_canvases_on_for_experts", lambda: calls.append("experts"))
+    client.put("/api/prefs", json={"browser_assist_enabled": True}, headers=FUSED)
+    assert not any(getattr(prefs_mod, n)() for n in _ASSIST_FEATURES)   # nothing without Browser
+    calls.clear()
     client.put("/api/prefs", json={"browser_enabled": True}, headers=FUSED)
     assert calls == ["listen-prime", "experts"]
-    assert all(getattr(prefs_mod, n)() for n in _BROWSER_FEATURES)
+    assert all(getattr(prefs_mod, n)() for n in _ASSIST_FEATURES)
     calls.clear()
     client.put("/api/prefs", json={"browser_enabled": False}, headers=FUSED)
     assert calls == ["browser_live_pills", "browser_call_screen", "browser_call_answers",
                      "listen-stop", "listen-unprime"]
-    assert not any(getattr(prefs_mod, n)() for n in _BROWSER_FEATURES)
+    assert not any(getattr(prefs_mod, n)() for n in _ASSIST_FEATURES)
     # The two ordinary settings save alone and do not turn anything on.
     calls.clear()
     assert client.put("/api/prefs", json={"browser_listen_voices_enabled": True}, headers=FUSED).status_code == 200
     assert client.put("/api/prefs", json={"browser_call_lookup_model": "fast"}, headers=FUSED).status_code == 200
     assert calls == [] and prefs_mod.browser_listen_enabled() is False
     assert prefs_mod.browser_call_lookup_model() == "fast"
+
+
+def test_calls_and_suggestions_is_off_under_browser_and_purges_its_parts_alone(tmp_path, monkeypatch):
+    """D1815: off by default with Browser on; on, every parked part; off again
+    stops them all at once and only drops what tabs were recording."""
+    import sys
+    import types
+
+    client, _home = _client(tmp_path, monkeypatch)
+    calls = []
+    for name in ("browser_live_pills", "browser_call_screen", "browser_call_answers", "browser_pills"):
+        mod = types.ModuleType("fused_render." + name)
+        mod.stop_if_disabled = (lambda n=name: calls.append(n))
+        monkeypatch.setitem(sys.modules, "fused_render." + name, mod)
+    listen = types.ModuleType("fused_render.browser_listen")
+    listen.stop_if_disabled = lambda: calls.append("listen-stop")
+    listen.unprime_all = lambda: calls.append("listen-unprime")
+    listen.prime_all = lambda: calls.append("listen-prime")
+    monkeypatch.setitem(sys.modules, "fused_render.browser_listen", listen)
+    views = types.ModuleType("fused_render.browser_views")
+    views.shut_down = lambda: calls.append("tabs-closed")
+    views.stop_learning = lambda: calls.append("learning-dropped")
+    monkeypatch.setitem(sys.modules, "fused_render.browser_views", views)
+    helper = types.ModuleType("PyObjCTools.AppHelper")
+    helper.callAfter = lambda fn: fn()
+    tools = types.ModuleType("PyObjCTools")
+    tools.AppHelper = helper
+    monkeypatch.setitem(sys.modules, "PyObjCTools", tools)
+    monkeypatch.setitem(sys.modules, "PyObjCTools.AppHelper", helper)
+    monkeypatch.setattr(prefs_mod, "_start_canvases_on_for_experts", lambda: None)
+
+    put = lambda body: client.put("/api/prefs", json=body, headers=FUSED)  # noqa: E731
+    got = put({"browser_enabled": True, "browser_listen_voices_enabled": True}).json()
+    assert got["browser_assist"] == {"enabled": False} and got["browser_listen_voices"] == {"enabled": False}
+    assert prefs_mod.browser_tabs_enabled() and not any(getattr(prefs_mod, n)() for n in _ASSIST_FEATURES)
+    calls.clear()
+    got = put({"browser_assist_enabled": True}).json()
+    assert got["browser_assist"] == {"enabled": True} and got["browser_listen_voices"] == {"enabled": True}
+    assert client.get("/api/config").json()["browser_assist_enabled"] is True
+    assert calls == ["listen-prime"] and all(getattr(prefs_mod, n)() for n in _ASSIST_FEATURES)
+    calls.clear()
+    assert put({"browser_assist_enabled": False}).status_code == 200
+    assert calls == ["learning-dropped", "browser_live_pills", "browser_call_screen", "browser_call_answers",
+                     "browser_pills", "listen-stop", "listen-unprime"]
+    assert prefs_mod.browser_tabs_enabled() and not any(getattr(prefs_mod, n)() for n in _ASSIST_FEATURES)
+    assert prefs_mod.read_prefs()["browser_listen_voices_enabled"] is True      # kept, for when it is back
+    assert put({"browser_assist_enabled": "yes"}).status_code == 400
 
 
 def test_retired_rail_task_and_experts_switches_are_ignored(tmp_path, monkeypatch):
