@@ -4630,11 +4630,12 @@ def _decide(run_id: str, request_id: str, decision: str, scope: str,
     if not res.get("decision"):
         return {"error": "could not record that decision"}
     moved = res.get("mode") if res.get("decision") == "allow" else None
-    if moved:
-        # Any landed move re-points the gate: out of Ask-when-risky into
-        # acceptEdits/auto clears it, a move into it writes it.
+    if moved and moved in _CARD_MODE_MOVES.get(_run_backend(run_dir), ()):
+        # A move the host really makes re-points the gate: out of
+        # Ask-when-risky into acceptEdits/auto clears it, a move into it
+        # writes it. A backend that stays in its ask-every-time setting keeps
+        # the gate its pill still names.
         _write_risk_gate(run_dir, moved)
-    if moved in _CARD_MODE_MOVES.get(_run_backend(run_dir), ()):
         _record_host_mode(run_dir, _backend_mode(_run_backend(run_dir),
                                                  PERMISSION_MODES[moved]))
     landed = res.get("answers")
