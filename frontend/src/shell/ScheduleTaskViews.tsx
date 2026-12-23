@@ -455,8 +455,13 @@ export const OPEN_DOOR_LABEL = (
     Open
   </>
 );
-/** A card whose draft the peek holds prints no Draft chip (`draftHeldByPeek`). */
-const HIDDEN_DRAFT_CHIP: readonly SearchField[] = ["draftchip"];
+/** What a row or card usually prints but not now: the Draft chip while the
+ *  peek holds the draft (`draftHeldByPeek`), a web chat's site while its place
+ *  pill is not drawn (D1816). */
+const hiddenFields = (draft: boolean, pill: boolean): SearchField[] => [
+  ...(draft ? (["draftchip"] as const) : []),
+  ...(pill ? (["site"] as const) : []),
+];
 
 /** The peeked row's own close, beside `ICON_OPEN` because the two swap. */
 const ICON_CLOSE = icon(<path d="M6 6l12 12M18 6L6 18" />, 12);
@@ -4303,10 +4308,11 @@ function TaskNode({
         ? matchReason(task, searchQ, hit, [label, task.last_reply ?? ""], {
             ...(prRef ? { also: ["pr"] as const } : {}),
             // The Draft chip steps aside while the peek holds the draft.
-            ...(draftHeldByPeek(task, peeked) ? { hidden: ["draftchip"] as const } : {}),
+            // …and a web chat's site is printed only where its pill is (D1816).
+            hidden: hiddenFields(draftHeldByPeek(task, peeked), !showProject),
           })
         : { hit: null, field: null },
-    [searching, task, searchQ, hit, label, prRef, peeked],
+    [searching, task, searchQ, hit, label, prRef, peeked, showProject],
   );
   // Whether this row's work is still ahead of it, which is the one thing that
   // greys its title. tasks-lib.isUpcomingTask owns both halves of the question
@@ -7702,7 +7708,7 @@ function TaskCard({
           task={task}
           title={line.text || ""}
           className="tasks-card-why"
-          hidden={heldInPeek ? HIDDEN_DRAFT_CHIP : undefined}
+          hidden={hiddenFields(!!heldInPeek, !showProject)}
         />
         {/* The foot is the folder and the run ahead, so when neither says
             anything (spansProjects — every card in a board filtered to one
