@@ -1347,6 +1347,19 @@ button.tasks-caret,
   flex: 0 0 auto;
 }
 
+/* A web chat's `Profile / site` (D1816) is up to 260px: in a narrow row it
+   takes at most half, so the title keeps the rest. Each row's own width. */
+.task-card-head-row > .schedule-tv-id-shield:has(.schedule-tv-id-name.is-joined),
+.tasks-row > .schedule-tv-id-shield:has(.schedule-tv-id-name.is-joined) {
+  max-width: 50%;
+}
+.ws-card .schedule-tv-id:has(> .schedule-tv-id-name.is-joined),
+.task-card-head-row .schedule-tv-id:has(> .schedule-tv-id-name.is-joined),
+.tasks-row .schedule-tv-id:has(> .schedule-tv-id-name.is-joined) {
+  min-width: 0;
+  max-width: 100%;
+}
+
 /* And on a ROW the folder's NAME reads at title strength (Akshil, 2026-08-18).
    Everywhere else it is `--fg-muted`, which is right on a board card, where the
    chip sits alone in a foot and has nothing to be quieter than. On a row it is one

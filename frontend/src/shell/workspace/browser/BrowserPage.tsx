@@ -496,7 +496,12 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
   const urlHost = isWebUrl(url) ? siteHostOf(url) : null;
   const urlNow = useRef(url);
   urlNow.current = url;
+  // A lookup that failed is asked again on the next page, or when the tab is
+  // looked at again (D1816: the rail lists by it).
+  const siteFailed = useRef(false);
+  const [siteTry, setSiteTry] = useState(0);
   useEffect(() => {
+    siteFailed.current = false;
     const at = urlNow.current;
     if (!siteProfile || !urlHost || !at) {
       setSite(null);
@@ -509,12 +514,28 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
         if (live && r.path) setSite({ host, path: r.path });
         else if (live) setSite(null);
       },
-      () => undefined,
+      () => {
+        if (live) siteFailed.current = true;
+      },
     );
     return () => {
       live = false;
     };
-  }, [siteProfile, urlHost]);
+  }, [siteProfile, urlHost, siteTry]);
+  useEffect(() => {
+    const again = () => {
+      if (!siteFailed.current) return;
+      siteFailed.current = false;
+      setSiteTry((n) => n + 1);
+    };
+    again();
+    window.addEventListener("focus", again);
+    window.addEventListener(TAB_VISIBILITY_EVENT, again);
+    return () => {
+      window.removeEventListener("focus", again);
+      window.removeEventListener(TAB_VISIBILITY_EVENT, again);
+    };
+  }, [url]);
   const sitePath = site && site.host === urlHost ? site.path : null;
   useWorkspacePlace(
     profileRow

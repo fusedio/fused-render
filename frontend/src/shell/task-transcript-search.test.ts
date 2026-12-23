@@ -213,4 +213,15 @@ describe("review round (PR #2797)", () => {
     expect(matchReason(t, q, null, ["Plan"]).field).toBeNull();
     expect(matchReason(t, q, null, ["Plan"], { hidden: ["draftchip"] }).field).toEqual({ label: "Draft", text: "hello" });
   });
+
+  it("names a web chat's site only where its place pill is not drawn (D1816)", () => {
+    const dir = "/ws/browser/Personal";
+    const web = { profile: "bp_1", profile_name: "Personal", site: "reddit.com", sites: [] } as unknown as Task["web"];
+    const t = row({ key: "a", title: "Plan", project: dir, target: `${dir}/reddit.com.fusedsite`, web });
+    const q = parseSearch("reddit");
+    for (const compact of [false, true]) {
+      expect(matchReason(t, q, null, ["Plan"], { compact }).field).toBeNull();
+      expect(matchReason(t, q, null, ["Plan"], { compact, hidden: ["site"] }).field).toEqual({ label: "Site", text: "reddit.com" });
+    }
+  });
 });

@@ -4016,9 +4016,13 @@ export function ClaudeRail({
   useLayoutEffect(() => {
     const el = listRef.current;
     if (!el) return;
-    if (placeWas.current !== place) {
+    const was = placeWas.current;
+    if (was !== place) {
       placeWas.current = place;
-      el.scrollTop = 0;
+      // …but not for a browser tab moving within its profile (another site,
+      // a chat attached; D1816).
+      const web = (p: RailPlace) => p.kind === "folder" && !!p.web;
+      if (!(web(was) && web(place) && placeRoot(was) === placeRoot(place))) el.scrollTop = 0;
     }
     const ring = activeList ? ringEls.current.get(activeList) : null;
     if (ring && el.contains(ring)) {

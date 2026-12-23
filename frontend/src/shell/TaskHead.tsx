@@ -106,12 +106,12 @@ import { ArrowLeft, ArrowUpRight, ChevronDown, ChevronUp, MessageSquare, X } fro
 import type { Task } from "@platform/lib/api";
 import { queueCaption, type QueueFacts } from "@platform/lib/queue";
 import { TaskStar } from "@platform/ui/TaskStar";
-import { IdentityChip, SiteChip } from "./ScheduleTaskViews";
+import { TaskPlaceChip } from "./ScheduleTaskViews";
 import { SearchQueryContext } from "./search-highlight";
 import { EMPTY_QUERY } from "@platform/lib/search-query";
 import { QueuedCaption, TaskPeekWho } from "./TaskPeekWho";
 import { TaskFileSeat, type FiledKind } from "./TaskFileSeat";
-import { basename, taskColumn, taskWhen } from "./tasks-lib";
+import { taskColumn, taskWhen } from "./tasks-lib";
 import {
   TASK_HEAD_DROPS,
   TASK_HEAD_PANEL_DROPS,
@@ -620,11 +620,7 @@ function TaskHeadBody({
     place !== undefined ? (
       place
     ) : who?.project ? (
-      <>
-        <IdentityChip name={basename(who.project)} title={who.project} web={who.web} />
-        {/* A web chat's site pill (D1742): the List row's, after the chip. */}
-        {who.web ? <SiteChip site={who.web.site} /> : null}
-      </>
+      <TaskPlaceChip task={who} />
     ) : null;
   const placeEl = placeNode ? <span className="task-head-place">{placeNode}</span> : null;
   // THE GIT ICON'S SEAT (TaskGitMenu): the host's node, or the seat the

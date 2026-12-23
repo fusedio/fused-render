@@ -3151,6 +3151,45 @@ input.schedule-when-field {
   text-overflow: ellipsis;
 }
 
+/* A WEB CHAT'S PILL, `Profile / site` (IdentityChip `site`, D1816): the task
+   head's joined crumb, as one word. As wide as its two names, up to the rail
+   hover row's own cap (tasks.css `.hint-row-place.is-web`). Short of room the
+   profile gives first, in its middle when it is long (`.mid-name`,
+   claude-rail.css); the site only once the profile is at its least. */
+.schedule-tv-id-name.is-joined {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  max-width: 260px;
+}
+/* The pill's own gap spaces the dot. */
+.schedule-tv-id > .place-profile-dot {
+  margin-right: 0;
+}
+.schedule-tv-id-part {
+  display: inline-flex;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+}
+.schedule-tv-id-part.is-place {
+  flex-shrink: 1000;
+  min-width: 2.5ch;
+}
+.schedule-tv-id-part .mid-name {
+  min-width: 0;
+}
+/* A name that is not split ends in an ellipsis. */
+.schedule-tv-id-part .mid-name:not(:has(> .mid-name-head)) {
+  display: block;
+  text-overflow: ellipsis;
+}
+.schedule-tv-id-slash {
+  flex: 0 0 auto;
+  margin: 0 3px;
+  opacity: 0.7;
+}
+
 /* -- Toolbar: search + status filter ------------------------------------------
    Given `flex: 1` so the view toggle and + New task keep the right-hand
    positions they already had; on the calendar this block is not rendered at

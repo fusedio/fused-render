@@ -81,7 +81,7 @@ import { TasksDialogHost } from "./TasksDialogHost";
 import { TasksDialogDesk, type DeskTell } from "./tasks-dialog-desk";
 import { TASKS_PATH, WS_TASKS_DIALOG_EVENT, isTasksUrl, type TasksDialogAnswer } from "@shell/tasks-tab-lib";
 import { isBotsPath } from "@apps/bots/routes";
-import { nodeName, placeRoot, placeTabHref, webChatHref, type RailPlace } from "@shell/claude-rail/claude-rail-lib";
+import { nodeName, placeRoot, placeTabHref, railTabKey, webChatHref, type RailPlace } from "@shell/claude-rail/claude-rail-lib";
 import { botsTabsOf, type BotsTabs } from "@shell/claude-rail/rail-inbox";
 import { panelTakesDraft, type RailPanel, type RailPanelShows } from "@shell/claude-rail/rail-panel";
 import { PanelHomeContext, primePaneNoun, type AnnPage, type PanelHome } from "@apps/claude";
@@ -108,6 +108,7 @@ import { isSiteFile, siteOfPath, type WebTabStart } from "@platform/lib/web-chat
 import { noteSiteOpened } from "@apps/explorer/lib/browser-rows";
 import { attachBrowserChat } from "@platform/lib/api";
 import { stagePillFollowUp } from "@platform/lib/pill-run";
+import { useWebSites } from "./browser/use-web-sites";
 import { browserPageUrl, chatOf, isStartPage, keptOf, profileOf, runningChats, webUrlOf } from "./browser/browser-lib";
 import { historyProfileOf } from "./browser/history-lib";
 import { BrowserHostController } from "./browser/browser-host";
@@ -161,6 +162,7 @@ import {
   parseHostUrl,
   adoptedRun,
   asRailPlace,
+  webTabPlace,
   placeOfUrl,
   isBrowserUrl,
   parseRight,
@@ -2970,6 +2972,32 @@ export default function WorkspaceHost({
     [activeUrl, activeKnownJson],
   );
   const railPlace = (activePub?.place as RailPlace | undefined) ?? urlPlace ?? NO_PLACE;
+  // A BROWSER TAB'S SITE IS ITS FOLDER ON THE RAIL (D1816; `webTabPlace`): the
+  // rail alone reads this; the panel, the + and the tags keep `railPlace`.
+  // A tab whose page has not said yet asks the server for its site.
+  const webSites = useWebSites(
+    st.order
+      .filter((id) => !liveInfo(R.places.get(id), frames.get(id)))
+      .map((id) => st.tabs.get(id)?.url ?? "")
+      .filter(isBrowserUrl),
+  );
+  // While its page waits for the server to name a new site, a tab keeps the
+  // last one it had, so the rail never empties in between.
+  const lastSite = useRef(new Map<string, string>());
+  const seatPlaceOf = (id: string): RailPlace | null => {
+    const t = st.tabs.get(id);
+    const said = liveInfo(R.places.get(id), frames.get(id))?.place as RailPlace | undefined;
+    const at = said ?? t?.place ?? placeOfUrl(t?.url ?? "");
+    if (!t || !isBrowserUrl(t.url)) return at;
+    const named = said ? (said.kind === "folder" ? said.file : null) : webSites.get(t.url);
+    const kept = at?.kind === "folder" ? (at.file ?? lastSite.current.get(id)) : null;
+    const dir = at?.kind === "folder" ? at.dir : null;
+    const out = webTabPlace(t.url, at, named ?? (kept && kept.slice(0, kept.lastIndexOf("/")) === dir ? kept : null));
+    if (out?.kind === "folder" && out.file) lastSite.current.set(id, out.file);
+    return out;
+  };
+  const seatPlaceJson = JSON.stringify(seatPlaceOf(st.active) ?? NO_PLACE);
+  const seatPlace = useMemo(() => JSON.parse(seatPlaceJson) as RailPlace, [seatPlaceJson]);
   // EVERY OTHER TAB'S PLACE (WS-27), in strip order: what its page published,
   // else what its URL names (a tab not loaded since a reload has published
   // nothing). One per place, none the active tab's. Keyed by its JSON, so the
@@ -2977,13 +3005,8 @@ export default function WorkspaceHost({
   const othersJson = JSON.stringify(
     st.order
       .filter((id) => id !== st.active)
-      .map((id) => {
-        const info = liveInfo(R.places.get(id), frames.get(id));
-        if (info) return info.place as RailPlace;
-        // Not loaded: the place its page last said, else its URL's best guess.
-        const t = st.tabs.get(id);
-        return t ? (t.place ?? placeOfUrl(t.url)) : null;
-      }),
+      // Not loaded: the place its page last said, else its URL's best guess.
+      .map(seatPlaceOf),
   );
   const railRoot = placeRoot(railPlace);
   // THE BOTS TABS (rail-inbox `botsTabsOf`; D1673, D1719): every tab's URL,
@@ -2991,16 +3014,17 @@ export default function WorkspaceHost({
   // inbox.
   const botsTabsJson = JSON.stringify(botsTabsOf(st.order.map((id) => st.tabs.get(id)?.url ?? "")));
   const botsTabs = useMemo(() => JSON.parse(botsTabsJson) as BotsTabs, [botsTabsJson]);
+  const seatKey = railTabKey(seatPlace);
   const otherPlaces = useMemo(() => {
-    const roots = new Set([railRoot]);
+    const roots = new Set([seatKey]);
     const out: RailPlace[] = [];
     for (const p of JSON.parse(othersJson) as (RailPlace | null)[]) {
-      if (!p || roots.has(placeRoot(p))) continue;
-      roots.add(placeRoot(p));
+      if (!p || roots.has(railTabKey(p))) continue;
+      roots.add(railTabKey(p));
       out.push(p);
     }
     return out;
-  }, [othersJson, railRoot]);
+  }, [othersJson, seatKey]);
   // The +'s target meanwhile: the folder or file that URL names.
   const urlTask = useMemo((): NewTaskSeed => {
     const target = !urlPlace ? null : urlPlace.kind === "folder" ? urlPlace.dir : urlPlace.kind === "file" ? urlPlace.file : null;
@@ -3576,7 +3600,7 @@ export default function WorkspaceHost({
         key={tasksLeft ? `left-${railSeatCount()}` : "right"}
         seat={tasksLeft ? railSeat : null}
         navTop={railTopSeat ? undefined : railPlus}
-        place={railPlace}
+        place={seatPlace}
         newTask={railNewTask}
         activeSessionId={rightSession(view)}
         onOpenChat={doors.onOpenChat}

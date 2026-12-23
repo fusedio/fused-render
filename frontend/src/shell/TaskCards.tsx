@@ -53,8 +53,7 @@ import {
   OPEN_DOOR_LABEL,
   DraftChip,
   FileAct,
-  IdentityChip,
-  SiteChip,
+  TaskPlaceChip,
   RingSeat,
   StatusIcon,
   StopJobButton,
@@ -78,7 +77,6 @@ import { RUN_BLOCKED_HINT, TASK_ACTION_LABELS, blockedActionLabel } from "@platf
 import { TASK_ICON_TRASH } from "@platform/ui/TaskActionIcons";
 import {
   CARD_PAGE,
-  basename,
   shortTaskId,
   cardKey,
   cardsForTasks,
@@ -95,6 +93,8 @@ import {
   hasDraft,
   opensElsewhere,
   peekOpenable,
+  chipEntry,
+  heldProjects,
   spansProjects,
   ringFailed,
   taskColumn,
@@ -473,7 +473,7 @@ export function TaskCards({
           onReload={onReload}
           project={
             showProject
-              ? { pinned: pinnedProjects.includes(task.project), onPick: onPickProject }
+              ? { pinned: heldProjects(chipEntry(task), pinnedProjects).length > 0, onPick: onPickProject }
               : null
           }
           onPickDraft={onPickDraft}
@@ -788,15 +788,8 @@ function TaskCard({
               tasks-lib.filtersForView stopped dropping the facet here to match. */}
           {draft && <DraftChip draft={draft} onPick={onPickDraft} active={draftOn} />}
           {project && (
-            <IdentityChip
-              name={basename(task.project)}
-              title={tildePath(task.project, home)}
-              onPick={project.onPick && (() => project.onPick?.(task.project))}
-              active={project.pinned}
-              web={task.web}
-            />
+            <TaskPlaceChip task={task} home={home} onPick={project.onPick} active={project.pinned} />
           )}
-          {project && task.web ? <SiteChip site={task.web.site} /> : null}
           <span className="task-card-when" title={when.title}>
             {when.text}
           </span>
