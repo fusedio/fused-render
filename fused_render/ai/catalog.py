@@ -1906,8 +1906,7 @@ SUGGESTIONS: dict[str, list[dict]] = {
     # `size_gb` sums exactly those files (HF API `tree?recursive=true`:
     # 850,640,007 B and 681,756,308 B), not the repos' 1.7 and 1.3 GB fp32
     # copies. Same ordering rule as `laya-mlx`: multilingual first (smallest),
-    # English `recommended`. `laya-onnx-migraphx` aliases this list (`_SHARED_SUGGESTIONS`): the CPU and
-    # MIGraphX runners read one format.
+    # English `recommended`.
     "laya-onnx": [
         {
             "id": "onnx-community/laya-multilingual-ONNX",
@@ -2100,9 +2099,6 @@ _SHARED_SUGGESTIONS = {
     # BY CONSTRUCTION rather than by nobody having edited one of them yet.
     "onnx-embed-cuda": "onnx-embed",
     "onnx-embed-rocm": "onnx-embed",
-    # The MIGraphX build of Laya reads the same `onnx/model_fp16.onnx` the CPU
-    # build does.
-    "laya-onnx-migraphx": "laya-onnx",
     # **`mlx-embed` used to be aliased here and deliberately is not any more.**
     # It was the one entry in this table that aliased a DIFFERENT RUNNER rather
     # than a hardware variant, and it was correct while `google/siglip2-*`

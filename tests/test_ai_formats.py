@@ -1721,7 +1721,7 @@ def test_speech_options_default_a_kokoro_voice_and_accept_either_language():
     assert chosen == {"voice": "zf_001", "language": "chinese"}
 
 
-def test_laya_onnx_snapshot_maps_to_the_two_onnx_runners_only():
+def test_laya_onnx_snapshot_maps_to_the_onnx_runner_only():
     """The onnx-community Laya export is a ModernBERT config beside
     `onnx/model.onnx` — what `onnx-embed` claims. It must not."""
     config = {"model_type": "modernbert", formats.LAYA_CONFIG_SECTION: {"max_len": 512}}
@@ -1729,7 +1729,7 @@ def test_laya_onnx_snapshot_maps_to_the_two_onnx_runners_only():
         repo_id="onnx-community/laya-ONNX", names={"config.json"},
         dirnames={formats.LAYA_ONNX_DIR}, config=config,
         torch_weights=False, onnx_weights=True)
-    assert set(found) == {"laya-onnx", "laya-onnx-migraphx"}
+    assert set(found) == {"laya-onnx"}
     assert not any(code.startswith("onnx-embed") for code in found)
     assert "laya-mlx" not in found
 
@@ -1739,7 +1739,7 @@ def test_laya_mlx_snapshot_maps_to_laya_mlx_only():
         repo_id="x/y", names={formats.LAYA_AGENT_CONFIG},
         dirnames={formats.LAYA_ENCODER_DIR}, config={}, torch_weights=False)
     assert "laya-mlx" in found
-    assert "laya-onnx" not in found and "laya-onnx-migraphx" not in found
+    assert "laya-onnx" not in found
 
 
 def test_a_plain_modernbert_onnx_repo_is_still_an_embedder_not_laya():

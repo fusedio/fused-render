@@ -189,7 +189,7 @@ _EMBED_OPTIONS = frozenset({"texts", "paths", "model", "kind", "provider"})
 _EMBED_SERVER_OPTIONS = _EMBED_OPTIONS | {"base"}
 #: `/api/ai/decide`'s caller-facing option names (SPEC §40).
 #:
-#: A typed-decision call (Laya via `laya-mlx`, `laya-onnx` or `laya-onnx-migraphx`) carries a `state` — the text,
+#: A typed-decision call (Laya via `laya-mlx` or `laya-onnx`) carries a `state` — the text,
 #: JSON object or conversation the questions are about — and a `questions` map
 #: of typed questions (`choice` | `score` | `noul`). Nothing else: the model has
 #: no sampling knobs (zero output tokens; every answer is a calibrated

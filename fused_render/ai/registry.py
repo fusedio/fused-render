@@ -71,7 +71,6 @@ capability that has silently vanished is a bug report.
 
 from __future__ import annotations
 
-import ctypes.util
 import glob
 import os
 import platform
@@ -146,8 +145,8 @@ VIDEO_GENERATION = "text-to-video"
 #: * a CACHED snapshot has files, and the FORMAT settles it — one carrying
 #:   `rl_agent_config.json` (Laya's decision-head config, which no other
 #:   layout ships) is claimed by `laya-mlx`, and one carrying a `laya` section
-#:   in `config.json` beside `onnx/model_fp16.onnx` by `laya-onnx` and
-#:   `laya-onnx-migraphx`, in `formats.loaders()`; all three sit in
+#:   in `config.json` beside `onnx/model_fp16.onnx` by `laya-onnx`, in
+#:   `formats.loaders()`; both sit in
 #:   `formats.DECISIVE` for it. Any other text-classification snapshot reads
 #:   as "capability known, no engine here reads this format", which is true;
 #: * a SEARCH hit has only metadata, so `hub_models._passes_format_gate` admits
@@ -1153,56 +1152,6 @@ def _vulkan() -> Availability:
     )
 
 
-#: Where ROCm installs its libraries. A glob because the layout is versioned on
-#: some distributions (`/opt/rocm-6.4.1/lib`) and a bare `/opt/rocm` symlink on
-#: others; both are searched.
-ROCM_LIB_GLOB = "/opt/rocm*/lib"
-
-
-def _migraphx_runtime_present() -> bool:
-    """Whether MIGraphX's shared library is installed — ROCm's graph compiler,
-    which `onnxruntime-migraphx` loads at session creation. The wheel bundles
-    onnxruntime itself and links nothing of ROCm, so the library has to come
-    from the system's ROCm install.
-
-    Looked for the two places it lives: under ROCm's own prefix
-    (`/opt/rocm*/lib/libmigraphx*.so*`) and anywhere the dynamic loader
-    searches (`ctypes.util.find_library`, which covers distribution packages
-    that install into `/usr/lib`). A file probe, never a `dlopen`: loading a
-    GPU library on a page render is what AI-6 bars.
-    """
-    if glob.glob(os.path.join(ROCM_LIB_GLOB, "libmigraphx*.so*")):
-        return True
-    return ctypes.util.find_library("migraphx") is not None
-
-
-def _migraphx() -> Availability:
-    """`laya-onnx-migraphx`'s gate: an AMD GPU ROCm supports (`_rocm`, same
-    probe and same reasons) AND MIGraphX installed.
-
-    `onnxruntime-migraphx` publishes `manylinux_2_34_x86_64` only, so an ARM
-    Linux machine is refused for want of a wheel before the GPU is asked about.
-    Never cached, for `_rocm`'s reason: installing MIGraphX is something a user
-    does while the app runs.
-    """
-    if platform.system() == "Linux" and platform.machine() != "x86_64":
-        return Availability(
-            False,
-            f"needs an x86_64 machine (onnxruntime-migraphx publishes "
-            f"x86_64 Linux wheels only; this is linux/{platform.machine()})",
-        )
-    rocm = _rocm()
-    if not rocm.ok:
-        return rocm
-    if not _migraphx_runtime_present():
-        return Availability(
-            False,
-            "needs ROCm's MIGraphX library (install your distribution's "
-            "`migraphx` package, which provides libmigraphx under /opt/rocm)",
-        )
-    return Availability(True)
-
-
 # The table. Ordered, and first-match-wins per capability — which is what lets
 # MULTIPLE runners serve one: MLX takes Apple Silicon when available, and the
 # row(s) below it serve Linux plus the Apple Silicon fallback. The
@@ -1211,7 +1160,7 @@ def _migraphx() -> Availability:
 # rows are `llamacpp-text-vulkan` then `llamacpp-text`, image generation's are
 # `diffusers-image-cuda`, `-rocm` then `diffusers-image`, and embeddings' are
 # `onnx-embed-cuda`, `-rocm` then `onnx-embed`, and typed decisions'
-# are `laya-mlx`, `laya-onnx-migraphx` then `laya-onnx` — each an
+# are `laya-mlx` then `laya-onnx` — each an
 # accelerated row (or several, ordered by which vendor wins a tie) followed by
 # the CPU/cross-platform fallthrough; speech to text stays MLX-then-CTranslate2,
 # the one capability with no accelerated non-Apple variant. The ordering is
@@ -1697,11 +1646,9 @@ _RUNNERS: tuple[Runner, ...] = (
              "Needs 16 GB+ of RAM.",
         _available=_apple_silicon,
     ),
-    # **Laya — typed decisions (D887, D1804).** Three rows for `DECISIONS`:
-    # `laya-mlx` on Apple Silicon, then the ONNX Runtime pair for every other
-    # machine — `laya-onnx-migraphx` on a ROCm AMD GPU and `laya-onnx` on any
-    # CPU, ordered GPU-first like the families above. Apple Silicon keeps MLX
-    # because it leads the capability and `_migraphx` never passes on a Mac.
+    # **Laya — typed decisions (D887, D1804).** Two rows for `DECISIONS`:
+    # `laya-mlx` on Apple Silicon, then `laya-onnx` on any CPU for every other
+    # machine. Apple Silicon keeps MLX because it leads the capability.
     # The two engines read different files (`rl_agent_config.json` +
     # `model.safetensors` vs `onnx/model_fp16.onnx`; `formats.loaders()`), so
     # which one serves a model is a property of the snapshot as well as the
@@ -1720,17 +1667,6 @@ _RUNNERS: tuple[Runner, ...] = (
         note="Answers typed questions about a state with calibrated "
              "probabilities. Under 1 GB of RAM.",
         _available=_apple_silicon,
-    ),
-    Runner(
-        code="laya-onnx-migraphx",
-        capability=DECISIONS,
-        folder=os.path.join(RUNNERS_DIR, "laya_onnx_migraphx"),
-        label="Laya (ROCm)",
-        short_label="Laya (ROCm)",
-        family_label="Laya",
-        note="Answers typed questions on an AMD GPU through ROCm's MIGraphX. "
-             "Needs MIGraphX installed. Not yet measured on real hardware.",
-        _available=_migraphx,
     ),
     Runner(
         code="laya-onnx",

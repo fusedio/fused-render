@@ -36,10 +36,9 @@ def _codes():
     return [r.code for r in registry.all_runners() if r.capability == registry.DECISIONS]
 
 
-def test_decision_runners_are_ordered_mlx_then_migraphx_then_cpu():
-    assert _codes() == ["laya-mlx", "laya-onnx-migraphx", "laya-onnx"]
+def test_decision_runners_are_ordered_mlx_then_cpu():
+    assert _codes() == ["laya-mlx", "laya-onnx"]
     assert registry.by_code("laya-onnx").folder.endswith("laya_onnx")
-    assert registry.by_code("laya-onnx-migraphx").folder.endswith("laya_onnx_migraphx")
 
 
 def test_linux_without_rocm_resolves_to_the_cpu_runner(monkeypatch):
@@ -47,31 +46,6 @@ def test_linux_without_rocm_resolves_to_the_cpu_runner(monkeypatch):
     monkeypatch.setattr(registry, "_rocm", _ok(False, "no /dev/kfd"))
     runner = registry.for_capability(registry.DECISIONS)
     assert runner is not None and runner.code == "laya-onnx"
-
-
-def test_linux_with_rocm_and_migraphx_resolves_to_migraphx(monkeypatch):
-    _linux(monkeypatch)
-    monkeypatch.setattr(registry, "_rocm", _ok())
-    monkeypatch.setattr(registry, "_migraphx_runtime_present", lambda: True)
-    monkeypatch.setattr(registry, "preferred_code", lambda capability: registry.AUTO)
-    assert registry.for_capability(registry.DECISIONS).code == "laya-onnx-migraphx"
-
-
-def test_rocm_without_the_migraphx_library_falls_through_with_a_reason(monkeypatch):
-    _linux(monkeypatch)
-    monkeypatch.setattr(registry, "_rocm", _ok())
-    monkeypatch.setattr(registry, "_migraphx_runtime_present", lambda: False)
-    availability = registry._migraphx()
-    assert not availability.ok and "migraphx" in availability.reason.lower()
-    assert registry.for_capability(registry.DECISIONS).code == "laya-onnx"
-
-
-def test_migraphx_refuses_arm_linux(monkeypatch):
-    monkeypatch.setattr(registry.platform, "system", lambda: "Linux")
-    monkeypatch.setattr(registry.platform, "machine", lambda: "aarch64")
-    monkeypatch.setattr(registry, "_rocm", _ok())
-    availability = registry._migraphx()
-    assert not availability.ok and "x86_64" in availability.reason
 
 
 def test_apple_silicon_still_prefers_laya_mlx(monkeypatch):
@@ -91,8 +65,6 @@ def test_catalog_rows_for_both_onnx_exports():
     assert english.get("recommended") and english["quantization"] == "ONNX FP16"
     assert english["params"] == "421M"
     assert rows["onnx-community/laya-multilingual-ONNX"]["params"] == "322M"
-    # The migraphx row aliases the CPU list, so an id is never in two lists.
-    assert catalog.for_runner("laya-onnx-migraphx") == catalog.for_runner("laya-onnx")
 
 
 def test_onnx_ids_are_suggested_and_their_capability_is_decisions():
@@ -295,37 +267,3 @@ def test_a_config_without_a_laya_section_is_refused(runner_module, tmp_path):
     (tmp_path / "config.json").write_text("{}")
     with pytest.raises(RuntimeError, match="laya"):
         runner_module._read_config(str(tmp_path), "x/y")
-
-
-def test_expected_provider_missing_refuses_before_downloading(runner_module, monkeypatch):
-    class _Ort:
-        @staticmethod
-        def get_available_providers():
-            return ["CPUExecutionProvider"]
-
-    monkeypatch.setattr(runner_module, "_import_onnxruntime", lambda: _Ort)
-    monkeypatch.setattr(runner_module, "EXPECTED_PROVIDER", "MIGraphXExecutionProvider")
-    monkeypatch.setattr(runner_module.worker_base, "download_snapshot",
-                        lambda *a, **k: pytest.fail("downloaded"))
-    with pytest.raises(RuntimeError, match="MIGraphX"):
-        runner_module.download("x/y")
-
-
-def test_a_silent_cpu_fallback_is_refused_at_load(runner_module, monkeypatch, tmp_path):
-    path = _snapshot(tmp_path)
-    (tmp_path / "onnx").mkdir()
-    (tmp_path / "onnx" / "model_fp16.onnx").write_bytes(b"")
-
-    class _Ort:
-        @staticmethod
-        def get_available_providers():
-            return ["MIGraphXExecutionProvider", "CPUExecutionProvider"]
-
-        @staticmethod
-        def InferenceSession(graph, providers):
-            return _FakeSession()  # opened on CPU despite the request
-
-    monkeypatch.setattr(runner_module, "_import_onnxruntime", lambda: _Ort)
-    monkeypatch.setattr(runner_module, "EXPECTED_PROVIDER", "MIGraphXExecutionProvider")
-    with pytest.raises(RuntimeError, match="would have served on the CPU"):
-        runner_module.load("x/y", path)

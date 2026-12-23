@@ -3,8 +3,7 @@
 # Typed decisions (`fused.ai.decide`) off Apple Silicon, without PyTorch: the
 # model is a 0.4B encoder, so a torch install (0.2-3 GB of wheels) would dwarf
 # the 0.7-0.85 GB of weights it serves. `onnxruntime` is tens of megabytes.
-# The sibling `laya_onnx_migraphx/` is this manifest with the onnxruntime
-# distribution swapped; the runner is `runners/laya_onnx.py`.
+# The runner is `runners/laya_onnx.py`.
 #
 #   laya-mlx        supplies the numpy half of the agent (tokenising, sequence
 #                   building, calibration, answer formatting). It installs on

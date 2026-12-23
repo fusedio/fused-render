@@ -185,7 +185,7 @@ _TASKS: tuple[Task, ...] = (
        "A chat model does this from a prompt — no separate runner ships for it."),
     _t("fill-mask", "fill mask", "nlp", None,
        "Fills in blanked-out words in a sentence. Mostly a building block for other models."),
-    # `laya-mlx`, `laya-onnx` and `laya-onnx-migraphx` serve this one (D887, D1804) — as TYPED DECISIONS over a state
+    # `laya-mlx` and `laya-onnx` serve this one (D887, D1804) — as TYPED DECISIONS over a state
     # (choice / score / yes-no probabilities), which is what the Hub files a
     # Laya checkpoint under. `format_gated` because a sentiment BERT wears
     # the same tag and nothing here opens one: see `Task.format_gated`.

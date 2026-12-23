@@ -2011,7 +2011,7 @@ DECISIVE = ("faster-whisper", "mlx-whisper", "mflux-image", "ltx-video",
             # embedder (`onnx-embed`) or as nothing. Spelled literally, like
             # the embedding codes below, because `LAYA_ONNX_RUNNERS` is
             # defined after this tuple.
-            "laya-onnx", "laya-onnx-migraphx",
+            "laya-onnx",
             # Only curated repo ids reach it (`VISION_TORCH_RECIPES`), so the claim is exact.
             "vision-torch",
             # The CUDA variant, for the diffusers variants' reason below:
@@ -2229,10 +2229,8 @@ LAYA_ONNX_DIR = "onnx"
 #: which is ever downloaded.
 LAYA_ONNX_FILES = ("config.json", "tokenizer.json", "tokenizer_config.json",
                    LAYA_ONNX_GRAPH, LAYA_ONNX_GRAPH + "_data")
-#: Both ONNX Runtime builds of the engine — CPU and MIGraphX — for
-#: `ONNX_EMBED_RUNNERS`' reason: the format is the same whichever execution
-#: provider opens it.
-LAYA_ONNX_RUNNERS = ("laya-onnx", "laya-onnx-migraphx")
+#: The runners that read the ONNX export, in the shape of `ONNX_EMBED_RUNNERS`.
+LAYA_ONNX_RUNNERS = ("laya-onnx",)
 
 
 def is_laya_onnx_snapshot(config, dirnames) -> bool:

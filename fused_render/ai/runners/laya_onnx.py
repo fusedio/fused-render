@@ -1,13 +1,10 @@
 """Typed decisions on ONNX Runtime: one resident Laya agent, no PyTorch (SPEC §40, D1804).
 
 **This module is the whole of the runner and it sits at the runners ROOT**,
-beside `onnx_embed.py`, for `onnx_embed.py`'s reason: TWO folders serve this
-engine — `laya_onnx/` (CPU) and `laya_onnx_migraphx/` (AMD GPUs through ROCm's
-MIGraphX) — and they differ only in which `onnxruntime` distribution their
-`pyproject.toml` installs and which execution provider their `worker.py`
-expects. The HTTP contract, the download reporting and the state machine are
-`worker_base`'s; what lives here is only what is true of Laya read through an
-`InferenceSession`.
+beside `onnx_embed.py`, for `onnx_embed.py`'s reason: the `laya_onnx/` folder is
+a worker shell plus a `pyproject.toml`. The HTTP contract, the download
+reporting and the state machine are `worker_base`'s; what lives here is only
+what is true of Laya read through an `InferenceSession` on the CPU provider.
 
 **Not a text model.** See `laya_mlx/worker.py`: a bidirectional encoder with
 three decision heads, a request is a STATE plus typed QUESTIONS, the reply is
@@ -70,26 +67,6 @@ log = logging.getLogger("fused_render.ai.laya")
 #: The loaded agent and the id it came from. One per process.
 _loaded = {}
 
-#: The execution provider this folder promised, or None for the CPU folder.
-#: `laya_onnx_migraphx/worker.py` sets it before `main()`. `InferenceSession`
-#: falls back to the next provider in its list when the first cannot start
-#: (MIGraphX's library missing, an unsupported card), so without this check a
-#: machine that picked the GPU row would quietly serve on the CPU and report a
-#: GPU — the failure `torch_vision.EXPECTED_DEVICE` guards against.
-EXPECTED_PROVIDER = None
-
-#: The device string `/health` publishes per provider.
-_DEVICES = {
-    "CPUExecutionProvider": "cpu",
-    "MIGraphXExecutionProvider": "rocm",
-}
-
-#: Sequence lengths are padded up to a multiple of this under MIGraphX, which
-#: compiles a graph per distinct input shape: bucketing the length bounds how
-#: many shapes a long-running worker ever compiles. The CPU provider runs any
-#: shape at no extra cost, so it pads to the batch's longest only.
-_MIGRAPHX_PAD_TO_MULTIPLE = 64
-
 #: The graph's input names, by the dtype each takes. Cast to what the graph
 #: DECLARES (`_numpy_dtype`) rather than to these, so a re-export with int32 ids
 #: still feeds correctly.
@@ -114,11 +91,8 @@ def download(model_id):
 
     The onnx-community repos also hold the fp32 graph (1.3-1.7 GB) and
     `conversion/` scripts; a bare snapshot would fetch the first and the user
-    has no use for the second. The refusal below fires before a byte moves when
-    this folder promised an execution provider the installed onnxruntime does
-    not register at all.
+    has no use for the second.
     """
-    _check_provider_registered()
     return worker_base.download_snapshot(
         model_id, allow_patterns=list(formats.LAYA_ONNX_FILES))
 
@@ -135,32 +109,6 @@ def _import_onnxruntime():
             "environment failure rather than a problem with this model."
         ) from e
     return onnxruntime
-
-
-def _check_provider_registered():
-    if EXPECTED_PROVIDER is None:
-        return
-    available = _import_onnxruntime().get_available_providers()
-    if EXPECTED_PROVIDER not in available:
-        raise RuntimeError(
-            f"this runner serves on {EXPECTED_PROVIDER}, which the onnxruntime "
-            f"in the runner environment at {sys.prefix} does not offer "
-            f"(it offers {sorted(available)}). That is an environment failure "
-            "rather than a problem with this model.")
-
-
-def _placement():
-    """`(providers, device)`: the chain to open the session on, and the word
-    `/health` publishes for its head.
-
-    The promised accelerator first, then CPU — onnxruntime falls back per
-    operator, so a node MIGraphX has no kernel for runs on the CPU instead of
-    failing the session. The CPU folder asks for CPU alone.
-    """
-    if EXPECTED_PROVIDER is None:
-        return ["CPUExecutionProvider"], "cpu"
-    _check_provider_registered()
-    return [EXPECTED_PROVIDER, "CPUExecutionProvider"], _DEVICES[EXPECTED_PROVIDER]
 
 
 def _numpy_dtype(declared, name):
@@ -234,7 +182,7 @@ def _agent_class():
         """
 
         def __init__(self, session, model_dir, cfg, encoder_cfg, model_id,
-                     *, batch_size=16, pad_to_multiple=None):
+                     *, batch_size=16):
             self.model_id = model_id
             self.model_id_or_path = model_id
             self.subfolder = None
@@ -260,7 +208,7 @@ def _agent_class():
              ) = read_temperatures(self.cfg)
             self.tok = Tokenizer(model_dir)
             self.batch_size = batch_size
-            self.pad_to_multiple = pad_to_multiple
+            self.pad_to_multiple = None
             self._prefix_cache = None
             self.dtype = "float16"
             self.device = None
@@ -308,7 +256,6 @@ def load(model_id, path):
     `laya_mlx.worker.load`'s reason: it is a fact about the checkpoint, the
     same on every request, not a D633 `warnings[]` entry.
     """
-    providers, device = _placement()
     cfg, encoder_cfg = _read_config(path, model_id)
     graph = os.path.join(path, formats.LAYA_ONNX_GRAPH)
     if not os.path.isfile(graph):
@@ -318,30 +265,20 @@ def load(model_id, path):
             f"`download`'s allow_patterns).")
     agent_class = _agent_class()
     onnxruntime = _import_onnxruntime()
-    session = onnxruntime.InferenceSession(graph, providers=providers)
-    served = session.get_providers()
-    if EXPECTED_PROVIDER is not None and (not served or served[0] != EXPECTED_PROVIDER):
-        raise RuntimeError(
-            f"{model_id} opened on {served or 'no provider'} instead of "
-            f"{EXPECTED_PROVIDER}, so it would have served on the CPU. Check "
-            f"that the GPU library the provider needs is installed and loadable "
-            f"(for MIGraphX: ROCm's libmigraphx).")
+    session = onnxruntime.InferenceSession(
+        graph, providers=["CPUExecutionProvider"])
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always", RuntimeWarning)
-        agent = agent_class(
-            session, path, cfg, encoder_cfg, model_id,
-            pad_to_multiple=(_MIGRAPHX_PAD_TO_MULTIPLE
-                             if EXPECTED_PROVIDER == "MIGraphXExecutionProvider"
-                             else None))
+        agent = agent_class(session, path, cfg, encoder_cfg, model_id)
     for w in caught:
         log.info("%s: %s", model_id, w.message)
     _loaded.clear()
     _loaded["agent"] = agent
     _loaded["model_id"] = model_id
-    _loaded["device"] = device
+    _loaded["device"] = "cpu"
     # Published on `/health` — what the AI Models page reads to say which device
     # is serving.
-    worker_base.set_state(device=device)
+    worker_base.set_state(device="cpu")
 
 
 # ---------------------------------------------------------------- predicting

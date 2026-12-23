@@ -1300,7 +1300,6 @@ def _file_format(raw: dict) -> str | None:
 _FORMAT_GATE_FAMILY_TAGS = {
     "laya-mlx": ("laya",),
     "laya-onnx": ("laya",),
-    "laya-onnx-migraphx": ("laya",),
     "mlx-audio-tts": ("qwen3_tts",),
 }
 #: The family tag alone is not enough: upstream's bundle repo
@@ -1312,7 +1311,6 @@ _FORMAT_GATE_FAMILY_TAGS = {
 _FORMAT_GATE_FAMILY_LIBRARY = {
     "laya-mlx": "mlx",
     "laya-onnx": "transformers.js",
-    "laya-onnx-migraphx": "transformers.js",
     "mlx-audio-tts": "mlx-audio",
 }
 
