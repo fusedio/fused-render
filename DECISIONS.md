@@ -6531,11 +6531,13 @@ Amended by D1808.
 
 ## D1808: Ask when risky rates the code a command runs; startup files always ask (2026-12-23)
 Amends D1805, D1806.
+Amended by D1810.
 - **Decision.** A shell command that starts a script (`python x.py`, `./x`), a package script, a make target or a test run is rated with the code it starts, shown to the model in its own untrusted block that is part of the cache key. Test runs show setup files and untracked or uncommitted test files; every file is marked with its git state. Only files inside the folder are read, never credentials. A file that is missing, outside, binary or over 6000 characters asks; so does a script entry that trips a hard rule. Low means the code shown is reversible and project-local. Editing shell startup, autostart, `.local/bin`, git config, `.pth` and cron files always asks (`permission_policy.code_the_command_runs`). A card's badge and summary and the blocked-by-auto line are read with the same code and working folder (`agent._risk_kwargs`).
 - **Why.** Owner: rate what code runs, not the command name. The permission server runs from the host code copy so its policy loads.
 
 ## D1809: A plain `rm` of clean, git-tracked project files is on the safe list (2026-12-23)
 Amends D1805.
+Amended by D1810.
 - **Decision.** `rm` with only `-f`, `-v` or `--` and no other flag skips the model when every operand is a literal path (no glob, `$` or `~`), a regular non-link file inside the folder that git tracks with no staged or unstaged change (`permission_policy._safe_rm`). It must be the whole command, not a chain stage. Recursive `rm` and credential paths still ask by rule; untracked, modified, outside, missing or any git error or timeout falls to the model.
 - **Why.** Deleting a clean tracked file is one `git checkout` from undone, so a model read for it only adds latency.
 ## D1816: A browser tab's site is its own folder on the rail (2026-12-23)
@@ -6543,3 +6545,8 @@ Amends D1742.
 - **Decision.** The app treats a site as a folder; on disk it stays one `.fusedsite` file in its profile. A browser tab lists only the chats whose origin is its site (in its profile), plus the chat attached to the tab; a blank tab or start page has no site. The tab on screen also lists the profile's rows no site claims (drafts, waiting tasks, New task form chats). Two tabs on one site are one place; an inactive tab adds only its own site's chats, faded. The site is the exact host's file, as the server names it. The profile folder's own page still lists the whole profile, and running, blocked or unread chats still show from anywhere (D1734). The Tasks Project filter lists each profile's sites under it. A web chat wears one joined tag, `profile / site`, on every Tasks view and in every chat head.
 - **Why.** Owner, 2026-12-23: "my left rail get unusable and filled with many tasks, if i have even 1 browser tab open"; "consider each domain as folder". A web tab's place was its whole profile folder, so one tab listed every site's chats.
 
+
+## D1810: A delete outside the safe list always asks; shell bodies get the rules; a moved shell is not read (2026-12-23)
+Amends D1808, D1809.
+- **Decision.** `rm`, `unlink`, `shred`, `truncate`, `find -delete`, `git clean -f`, `git rm -f`, `rsync --delete` and a bare `> file` that miss the D1809 safe list ask by rule ("deletes files git can't restore"), never reaching the model, also behind shell keywords, wrappers, `xargs`, `find -exec`, `eval`, `bash -c`. Shell script files, package scripts and make recipe lines get the hard rules and the delete rule, and what they start is followed in turn. Anything the policy cannot see whole asks as unseen: a `cd`, `env -C`, `find -execdir`/`-okdir`, `-C`/`--cwd`/`--prefix`, a wrapper option it does not know, a wrapper name at a local path, an opaque launcher, a package-manager option or sub-command it does not know, a make prerequisite that is not a literal file or rule, a command named by a variable, a shell reading stdin, a load-env or program-starting variable. The Claude CLI keeps each call in the project folder; other hosts forward a call's own folder, which must be inside it. A card decided by a rule still gets the code shown.
+- **Why.** Live runs showed deletes and script bodies reaching the model, and a drifted shell or package hiding the code that would run.
