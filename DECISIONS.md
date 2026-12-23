@@ -5628,6 +5628,7 @@ Amended by D1559.
 Amends D1558.
 Superseded by D1575 ("the last tab never closes").
 Superseded by D1586 ("never shrinks").
+Amended by D1820.
 - **Decision.** Right-click a tab for Pin/Unpin and Close (the app's ContextMenu, rail pin icon outlined/filled). Pinned tabs are an icon-only prefix group, cannot be closed by ×, and keep pages they open in new tabs; Home is pinned by default but unpinnable (no more Home-at-0 special cases; `_pinned=<n>` only when not default). The last tab never closes (no ×; ⌘W falls through to window Close). ⌘W closes the shown tab; a pinned tab needs a second ⌘W within 2.5 s. Scroll arrows float over the strip's ends.
 - **Why.** Owner: "pinned tabs can't be closed and we show only icon"; "by double pressing ⌘W"; "240px is too much ... just have fit name thing and a max width"; menu "consistent with ... the left sidebar"; "for unpin just fill that icon". Existing host URLs keep their meaning. A terminal keeps its own Ctrl+W. Not verified on the packaged app's native Close Window key.
 
@@ -5709,6 +5710,7 @@ Superseded by D1576 ("while the panel is closed" and its Recent/favourite click 
 Superseded by D1586 ("Home is not drawn", the strip's scroll and arrows, pinned bookmarks).
 Superseded by D1588 ("stored false = off" for these flags).
 Superseded by D1589 ("with the flag off ... as on main").
+Amended by D1820.
 - **Decision.** In a host the sidebar is always a rail: Fused mark (Home), page icons, one Recent list of apps and canvases by last open (`railRecents`), every favourite as an icon, Settings. Home is hidden pinned tab 0; every drawn tab can close, landing on Home. + menu: Search, "+ New app", "+ Canvas", then Apps, Canvases, Recent files, Favourites lists, each headed by a search field. While the panel is closed, the right rail's Tasks door becomes "Show the panel". Four feature flags default on unless stored false.
 - **Why.** Owner: "it will always be left rail ... fused icon ... is now our pinned home"; "recency is determined by last open, not switching, not closing tabs"; "it is stable enough".
 
@@ -6569,3 +6571,7 @@ Amends D1682.
 Amends D1742, D1797.
 - **Decision.** `<Profile>/<site>/` holds the site's record in `.fused/site.json`. A chat's home is fixed when it starts: the site's folder, or the profile's on a start, search or sign-in page or before the site's first visit is recorded; no chat moves later. A browser tab's place is that folder, so the rail, Recent chats, tags, Tasks filter, ← and Archive follow the plain folder rules; a tab also lists its attached chat. In the file list it is a folder, opened by a click; "Open site" is in its menu, and links that mean the site say `?_site=1`. Old `.fusedsite` files become folders by themselves; their chats' transcripts follow once not running, listed first in `.fused/migration-<date>.json`, each moved, absent, or waiting and asked again (`claude_session_move.move_session`). A person's own folder is never taken.
 - **Why.** Owner, 2026-12-23: "make the .fusedsite rather a folder than a file, so we can make it consistent"; "the domain would be folder". One tab listed every site's chats.
+## D1820: ⌘W is File → Close Tab, never the window while tabs stand; ⌘⇧W closes the window (2026-12-23)
+Amends D1559, D1575.
+- **Decision.** The File menu's ⌘W is Close Tab, sent to the key window's host page (`window_policy.host_close_script`), which presses its own ⌘W; Close Window moves to ⌘⇧W. The page hands the press back only on Home alone, and never while the address lists more than one tab. Repeats of a held ⌘W do nothing. Windows with no strip (an app's run window, a popup, a panel) close as before.
+- **Why.** Owner: "cmd+w should never close a multi tab render app similar to chrome". Only the shell's own documents heard ⌘W; with the keyboard in an app's page nested in a tab, or on a repeat, it fell to the menu's Close Window and took every tab. Rejected: a key hook in `runtime.js`, which misses plain HTML pages and a window with nothing focused.

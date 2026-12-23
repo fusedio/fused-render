@@ -417,6 +417,8 @@ class _Win:
         # Browser tabs (SPEC §58): the window's controller and its GTK half.
         self.tabs = None
         self.browser = None
+        # The time of the Ctrl+W press now held down, or None (WS-6).
+        self.close_key: int | None = None
 
 
 # How long `run_on_main` (set_enabled, quit) waits for the GTK thread. Strictly
@@ -574,6 +576,8 @@ class GtkBackend:
         window.connect("delete-event", lambda _w, _e: self.save_frame(win) and False)
         window.connect("destroy", lambda _w: self._on_window_destroyed(win))
         window.connect("key-press-event", lambda _w, e: self._on_key(win, e))
+        window.connect("key-release-event", lambda _w, e: self._on_key_up(win, e))
+        window.connect("focus-out-event", lambda _w, _e: self._on_key_up(win))
         window.connect_after("key-press-event", lambda _w, e: self._on_key_after(win, e))
         view.connect("button-press-event", lambda _v, e: self._on_button(win, e))
         view.load_uri(url)
@@ -628,10 +632,14 @@ class GtkBackend:
     def _on_key(self, win: _Win, event) -> bool:
         Gdk = self.tk.Gdk
         tabs = win.tabs
+        closing = self._is_close_key(event)
+        if closing and win.close_key is None:
+            win.close_key = event.time
+        held = closing and self._close_key_held(win, event)
         if tabs is not None and tabs.enabled:
             # The shell's own combos (Ctrl+T, Ctrl+W, Ctrl+L, the search key)
             # are taken before a web page that has the keyboard sees them.
-            if tabs.takes_key(browser_gtk.combo_of_event(self.tk, event)):
+            if tabs.takes_key(browser_gtk.combo_of_event(self.tk, event), repeat=held):
                 return True
         ctrl = bool(event.state & Gdk.ModifierType.CONTROL_MASK)
         alt = bool(event.state & Gdk.ModifierType.MOD1_MASK)
@@ -646,24 +654,64 @@ class GtkBackend:
             view.go_back()
         elif alt and key == Gdk.KEY_Right:
             view.go_forward()
-        elif ctrl and key == Gdk.KEY_w and not (tabs is not None and tabs.enabled):
+        elif closing and not (tabs is not None and tabs.enabled):
             # With browser tabs on, Ctrl+W is the shell's (close the tab; with
-            # one tab left the shell closes the window).
-            win.window.close()
+            # one tab left the shell closes the window). Off, it is the page's
+            # while the window has a strip of tabs (SPEC §56 WS-6), and what
+            # the page leaves comes back in `_on_key_after`.
+            if window_policy.lists_tabs(win.view.get_uri()):
+                return False
+            # Still held down from the press that closed the last tab: that
+            # press was for the tab, not the window.
+            if not held:
+                win.window.close()
         else:
             return False
         return True
 
-    def _on_key_after(self, win: _Win, event) -> bool:
-        """Keys the focused page did not use: Ctrl+ / Ctrl− zoom the web page
-        that has the keyboard (BT-12)."""
-        tabs = win.tabs
-        if tabs is None or not tabs.enabled:
+    def _is_close_key(self, event) -> bool:
+        """Ctrl+W: by what it types (Caps Lock too), or by the physical key on
+        a layout that types no Latin letters (evdev/X11 keycode 25)."""
+        Gdk = self.tk.Gdk
+        mods = Gdk.ModifierType
+        if not event.state & mods.CONTROL_MASK or event.state & (mods.SHIFT_MASK | mods.MOD1_MASK):
             return False
+        if event.keyval in (Gdk.KEY_w, Gdk.KEY_W):
+            return True
+        return event.keyval > 127 and event.hardware_keycode == 25
+
+    def _close_key_held(self, win: _Win, event) -> bool:
+        """An auto-repeat of the held Ctrl+W. The page hands an unused press
+        back as the same event, its time unchanged: not a repeat."""
+        return win.close_key is not None and event.time != win.close_key
+
+    def _on_key_up(self, win: _Win, event=None) -> bool:
+        """W let go, or the window left (its release goes elsewhere): the next
+        Ctrl+W is a new press."""
+        if (event is None or event.keyval in (self.tk.Gdk.KEY_w, self.tk.Gdk.KEY_W)
+                or event.hardware_keycode == 25):
+            win.close_key = None
+        return False
+
+    def _on_key_after(self, win: _Win, event) -> bool:
+        """Keys the focused page did not use: Ctrl+W (an app's own page in a
+        tab had the keyboard) asks the shell to close its shown tab (WS-6);
+        Ctrl+ / Ctrl− zoom the web page that has the keyboard (BT-12)."""
         Gdk = self.tk.Gdk
         if not event.state & Gdk.ModifierType.CONTROL_MASK:
             return False
         key = event.keyval
+        if self._is_close_key(event):
+            if self._close_key_held(win, event):
+                return True  # one press, one tab
+            if window_policy.lists_tabs(win.view.get_uri()):
+                win.browser.emit(window_policy.host_close_script())
+            else:  # Home alone, browser tabs on: `_on_key` left it to the page
+                win.window.close()
+            return True
+        tabs = win.tabs
+        if tabs is None or not tabs.enabled:
+            return False
         if key in (Gdk.KEY_plus, Gdk.KEY_equal, Gdk.KEY_KP_Add):
             return tabs.zoom_keyboard_view(1)
         if key in (Gdk.KEY_minus, Gdk.KEY_KP_Subtract):

@@ -13688,7 +13688,11 @@ off side.
   tab shows its right neighbour, else its left — Home when it was the last.
   ⌘W while Home is the page does nothing while the strip has tabs (one press
   must not close the window and every tab with it); with Home the only tab,
-  ⌘W is the window's own Close.
+  ⌘W is the window's own Close. In the macOS app ⌘W is File → Close Tab and
+  ⌘⇧W File → Close Window (D1820). In every desktop window a ⌘W no document
+  of the page took (an app's own page in a tab has the keyboard, nothing has)
+  asks the host the same, a strip still booting holds it, and a held-down ⌘W
+  is one press. An app's own run window has no tabs: ⌘W closes it.
 - **WS-7 A pinned tab stays on its page.** A pinned tab's frame (Home's
   always) never leaves its page: a hop from it to any other page — a
   subfolder and a section's other tab too, which an unpinned tab keeps

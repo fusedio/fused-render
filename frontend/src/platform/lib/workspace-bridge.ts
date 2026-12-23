@@ -8,7 +8,7 @@
 // (router.ts WS_ROLE's climbs, the runtime's params climb) always see it.
 import { useEffect, useRef, useState } from "react";
 import { IS_EMBED, IS_NATIVE_WINDOW, WS_ROLE, installNavSink, viewUrlForFsPath, type NavCall, type WsRole } from "./router";
-import { isMac, isMod } from "./platform";
+import { isCloseTabChord, isMac, isMod } from "./platform";
 import { followSearchHotkey, installSearchKey, SEARCH_REREAD_EVENT, type SearchChord } from "./search-key";
 import { isNewTabModClick, type NewTabClickGesture } from "./new-tab-gesture";
 import { parseBrowserNativeEvent, type BrowserCommand, type BrowserNativeEvent } from "./browser-native";
@@ -545,18 +545,21 @@ export function installWorkspaceNewTabKey(): void {
  *  itself, in capture, as ⌘T does. A pinned tab asks for a second press; on
  *  Home (it never closes) the press is swallowed while the strip has tabs,
  *  and only on Home alone, or with no host layout, does the chord fall
- *  through untouched, to the window's own Close. Nothing outside a
- *  workspace. */
+ *  through untouched, to the window's own Close. A held-down ⌘W is one press:
+ *  its repeats are swallowed, never left to the window's Close. Nothing
+ *  outside a workspace. A document that never hears this (an app's own page
+ *  nested in a tab) is covered by the native menu's ⌘W, which asks the host
+ *  (`onNativeWorkspaceClose`). */
 export function installWorkspaceCloseTabKey(): void {
   if (typeof document === "undefined" || (!hostOn && WS_ROLE === null)) return;
   document.addEventListener(
     "keydown",
     (e) => {
-      if (e.isComposing || e.repeat || e.shiftKey || e.altKey || !isMod(e) || e.key.toLowerCase() !== "w") return;
+      if (e.isComposing || !isCloseTabChord(e)) return;
       // A terminal's own Ctrl+W (delete the word before the cursor, off Mac)
       // stays the terminal's.
       if (!e.metaKey && e.target instanceof Element && e.target.closest(".xterm")) return;
-      if (workspaceHost()?.closeShownTab?.() !== true) return;
+      if (!e.repeat && workspaceHost()?.closeShownTab?.() !== true) return;
       e.preventDefault();
       e.stopPropagation();
     },
@@ -903,6 +906,22 @@ export function onNativeWorkspaceReopen(e: Event): void {
   if (!api?.reopenClosed) return;
   e.preventDefault();
   api.reopenClosed();
+}
+
+/** The event the native shell dispatches on a host window's top document for
+ *  File → Close Tab: the item clicked, or a ⌘W no document of the page took
+ *  (fused_render `window_policy.host_close_script`, §56 WS-6). Handled when a
+ *  tab closed or the press was held; unhandled, the window closes. */
+export const WS_NATIVE_CLOSE_EVENT = "fused:ws-native-close";
+
+/** The host's `WS_NATIVE_CLOSE_EVENT` listener (main.tsx, from boot on): ⌘W
+ *  pressed again on this document, so whatever takes it there does (the
+ *  settings modal over the page closes first), as a web view's own keys are
+ *  (`browser-host` onKey). */
+export function onNativeWorkspaceClose(e: Event): void {
+  const press = new KeyboardEvent("keydown", { key: "w", code: "KeyW", metaKey: isMac, ctrlKey: !isMac, bubbles: true, cancelable: true });
+  document.dispatchEvent(press);
+  if (press.defaultPrevented) e.preventDefault();
 }
 
 function nativeHandler(): { postMessage(m: string): void } | null {

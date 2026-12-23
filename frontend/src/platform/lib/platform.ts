@@ -58,6 +58,14 @@ export function isMod(e: ModifierEvent): boolean {
   return isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
 }
 
+/** IS THIS PRESS ⌘W? By what it types, as Chrome has it (a Dvorak W is ⌘W); a
+ *  layout that types no Latin letters (Cyrillic, Greek) by the physical key,
+ *  as the native menu reads it. */
+export function isCloseTabChord(e: { key: string; code: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean; shiftKey: boolean }): boolean {
+  if (!isMod(e) || e.shiftKey || e.altKey) return false;
+  return e.key.toLowerCase() === "w" || (e.code === "KeyW" && e.key.length === 1 && e.key.charCodeAt(0) > 127);
+}
+
 /**
  * ONE CHORD, SPELLED THE WAY THE PLATFORM SPELLS CHORDS — ⌘↩ on macOS, Ctrl+Enter
  * off it. The rule `shortcuts.ts` documents ("⌘C on macOS vs Ctrl+C on
