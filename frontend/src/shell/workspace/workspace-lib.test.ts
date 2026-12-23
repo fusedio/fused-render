@@ -34,6 +34,7 @@ import {
   panelLayout,
   normalizeOpenUrl,
   pageUrlOf,
+  hostStateWithWebTab,
   hostUrlWithWebTab,
   parseHostUrl,
   isTabsListUrl,
@@ -102,6 +103,11 @@ describe("hostUrlWithWebTab (Browser switched on, D1818)", () => {
     const next = hostUrlWithWebTab(url)!;
     expect(parseHostUrl(next)).toEqual({ tabs: ["/home", "/tasks", startPageUrl()], active: 2, right: "chat:abc", pinned: 2 });
     expect(hostUrlWithWebTab(next)).toBeNull();
+    const state = { idx: 3, wsActive: 1, wsIds: ["a", "b"], wsTitles: ["", "Tasks"], wsPlaces: [null, null], wsPins: [null, null] };
+    expect(hostStateWithWebTab(state, url)).toEqual({
+      idx: 3, wsActive: 2, wsIds: ["a", "b", expect.any(String)], wsTitles: ["", "Tasks", ""], wsPlaces: [null, null, null], wsPins: [null, null, null],
+    });
+    expect(hostStateWithWebTab(null, url)).toBeNull();
     expect(hostUrlWithWebTab(url, ["/bots", browserPageUrl("https://a.com/")])).toBeNull();
   });
 });

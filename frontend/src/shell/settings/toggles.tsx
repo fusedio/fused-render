@@ -67,7 +67,7 @@ import {
   AlertDialogTitle,
 } from "@platform/shadcn/ui/alert-dialog";
 import { openProfileDialog } from "../workspace/browser/ProfileDialogs";
-import { hostUrlWithWebTab } from "../workspace/workspace-lib";
+import { hostStateWithWebTab, hostUrlWithWebTab } from "../workspace/workspace-lib";
 import { PERMISSION_LABELS } from "@apps/claude/protocol/summaries";
 import { PrefToggleRow, SettingRow, SettingSelect, usePrefWrite, type PrefControlProps } from "./SettingRow";
 
@@ -293,8 +293,9 @@ export function CanvasesControl({ prefs, onChange }: PrefControlProps) {
 function showFirstWebTab(pins: readonly string[] | undefined): void {
   try {
     const top = (window.top ?? window) as Window & { webkit?: { messageHandlers?: unknown } };
-    const url = top.webkit?.messageHandlers ? hostUrlWithWebTab(top.location.pathname + top.location.search, pins) : null;
-    if (url) top.history.replaceState(null, "", url);
+    const here = top.location.pathname + top.location.search;
+    const url = top.webkit?.messageHandlers ? hostUrlWithWebTab(here, pins) : null;
+    if (url) top.history.replaceState(hostStateWithWebTab(top.history.state, here), "", url);
   } catch {
     /* no window to show it in: the switch is on all the same */
   }

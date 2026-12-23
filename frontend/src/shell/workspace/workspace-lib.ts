@@ -981,6 +981,23 @@ export function hostUrlWithWebTab(hostUrl: string, pins: readonly string[] = [])
   return buildHostUrl([...p.tabs, startPageUrl()], p.tabs.length, p.right, p.pinned);
 }
 
+/** …and the entry's state for it (WorkspaceHost `HistoryWsState`): each tab's
+ *  id, title, place and pin kept, one seat more for the new tab, shown. Null
+ *  when the state is not of `hostUrl`'s own tabs. */
+export function hostStateWithWebTab(state: unknown, hostUrl: string): Record<string, unknown> | null {
+  const p = parseHostUrl(hostUrl);
+  if (p.reordered || !state || typeof state !== "object") return null;
+  const count = p.tabs.length;
+  const was = state as Record<string, unknown>;
+  const next: Record<string, unknown> = { ...was, wsActive: count };
+  for (const [key, seat] of [["wsIds", `tb${Date.now().toString(36)}`], ["wsTitles", ""], ["wsPlaces", null], ["wsPins", null]] as const) {
+    const list = was[key];
+    if (Array.isArray(list) && list.length === count) next[key] = [...list, seat];
+    else delete next[key];
+  }
+  return next;
+}
+
 /** A desk row as `deskOpenStamp` reads it (the current-apps table's). */
 export interface DeskRowRef {
   path: string;
