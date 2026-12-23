@@ -6509,14 +6509,21 @@ Amends D1801.
 - **Why.** Owner, 2026-12-23: "hide all the issues that happen when we turn off the browser flag". Each feature gated its own drawing, so reads, history writes, search and the expert leaked.
 ## D1804: Ask when risky: an approval mode that cards only what the rules or the model call risky (2026-12-23)
 Amends D1409.
+Amended by D1807.
 - **Decision.** Two modes, `risky` (cards only high-severity and hard-rule calls) and `riskyStrict` (cards medium too), offered on every backend. The CLI runs in `default`, so every call reaches one shared policy (`permission_policy.decide`): hard always-ask rules, then a deterministic safe list, then the severity read against the threshold. Anything unreadable, slow or unmapped parks a card, never an allow. Auto-approved calls are filed as an already-decided pair shown as a note on the tool chip, not a card.
 - **Why.** Owner brief: ask when risky, show how risky. A per-call gate file (not a spawn-time env var) because the session host outlives picker changes; two mode ids keep the mode one persisted string.
 
 ## D1805: The risk read is severity first, then summary, and rates by consequence (2026-12-23)
 Amends D1409.
+Amended by D1807.
 - **Decision.** Severity and summary are two model calls with separate caches, so the card shows severity as soon as it is known. Low is reversible and project-local; medium is a new dependency, arbitrary download, background process or outside write; high is unchanged. A call too long to read whole is refused (asks).
 - **Why.** The pill gated on the slower summary, and an unread tail of a long input could hold the dangerous part.
 
 ## D1806: The "Blocked by auto mode" line carries the same risk read (2026-12-23)
 - **Decision.** The blocked line in Auto fetches the severity and summary lazily and shows the pill as a card does; Allow retries the call itself.
 - **Why.** Owner brief: make the auto-mode refusal as informative as the approval card.
+
+## D1807: Ask when risky rates the code a command runs; startup files always ask (2026-12-23)
+Amends D1804, D1805.
+- **Decision.** A shell command that starts a script (`python x.py`, `./x`), a package script, a make target or a test run is rated with the code it starts, shown to the model in its own untrusted block that is part of the cache key. Test runs show setup files and untracked or uncommitted test files; every file is marked with its git state. Only files inside the folder are read, never credentials. A file that is missing, outside, binary or over 6000 characters asks; so does a script entry that trips a hard rule. Low means the code shown is reversible and project-local. Editing shell startup, autostart, `.local/bin`, git config, `.pth` and cron files always asks (`permission_policy.code_the_command_runs`).
+- **Why.** Owner: rate what code runs, not the command name. The permission server runs from the host code copy so its policy loads.
