@@ -842,3 +842,66 @@ def test_chrome_is_spawned_never_forked_in_a_session_of_its_own(left, monkeypatc
     monkeypatch.setattr(bc.sys, "platform", "darwin")
     bc._command_lines()
     assert ran == ["/some/chrome", "/bin/ps"]
+
+
+def test_a_reloaded_window_goes_on_with_its_pages(rig):
+    """R5-4: Back, the zoom and the page itself outlive the window's document."""
+    host, second = rig.host, "c" * 32
+    rig.sync("w1")
+    rig.came("T1")
+    rig.cdp.answers["Page.getNavigationHistory"] = {"currentIndex": 1, "entries": [{"id": 1, "url": "https://a.example/"}, {"id": 2, "url": WEB, "title": "E"}]}
+    rig.event("T1", "Page.frameNavigated", frame={"id": "T1", "url": WEB})
+    rig.event("T1", "Page.frameStoppedLoading", frameId="T1")
+    rig.send(op="nav", id="w1", do="zoom_in")
+    page = host.page_of("w1")
+    host.close_window(TOKEN)
+    host.loop.run()
+    assert not page.gone and not page.shown
+    events: list[dict] = []
+    host.open_window(second, 1777, events.append, lambda: None)
+
+    def say(body):
+        host.window_message(second, json.dumps(body, separators=(",", ":")))
+        host.loop.run()
+
+    say({"op": "adopt", "from": TOKEN})  # before the hello: nothing
+    assert TOKEN in host.parked
+    say({"op": "hello", "v": 1, "keys": []})
+    say({"op": "adopt", "from": "d" * 32})
+    assert TOKEN in host.parked  # only its own token
+    say({"op": "adopt", "from": TOKEN})
+    say({"op": "adopt", "views": {"n1": "w1", "n2": "nobody"}})
+    say({"op": "sync", "dpr": 1, "views": [{"id": "n1", "url": WEB, "rect": [0, 0, 500, 400]}]})
+    assert host.page_of("n1", second) is page and rig.cdp.made == 1 and page.zoom == 1.1 and page.shown
+    state = [e for e in events if e["type"] == "state"][-1]
+    assert (state["id"], state["url"], state["title"], state["back"], state["loading"]) == ("n1", WEB, "E", True, False)
+    rig.event("T1", "Page.navigatedWithinDocument", frameId="T1", url=WEB + "#x")
+    assert events[-1]["id"] == "n1"
+
+
+def test_pages_nobody_came_back_for_are_closed(rig):
+    rig.sync("w1", "w2")
+    rig.came("T1")
+    rig.came("T2")
+    rig.host.loop.later.clear()
+    rig.host.close_window(TOKEN)
+    rig.host.loop.run()
+    assert not rig.cdp.of("Target.closeTarget")
+    for fn in list(rig.host.loop.later):
+        fn()
+    assert {p["targetId"] for p in rig.cdp.of("Target.closeTarget")} == {"T1", "T2"} and not rig.host.parked
+
+
+def test_a_chrome_that_cannot_start_says_why(home, monkeypatch, rig):
+    """S2."""
+    rig.sync("w1")
+    rig.came("T1")
+    rig.chrome.cdp = None
+    rig.chrome.proc = FakeProc(up=False)
+    for setup, why in ((lambda: None, bc.NOT_STARTED),
+                       (lambda: setattr(rig.chrome.proc, "quit", lambda sure=False: False), bc.STILL_HELD),
+                       (lambda: monkeypatch.setattr(bc.bots_browser, "found_chrome", lambda: None), bc.NO_CHROME)):
+        setup()
+        rig.chrome._boot()
+        rig.host.loop.run()
+        assert {"type": "fail", "id": "w1", "url": WEB, "code": -2, "text": why} in rig.events

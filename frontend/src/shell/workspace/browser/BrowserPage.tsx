@@ -71,6 +71,7 @@ import {
   keptOf,
   normalizeAddress,
   profileOf,
+  sameStartPage,
   STAND_IN_BLANK_CLASS,
   STAND_IN_SRCDOC,
   WEB_SEARCH_PREFIX,
@@ -308,6 +309,10 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
   // click that brought the keyboard back is a click from outside.
   const fieldFocus = useRef(false);
   const refocus = useRef(false);
+  // The field's text as it lost the keyboard: another one on the window's
+  // return is the page's new address, and is selected whole, so that typing
+  // replaces it (never joins its end).
+  const leftWith = useRef<string | null>(null);
   // A press on the field under way, and whether its release selects it all.
   const fieldPress = useRef(false);
   const selectOnRelease = useRef(false);
@@ -393,7 +398,8 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
         if (startRef.current) {
           const sl = startLoad.current;
           if (sl.at !== null) {
-            if (e.url !== sl.at) endStart();
+            if (sameStartPage(e.url, sl.at)) sl.at = e.url;
+            else endStart();
           } else if (e.loading) sl.loading = true;
           else if (sl.loading || e.url === boot.url) sl.at = e.url;
           else endStart();
@@ -1035,7 +1041,11 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
   const onFieldFocus = (e: FocusEvent<HTMLInputElement>) => {
     if (api) omni.focus(atRest);
     else setDraft(atRest);
-    if (refocus.current && !fieldPress.current) return;
+    if (refocus.current && !fieldPress.current) {
+      const now = e.currentTarget.value;
+      if (now === atRest && leftWith.current !== null && leftWith.current !== now) e.currentTarget.select();
+      return;
+    }
     fieldFocus.current = true;
     if (!fieldPress.current) e.currentTarget.select();
   };
@@ -1199,8 +1209,9 @@ export default function BrowserPage({ home = null }: { home?: string | null }) {
             selectOnRelease.current = false;
             e.currentTarget.select();
           }}
-          onBlur={() => {
+          onBlur={(e) => {
             fieldFocus.current = false;
+            leftWith.current = e.currentTarget.value;
             if (api) omni.blur();
             else setDraft(null);
           }}

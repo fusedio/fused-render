@@ -23,6 +23,7 @@ import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useSta
 import { BTN, CDP_MODS, heldButton, keyAction, nextDown, type KeyAction, type LastDown } from "@apps/bots/lib/live";
 import { CTX_PROBE, HIT_PROBE, SEL_TEXT_PROBE, SET_VALUE } from "@apps/bots/lib/live-probes";
 import { TOKEN_PROTOCOL, type ChromeStreamAt } from "@platform/lib/browser-chrome";
+import { displayName } from "@platform/lib/flavor";
 import { isMac } from "@platform/lib/platform";
 import { cn } from "@platform/lib/utils";
 import { Button } from "@platform/shadcn/ui/button";
@@ -40,6 +41,9 @@ const CURSOR_MS = 80;
  *  Copy button may fetch first). */
 const COPY_LOOKS_MS = [120, 500, 1200];
 const SAVED_MS = 5000;
+/** How long the stream may be gone before the tab says so (a reconnect takes
+ *  less). */
+const AWAY_MS = 1500;
 const CURSOR_PROBE = (x: number, y: number) => `(() => { const el = document.elementFromPoint(${x}, ${y}); if (!el) return "default";
   const c = getComputedStyle(el).cursor; if (c !== "auto") return /^[a-z-]+$/.test(c) ? c : c.split(",").pop().trim();
   if (/^(INPUT|TEXTAREA)$/.test(el.tagName)) return "text";
@@ -183,6 +187,9 @@ export const ChromeStream = forwardRef<ChromeStreamHandle, Props>(function Chrom
   const [picker, setPicker] = useState<Picker | null>(null);
   const [asks, setAsks] = useState<PageAsk[]>([]);
   const [saved, setSaved] = useState<string | null>(null);
+  // The stream ended and has not come back: the picture is an old one, and says so.
+  const [away, setAway] = useState(false);
+  const awayTimer = useRef(0);
   const live = useRef({ onNav, canBack, canForward });
   live.current = { onNav, canBack, canForward };
 
@@ -212,6 +219,8 @@ export const ChromeStream = forwardRef<ChromeStreamHandle, Props>(function Chrom
               canvas.style.height = `${f.head.h * f.head.z}px`;
               canvas.getContext("2d", { alpha: false })?.drawImage(pic, 0, 0);
               head.current = f.head;
+              window.clearTimeout(awayTimer.current);
+              setAway(false);
             }
             pic.close();
           } catch {
@@ -229,6 +238,8 @@ export const ChromeStream = forwardRef<ChromeStreamHandle, Props>(function Chrom
           setAsks([]);
           setMenu(null);
           setPicker(null);
+          window.clearTimeout(awayTimer.current);
+          awayTimer.current = window.setTimeout(() => setAway(true), AWAY_MS);
         } else if (m.t === "download") setSaved(m.ok ? `Saved ${String(m.name)} to Downloads` : `Couldn't download ${String(m.name)}`);
         else if (m.t === "event") onPageEvent.current(String(m.m), m.p as Record<string, unknown>);
       },
@@ -236,6 +247,7 @@ export const ChromeStream = forwardRef<ChromeStreamHandle, Props>(function Chrom
     link.current = l;
     return () => {
       link.current = null;
+      window.clearTimeout(awayTimer.current);
       l.close();
     };
   }, []);
@@ -635,6 +647,14 @@ export const ChromeStream = forwardRef<ChromeStreamHandle, Props>(function Chrom
       {saved && (
         <div className="browser-stream-saved" role="status">
           {saved}
+        </div>
+      )}
+      {away && (
+        <div className="browser-stream-away" role="status">
+          <div className="browser-note">
+            <div className="browser-note-title">Not connected to {displayName()}</div>
+            <div className="browser-note-line">This page comes back when it is running again.</div>
+          </div>
         </div>
       )}
       {ask && !(ask.kind === "files" && asked !== "dialog") && <AskDialog key={ask.key + (ask.text ?? "")} ask={ask} onAnswer={(more) => answer(ask, more)} onFiles={() => pickFiles(ask)} />}

@@ -85,7 +85,7 @@ from fused_render import window_policy
 from fused_render.bots import browser as bots_browser
 from fused_render.shell import browser_profiles as profiles
 from fused_render.shell import prefs, storage
-from fused_render.supervisor._linux.browser_tabs import ICON_REPORTS, BrowserTabs
+from fused_render.supervisor._linux.browser_tabs import ADOPT_TTL_S, ICON_REPORTS, BrowserTabs
 
 logger = logging.getLogger(__name__)
 
@@ -117,10 +117,20 @@ MAX_CDP = 48 * 1024 * 1024
 MAX_TELL = 8 * 1024 * 1024
 #: Questions of one tab waiting for the person at once.
 MAX_ASKS = 8
+#: A window that went (its page was reloaded, its socket dropped) leaves its
+#: tabs' pages alive this long for the one that comes in its place…
+PARK_S = 10.0
+#: …and those of tabs not shown there yet, which are drawn when they are, this
+#: long after it came.
+LEFT_S = 600.0
 #: How long the end of one Chrome is waited for: asked, asked again, ended.
 STOP_WAIT_S = 30.0
 #: A target nobody claims is a page paused for ever: closed after this long.
 UNCLAIMED_S = 5.0
+#: Why no Chrome came up, where the page would be.
+NO_CHROME = "No Chrome, Chromium, Edge or Brave was found on this computer"
+NOT_STARTED = "The browser could not be started"
+STILL_HELD = "An earlier browser of this profile is still running and could not be ended"
 TOO_BIG = "the answer is too big"
 OWN_PAGE = "This app's own pages can't be shown in a web tab"
 TOKEN_RE = re.compile(r"[0-9a-f]{32}")
@@ -890,9 +900,17 @@ class Page:
         if want == self.applied:
             return
         self.applied = want
+
+        def reshaped(_result, _error) -> None:
+            # A page that has nothing to redraw may never send a frame of its
+            # new size (measured, Chrome 159, most resizes): asked for anew,
+            # the stream begins with one.
+            if self.casting and self.applied == want:
+                self._cast()
+
         self.call("Emulation.setDeviceMetricsOverride", {
             "width": max(1, round(self.size[0] / self.zoom)), "height": max(1, round(self.size[1] / self.zoom)),
-            "deviceScaleFactor": self.tabs.dpr * self.zoom, "mobile": False})
+            "deviceScaleFactor": self.tabs.dpr * self.zoom, "mobile": False}, reshaped)
 
     def set_zoom(self, step: int) -> bool:
         at = min(range(len(ZOOMS)), key=lambda i: abs(ZOOMS[i] - self.zoom)) + step
@@ -1344,20 +1362,25 @@ class ProfileChrome:
             threading.Thread(target=self._boot, name="chrome-tabs-start", daemon=True).start()
 
     def _boot(self) -> None:
+        why = NOT_STARTED
         try:
             # `stop_chrome` says `stopped` and then waits for this lock: a start
             # it is too late for is seen by it, one it is not never happens.
             with self.proc.lock:
                 if self.stopped:
                     raise RuntimeError("stopped meanwhile")
+                if not bots_browser.found_chrome():
+                    why = NO_CHROME
+                    raise RuntimeError(why)
                 if not self.proc.quit():  # left by a server that was killed
+                    why = STILL_HELD
                     raise RuntimeError("another Chrome still holds this profile")
                 sess = self.proc.start()
             url = bots_browser._http(sess["port"], "/json/version")["webSocketDebuggerUrl"]
             cdp = Cdp(url, self.host.loop, self._event, self._frame, self._lost)
         except Exception as e:  # noqa: BLE001
             logger.warning("browser tabs: Chrome did not start: %s", e)
-            self.host.loop.post(self._failed)
+            self.host.loop.post(lambda: self._failed(why))
             return
         self.host.loop.post(lambda: self._up(cdp))
 
@@ -1381,13 +1404,15 @@ class ProfileChrome:
         for fn in todo:
             fn()
 
-    def _failed(self) -> None:
+    def _failed(self, why: str) -> None:
+        """No Chrome came up: every tab that waits for it says why."""
         self._starting = False
         self._queue = []
         for page in list(self.pages):
             page.loading = page.creating = False
             page.crashed = True
-            page.tabs.view_crashed(page.vid)
+            page.tabs.view_failed(page.vid, -2, page.url, why)
+            page.tabs.view_changed(page.vid)
 
     def _lost(self) -> None:
         """Chrome went away under its tabs (or we stopped it)."""
@@ -1558,9 +1583,58 @@ class ChromeTabs(BrowserTabs):
 
     def __init__(self, host: "Host", token: str, send) -> None:
         super().__init__(ChromeBackend(host, self), port=host.port, allowed=available)
+        self.host = host
         self.token, self.send, self.dpr = token, send, 1.0
         self._fresh = False
         self._counted: dict[str, tuple[int, str]] = {}
+        #: Pages of the window this one came in place of, by their view id
+        #: there, waiting for their tab to be drawn here (`_adopt`).
+        self.left: dict[str, object] = {}
+
+    # -- a reload of the window (BT-38): the pages are kept, and drawn again
+
+    def park(self) -> None:
+        for entry in self._views.values():
+            entry.shown = False
+            entry.handle.hide()
+
+    def _adopt(self, msg: dict) -> None:
+        """``from``: the token of the window this one replaces, whose pages are
+        now this one's. ``views``: {a view of this window: the view it was
+        there}. Only who knows that token, 128 bits of the old document's, can
+        ask; a view that is not among them is made anew by the next sync."""
+        old = msg.get("from")
+        gone = self.host.parked.pop(old, None) if isinstance(old, str) else None
+        if gone is not None and gone is not self:
+            self.left.update(gone.left)
+            self.left.update(gone._views)
+            gone.left, gone._views = {}, {}
+            for entry in self.left.values():
+                entry.handle.tabs = self
+            self.host.loop.after(LEFT_S, self.drop_left)
+        views = msg.get("views")
+        for vid, was in list(views.items())[:bp.MAX_VIEWS] if isinstance(views, dict) else ():
+            if not bp._ID.match(vid) or vid in self._views or not isinstance(was, str):
+                continue
+            entry = self.left.pop(was, None)
+            if entry is None:
+                continue
+            page = entry.handle
+            entry.id = page.vid = vid
+            entry.deadline = self._now() + ADOPT_TTL_S  # the next sync shows it, and is told all about it
+            self._views[vid] = entry
+            self._counted[vid] = (page.docs, page.url)
+            if bp.is_native_id(vid):
+                self._popup_seq = max(self._popup_seq, int(vid[1:]))
+
+    def drop_left(self) -> None:
+        left, self.left = self.left, {}
+        for entry in left.values():
+            entry.handle.close()
+
+    def close_all(self) -> None:
+        super().close_all()
+        self.drop_left()
 
     def tell_again(self, vid: str) -> None:
         """The next `state` of ``vid`` goes out even if it says what the last
@@ -1596,6 +1670,10 @@ class ChromeTabs(BrowserTabs):
         super()._close(vid)
 
     def message(self, body) -> None:
+        if isinstance(body, str) and body.startswith('{"op":"adopt"') and len(body) <= bp.MAX_BODY:
+            if self.enabled:
+                self._adopt(json.loads(body))
+            return
         super().message(body)
         if isinstance(body, str) and '"hello"' in body[:40]:
             self._fresh = self.enabled
@@ -1740,6 +1818,7 @@ class Host:
         self.scale = 1.0
         self.windows: dict[str, ChromeTabs] = {}
         self.closers: dict[str, object] = {}
+        self.parked: dict[str, ChromeTabs] = {}  # windows just gone (`PARK_S`)
         self.viewers: dict[tuple[str, str], tuple[Viewer, ...]] = {}
         self.chromes: dict[str, ProfileChrome] = {}
         self._procs: dict[str, TabsProcess] = {}
@@ -1788,7 +1867,17 @@ class Host:
         self.closers.pop(token, None)
         tabs = self.windows.pop(token, None)
         if tabs is not None:
-            self.loop.post(tabs.host_gone)
+            self.loop.post(lambda: self._park(token, tabs))
+
+    def _park(self, token: str, tabs: ChromeTabs) -> None:
+        tabs.park()
+        self.parked[token] = tabs
+        self.loop.after(PARK_S, lambda: self._let_go(token))
+
+    def _let_go(self, token: str) -> None:
+        tabs = self.parked.pop(token, None)
+        if tabs is not None:
+            tabs.host_gone()
 
     # -- viewers
 
@@ -1924,6 +2013,7 @@ class Host:
                 close()
             except Exception:  # noqa: BLE001 — its loop is gone with the server
                 pass
+        self.loop.post(lambda: [self._let_go(token) for token in list(self.parked)])
         threads = [threading.Thread(target=self.stop_chrome, args=(pid, True), daemon=True) for pid in list(self.chromes)]
         for t in threads:
             t.start()
