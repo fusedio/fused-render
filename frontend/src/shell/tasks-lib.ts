@@ -3751,11 +3751,24 @@ export function projectFilterOptions(tasks: Task[]): string[] {
   ]);
 }
 
-/** The chosen entries a row's folder pill stands for: its folder's own, and a
- *  browser profile's sites (D1816). Any: the pill is lit, and its press lets
- *  them go. */
-export function heldProjects(project: string, chosen: readonly string[]): string[] {
-  return chosen.filter((p) => p === project || (siteOfPath(p) !== null && p.slice(0, p.lastIndexOf("/")) === project));
+/** The site a web chat's place pill names after its profile ("Personal /
+ *  reddit.com"; D1816). Null: the pill is the folder's alone. */
+export function chipSite(task: Parameters<typeof taskSite>[0]): string | null {
+  return siteOfPath(taskSite(task));
+}
+
+/** The Project entry a task's place pill stands for, and its press toggles:
+ *  its site's, else its folder's (D1816). */
+export function chipEntry(task: Parameters<typeof taskSite>[0]): string {
+  return (chipSite(task) && taskSite(task)) || task.project;
+}
+
+/** The chosen entries that light a place pill (`chipEntry`), and that its
+ *  press lets go: its own; for a site its whole profile's too; for a profile
+ *  its sites' (D1816). */
+export function heldProjects(entry: string, chosen: readonly string[]): string[] {
+  const profileOf = (p: string) => (siteOfPath(p) === null ? null : p.slice(0, p.lastIndexOf("/")));
+  return chosen.filter((p) => p === entry || p === profileOf(entry) || profileOf(p) === entry);
 }
 
 /**
@@ -3871,16 +3884,12 @@ export function parsedSearch(search: string): SearchQuery {
  *   pr        each PR chip's `#n`
  *   session   the session id — never printed, matched only by a token that
  *             looks like a pasted uuid (8+ hex characters and dashes)
- *   site      a web chat's origin site (its site pill; D1742, BT-16)
+ *   site      a web chat's origin site (in its place pill; D1742, D1816)
  *   visited   every other site a web chat's tab went to (not printed)
  *
  * Not the status or lane words, the agent's name, PR repos, the full folder
  * path, the canvas or the model: nothing prints them on a row.
  */
-/** A web chat's site pill was pressed (D1742; ScheduleTaskViews `SiteChip`):
- *  the Tasks page puts `detail.site` into its search box. */
-export const TASKS_SEARCH_SITE_EVENT = "fused:tasks-search-site";
-
 export type SearchField =
   | "id" | "title" | "preview" | "reply" | "folder" | "caption" | "draftchip"
   | "message" | "draft" | "branch" | "pr" | "session" | "site" | "visited";

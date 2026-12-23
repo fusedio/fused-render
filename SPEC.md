@@ -15998,4 +15998,7 @@ nothing of this section is drawn.
   running, blocked and unread chats still show from anywhere. The Tasks page's
   Project filter lists, right after a profile, each of its sites that has a
   chat ("Personal / reddit.com"; the profile's own entry keeps all its chats),
-  and a row's profile pill is lit while one of its sites is chosen (D1816).
+  and a web chat wears one place tag, "Personal / reddit.com", in one
+  typeface, on every Tasks view and in every chat head; on the List and Cards
+  its press toggles that site in the filter, and it is lit while the site or
+  its whole profile is chosen (D1816).

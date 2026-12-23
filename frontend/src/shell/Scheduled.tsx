@@ -169,7 +169,7 @@ import {
   type CardPeek,
 } from "./task-peek-store";
 import { isUnderDir } from "./current-apps-lib";
-import { TASKS_SEARCH_SITE_EVENT, taskChatDoor, taskHref } from "./tasks-lib";
+import { taskChatDoor, taskHref } from "./tasks-lib";
 import { dialogCannotOpen, tasksLinkOpen, type TasksFormOpen } from "./tasks-tab-lib";
 import { askHostDialog, IN_WS_TAB, refocus, type HostDialog } from "./tasks-tab";
 import { navigateUrl } from "@platform/lib/router";
@@ -1539,7 +1539,7 @@ export default function Scheduled({
     setFilters((f) => {
       // IN OR OUT OF THE SET (Akshil, 2026-10-19: the facet is multi-select):
       // a chip press adds its folder, a press on a pinned one lets it go — a
-      // browser profile's chosen sites with it (`heldProjects`).
+      // web chat's site with its profile's own entry (`heldProjects`).
       const held = heldProjects(project, f.projects);
       return { ...f, projects: held.length ? f.projects.filter((p) => !held.includes(p)) : [...f.projects, project] };
     });
@@ -1552,17 +1552,6 @@ export default function Scheduled({
   // and this narrows what they left. ONE handler for the List and the Board,
   // exactly like `pickProject`, so the two views cannot drift.
   const pickDraft = () => setFilters((f) => ({ ...f, draft: !f.draft }));
-
-  // A web chat's site pill (D1742, BT-16; ScheduleTaskViews `SiteChip`):
-  // that site goes into the search box, everything else left as it is.
-  useEffect(() => {
-    const onSite = (e: Event) => {
-      const site = (e as CustomEvent<{ site?: unknown }>).detail?.site;
-      if (typeof site === "string" && site) setFilters((f) => ({ ...f, search: site }));
-    };
-    window.addEventListener(TASKS_SEARCH_SITE_EVENT, onSite);
-    return () => window.removeEventListener(TASKS_SEARCH_SITE_EVENT, onSite);
-  }, [setFilters]);
 
   const pickView = (v: TaskView) => {
     // Under a seed the pick is the seed's: shown, never saved.

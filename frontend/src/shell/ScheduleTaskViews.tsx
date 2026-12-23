@@ -87,11 +87,11 @@ import {
 import { announceTasksChanged } from "@platform/lib/tasksChanged";
 import { openInNewTab } from "@platform/lib/workspace-bridge";
 import { openPlaceAndChat } from "./claude-rail/place-tab";
-import { MESSAGE_ANCHOR_PARAM, TASKS_SEARCH_SITE_EVENT, taskHref, type SearchField } from "./tasks-lib";
+import { MESSAGE_ANCHOR_PARAM, taskHref, type SearchField } from "./tasks-lib";
 import { announceDraftsGone, dropListingKeys, restoreListingRows } from "./tasksPulse";
 import type { LimitRetryResult, Task, TaskMessage, TaskWeb } from "@platform/lib/api";
 import { profileFace, siteLabel } from "@platform/lib/web-chat";
-import { ProfileDot } from "./claude-rail/PlaceTags";
+import { MidName, ProfileDot, SITE_CUT_FROM } from "./claude-rail/PlaceTags";
 import { navigateUrl } from "@platform/lib/router";
 import { useMarginWheel } from "./useMarginWheel";
 import { BOARD_COLUMNS, BOARD_LANES, laneOf } from "./schedule-lib";
@@ -174,6 +174,8 @@ import {
   projectMatches,
   projectName,
   projectFilterOptions,
+  chipEntry,
+  chipSite,
   heldProjects,
   projectOptions,
   relativeWhen,
@@ -927,7 +929,7 @@ export function StatusIcon({
  * (`.tasks-row-file` in the row below). There it answers a question the row
  * otherwise cannot — is this task about the whole folder, or one document in it
  * — which is worth a mark, where "this folder chip contains a folder" was not. */
-export function IdentityChip({ name: folderName, title, onPick, active = false, web }: {
+export function IdentityChip({ name: folderName, title, onPick, active = false, web, site }: {
   name: string;
   title?: string;
   /** A WEB CHAT'S PROFILE (`Task.web`, D1742, BT-16): the chip names the
@@ -935,6 +937,9 @@ export function IdentityChip({ name: folderName, title, onPick, active = false, 
    *  profile "Work" read apart. The press is the folder's as ever (the
    *  profile IS its folder: the Project filter). */
   web?: TaskWeb | null;
+  /** …and its site: ONE pill, "Personal / reddit.com", for the site as a
+   *  folder (D1816). It is named, never by its file's path. */
+  site?: string | null;
   /** Is the page filtered to this folder right now? Only meaningful with
    * `onPick` — it is the pressed state of a control, not a fact about a label.
    * It paints the chip as an ON pill and turns its press into "let it go". */
@@ -947,14 +952,24 @@ export function IdentityChip({ name: folderName, title, onPick, active = false, 
   onPick?: () => void;
 }) {
   const face = web?.profile ? profileFace(null, web) : null;
-  const name = face?.name || folderName;
-  if (!name) return null;
+  const place = face?.name || folderName;
+  if (!place) return null;
+  const joined = face && site ? site : null;
+  const name = joined ? `${place} / ${joined}` : place;
   // The search's marks (search-highlight): the folder name is what the reader
   // sees, so a match on it is marked here, in every view that seats the chip.
   const body = (
     <>
       {face ? <ProfileDot face={face} /> : null}
-      <span className="schedule-tv-id-name"><Highlight text={name} /></span>
+      {joined ? (
+        <span className="schedule-tv-id-name is-joined">
+          <span className="schedule-tv-id-part is-place"><ChipPart name={place} /></span>
+          <span className="schedule-tv-id-slash" aria-hidden="true">/</span>
+          <span className="schedule-tv-id-part is-site"><ChipPart name={joined} cutFrom={SITE_CUT_FROM} /></span>
+        </span>
+      ) : (
+        <span className="schedule-tv-id-name"><Highlight text={place} /></span>
+      )}
     </>
   );
   if (!onPick) {
@@ -1006,7 +1021,7 @@ export function IdentityChip({ name: folderName, title, onPick, active = false, 
         // from the chip it captioned. Having one OF ITS OWN is also what stops
         // the walk up to the row's, which is what put the task's name here.
         data-hint={active ? `Showing only ${title || name} — press to clear` : `Show only ${title || name}`}
-        aria-label={active ? `${name} — showing only this folder, press to clear` : `Show only ${name}`}
+        aria-label={active ? `${name} — showing only this ${joined ? "site" : "folder"}, press to clear` : `Show only ${name}`}
         aria-pressed={active}
         onClick={(e) => {
           e.stopPropagation();
@@ -1019,27 +1034,33 @@ export function IdentityChip({ name: folderName, title, onPick, active = false, 
   );
 }
 
-/** A WEB CHAT'S SITE PILL (D1742, BT-16; scope I2): its origin site's key,
- *  beside the profile's chip. Pressed, it puts that site into the page's
- *  search (`TASKS_SEARCH_SITE_EVENT`) — no filter menu of its own. The
- *  folder chip's own dress and shield. */
-export function SiteChip({ site }: { site: string | null | undefined }) {
-  if (!site) return null;
+/** One half of a web chat's pill: cut in its middle when long, as the place
+ *  tags are — whole while searching, so a match is marked wherever it falls. */
+function ChipPart({ name, cutFrom }: { name: string; cutFrom?: number }) {
+  const searching = useSearchQuery().tokens.length > 0;
+  if (!searching) return <MidName name={name} {...(cutFrom ? { cutFrom } : {})} />;
+  return <span className="mid-name"><Highlight text={name} /></span>;
+}
+
+/** WHERE A TASK LIVES, ITS ONE PILL, on every view and the default head: its
+ *  folder, or a web chat's "Profile / site" (tasks-lib `chipSite`, D1816).
+ *  `onPick` gets the Project entry the pill stands for (`chipEntry`). */
+export function TaskPlaceChip({ task, home = "", onPick, active }: {
+  task: Task;
+  home?: string;
+  onPick?: (entry: string) => void;
+  active?: boolean;
+}) {
+  const site = chipSite(task);
   return (
-    <span className="schedule-tv-id-shield" data-hint="" onClick={(e) => e.stopPropagation()}>
-      <button
-        type="button"
-        className="schedule-tv-id schedule-tv-id--tag"
-        data-hint={`Search ${site}`}
-        aria-label={`Search tasks for ${site}`}
-        onClick={(e) => {
-          e.stopPropagation();
-          window.dispatchEvent(new CustomEvent(TASKS_SEARCH_SITE_EVENT, { detail: { site } }));
-        }}
-      >
-        <span className="schedule-tv-id-name"><Highlight text={site} /></span>
-      </button>
-    </span>
+    <IdentityChip
+      name={basename(task.project)}
+      title={site ? undefined : tildePath(task.project, home)}
+      web={task.web}
+      site={site}
+      onPick={onPick && (() => onPick(chipEntry(task)))}
+      active={active}
+    />
   );
 }
 
@@ -3604,7 +3625,7 @@ export function TaskList({
         onReload={reloadRows}
         onQueued={queued}
         onPickProject={pickProject}
-        pinned={heldProjects(task.project, pinnedProjects).length > 0}
+        pinned={heldProjects(chipEntry(task), pinnedProjects).length > 0}
         onPickDraft={pickDraft}
         draftOn={draftOn}
         read={read}
@@ -4305,7 +4326,8 @@ function TaskNode({
   const ahead = isUpcomingTask(task) || isDraftTask(task);
   // The file this task is about, or "" for a task about its folder — the mark
   // after the title. tasks-lib.taskFile owns the test.
-  const taskFile_ = taskFile(task);
+  // A web chat's site is in its pill already (D1816): no file mark.
+  const taskFile_ = chipSite(task) ? null : taskFile(task);
   // The scheduled run a ONE-MESSAGE UPCOMING row's press edits when it has no
   // conversation to open instead, because the instruction that has not run yet is
   // the only content such a row has. tasks-lib.upcomingEditEntry owns all three conditions — the
@@ -5032,16 +5054,15 @@ function TaskNode({
   );
 
   const projectChip = showProject ? (
-    <IdentityChip
-      name={basename(task.project)}
-      title={tildePath(task.project, home)}
-      web={task.web}
+    <TaskPlaceChip
+      task={task}
+      home={home}
       // A TAG, not a label (Akshil, 2026-08-23): pressing it narrows the
       // page to this folder, and pressing it again lets it go. Only on
       // the List — the Board card's foot keeps the plain chip, because a
       // card is a drag target first and a button inside one competes with
       // the gesture that moves it.
-      onPick={onPickProject && (() => onPickProject(task.project))}
+      onPick={onPickProject}
       // …and while the filter is on, the chip SAYS SO. Without this the
       // one row-level trace of an active filter was the toolbar's little
       // "1", four hundred pixels away from the rows it was acting on.
@@ -5276,7 +5297,6 @@ function TaskNode({
             below). The a/b row puts the folder first: status, folder, id,
             title. */}
         {projectChip}
-        {showProject && task.web ? <SiteChip site={task.web.site} /> : null}
         {/* THE ID SLOT (a/b row): TASK-nnn at rest, the filing button under
             the pointer, in the same box (`.tasks-idslot`, tasks.css) — the mark
             slot's technique, one seat to the right. The button is out of flow
@@ -7722,9 +7742,7 @@ function TaskCard({
             {draft && (
               <DraftChip draft={draft} onPick={onPickDraft} active={draftOn} />
             )}
-            {showProject && (
-              <IdentityChip name={basename(task.project)} title={tildePath(task.project, home)} web={task.web} />
-            )}
+            {showProject && <TaskPlaceChip task={task} home={home} />}
           </span>
         )}
       </button>

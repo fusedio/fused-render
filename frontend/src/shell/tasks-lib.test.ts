@@ -146,6 +146,8 @@ import {
   parseLaneChoices,
   parseListMemory,
   projectMatches,
+  chipEntry,
+  chipSite,
   heldProjects,
   projectFilterOptions,
   projectName,
@@ -7871,7 +7873,18 @@ describe("a web chat's site in the Project filter (D1816)", () => {
     expect(kept([site("github.com"), "/me/code"])).toEqual(["code", "g"]);
   });
 
-  it("a row's folder pill stands for its folder and its profile's chosen sites", () => {
+  it("a web chat's pill names its site and stands for that entry; with the file gone, its profile", () => {
+    expect([rows[0]!, rows[3]!, rows[5]!].map(chipSite)).toEqual(["reddit.com", null, null]);
+    expect([rows[0]!, rows[3]!, rows[5]!].map(chipEntry)).toEqual([site("reddit.com"), dir, "/me/code"]);
+  });
+
+  it("a site's pill is lit by its own entry or its whole profile, and its press lets both go", () => {
+    const pill = site("reddit.com");
+    expect(heldProjects(pill, [pill, dir, site("github.com"), "/me/code"])).toEqual([pill, dir]);
+    expect(heldProjects(pill, [site("github.com"), site("reddit.com", "/ws/browser/Work"), "/ws/browser/Work"])).toEqual([]);
+  });
+
+  it("a folder's pill stands for its folder; a profile's for its chosen sites too", () => {
     expect(heldProjects(dir, [site("reddit.com"), "/me/code"])).toEqual([site("reddit.com")]);
     expect(heldProjects(dir, [dir, site("github.com")])).toEqual([dir, site("github.com")]);
     expect(heldProjects(dir, [site("reddit.com", "/ws/browser/Work")])).toEqual([]);
