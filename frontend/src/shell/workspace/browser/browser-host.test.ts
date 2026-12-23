@@ -7,7 +7,7 @@ import { installDomShim } from "@platform/lib/testDomShim";
 installDomShim();
 
 const { BrowserHostController, hostKeyboardFree, stepKeyReturn, typingIn, KEY_RETURN_FRAMES } = await import("./browser-host");
-const { BROWSER_NATIVE_HANDLER, resetBrowserTabsForTests, startBrowserTabs } = await import("@platform/lib/browser-native");
+const { BROWSER_NATIVE_HANDLER, NO_BROWSER_CAPS, resetBrowserTabsForTests, startBrowserTabs } = await import("@platform/lib/browser-native");
 const { browserPageUrl } = await import("./browser-lib");
 const { historyPageUrl } = await import("./history-lib");
 const { setProfilesStateForTests } = await import("@platform/lib/browser-profiles");
@@ -149,9 +149,20 @@ describe("profiles (D1741)", () => {
   test("native's hello says whether it keeps profiles apart", () => {
     const { ctl } = harness([]);
     expect(ctl.profilesNative()).toBeNull();
-    ctl.onNative({ type: "hello", v: 1, profiles: true, pick: true });
+    ctl.onNative({ type: "hello", v: 1, profiles: true, pick: true, caps: NO_BROWSER_CAPS });
     expect(ctl.profilesNative()).toBe(true);
     expect(ctl.pickNative()).toBe(true);
+    ctl.dispose();
+  });
+
+  test("a second hello only says capabilities anew: a popup closed early stays closed (D1810)", () => {
+    const { ctl, calls, port, frameWin } = harness([]);
+    const hello = { type: "hello", v: 1, profiles: true, pick: true, caps: NO_BROWSER_CAPS } as const;
+    ctl.onNative(hello);
+    ctl.onNative({ type: "close", id: port.id });
+    ctl.onNative({ ...hello, caps: { ...NO_BROWSER_CAPS, listen: true } });
+    ctl.attach(frameWin, port);
+    expect(calls).toEqual(["close t2"]);
     ctl.dispose();
   });
 });

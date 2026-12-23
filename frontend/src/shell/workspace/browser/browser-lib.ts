@@ -335,6 +335,19 @@ export function frameFocusTarget(s: {
   return s.viewShown && s.restActive ? "view" : "none";
 }
 
+/** Is `next` the start page still, having only sent itself to its own address
+ *  with another query (Google reloads its home as `/?zx=…`)? Nobody went
+ *  anywhere: it is no visit, and the tab is a start page yet (D1740). */
+export function sameStartPage(next: string, at: string): boolean {
+  try {
+    const a = new URL(next);
+    const b = new URL(at);
+    return a.origin === b.origin && a.pathname === b.pathname;
+  } catch {
+    return false;
+  }
+}
+
 // ---- what the field says when a page failed --------------------------------
 
 /** A failed load's reason in plain words (Chromium's net error codes). */
@@ -542,10 +555,10 @@ export const DRIVEN_PHRASE = "A chat is using this tab";
 export const LISTENING_PHRASE = "Claude is listening to this tab";
 
 /** Listen is offered only while the Browser switch is on (D1801, SPEC
- *  BT-26): the ear, the pill, the strip's mark and the panel's row all
- *  follow this. */
-export function listenOffered(p: { browser?: { enabled: boolean } } | null | undefined): boolean {
-  return p?.browser?.enabled === true;
+ *  BT-26) and this window's host can hear and transcribe a tab (D1810): the
+ *  ear, the pill, the strip's mark and the panel's row all follow this. */
+export function listenOffered(p: { browser?: { enabled: boolean } } | null | undefined, can: { listen: boolean }): boolean {
+  return p?.browser?.enabled === true && can.listen;
 }
 
 /** One view's Listen switch while it is not off (D1781). */

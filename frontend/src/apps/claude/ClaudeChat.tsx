@@ -38,6 +38,7 @@ import { IS_EMBED, confirmLeave, navigateUrl, registerDraftHold, registerLeaveGu
 import { canonFsPath } from "@platform/lib/path-url";
 import { currentPageUrl, openInNewTab, takeNewTabClick, topWorkspaceHost } from "@platform/lib/workspace-bridge";
 import { focusIsElsewhere, registerChatComposer, writeBoxText, type NewTaskHere } from "@platform/lib/chat-focus";
+import { useBrowserGates } from "@platform/lib/browser-caps";
 import { webStartFor, type WebTabStart } from "@platform/lib/web-chat";
 import { profilesOn, useBrowserProfilesWhile } from "@platform/lib/browser-profiles";
 import { CHAT_ACTIVITY_KEY } from "@platform/lib/tasksChanged";
@@ -5905,13 +5906,17 @@ function ChatBody(props: ChatBodyProps) {
   // new chat's), and on a new chat's home with no web tab (the person's
   // patterns).
   const chatWeb = file ? (homeWeb ?? webStartFor(props.newTaskHere, file)) : null;
-  const profilesNow = useBrowserProfilesWhile(!!props.newTaskHere && hasBrowserTools(chatBackend));
+  // Pills and a call's questions work through the server: what ITS app can do
+  // decides, in any window (D1810).
+  const gates = useBrowserGates();
+  const profilesNow = useBrowserProfilesWhile(gates.chatAsks && !!props.newTaskHere && hasBrowserTools(chatBackend));
   const pillTarget =
-    !props.seatHidden && !compact && hasBrowserTools(chatBackend) && !!props.newTaskHere && !!profilesNow && profilesOn(profilesNow)
+    gates.chatAsks && !props.seatHidden && !compact && hasBrowserTools(chatBackend) && !!props.newTaskHere && !!profilesNow && profilesOn(profilesNow)
       ? pillTargetOf(chatWeb, !inChat)
       : null;
   const pillRead = () => (file ? pillTargetOf(webStartFor(props.newTaskHere, file), !inChat) : null);
-  const { pills, questions: callQuestions, listening: callListening, hold: holdPills } = useSuggestionPills(pillTarget, pillRead);
+  const { pills: pagePills, questions: callQuestions, listening: callListening, hold: holdPills } = useSuggestionPills(pillTarget, pillRead);
+  const pills = gates.pills ? pagePills : [];
   // ASK ABOUT THE CALL (D1800, D1802): while a tab on this chat's site
   // listens, the call's card (never the composer) takes a typed question to
   // its own breakout (a quiet "You asked" block), never into this chat.

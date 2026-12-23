@@ -37,6 +37,8 @@ import math
 import re
 from urllib.parse import urlsplit
 
+from fused_render import browser_caps
+
 #: `window.webkit.messageHandlers.<name>` — the page → native channel — and
 #: the event the native side dispatches on the host's top document (frontend
 #: platform/lib/browser-native.ts; tests/test_browser_policy.py pins both).
@@ -469,14 +471,15 @@ def state_event(vid: str, url, title, loading, back, forward) -> dict:
             "back": bool(back), "forward": bool(forward)}
 
 
-def hello_event(profiles: bool, pick: bool = False) -> dict:
+def hello_event(profiles: bool, pick: bool = False, caps: dict | None = None) -> dict:
     """The answer to the host's `hello`. ``profiles``: this engine keeps each
     browser profile's cookies apart (D1741 / SPEC BT-15); False = every tab
     shares the global store whatever profile it names. ``pick``: this engine
     answers a `pick` (SPEC BT-13); False = a comment round on a tab's picture
-    makes only spots."""
+    makes only spots. ``caps``: what this host can do (`browser_caps`, D1810 /
+    SPEC BT-36); the UI draws only that, and one not said is False."""
     return {"type": "hello", "v": PROTOCOL_VERSION, "profiles": bool(profiles),
-            "pick": bool(pick)}
+            "pick": bool(pick), "caps": browser_caps.clean(caps)}
 
 
 def open_event(url, view: str | None, source: str | None, profile: str | None = None,

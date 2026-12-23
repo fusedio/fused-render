@@ -646,11 +646,20 @@ def delete(profile_id) -> tuple[dict | None, str | None, int]:
             return None, "No such profile.", 404
         if len(list_profiles()) <= 1:
             return None, "The last profile cannot be deleted.", 400
+        from fused_render import browser_chrome
+
+        if not browser_chrome.HOST.may_forget(row["id"]):
+            return None, "Another Fused Render on this computer is using this profile.", 409
         # Remembered voices are removed for good, not moved to the Trash
         # with the folder (D1798); if they cannot be, nothing moves.
         err = _forget_voices(row["path"])
         if err is not None:
             return None, err, 500
+        # A profile is never reported deleted while a browser signed in as it
+        # is left (D1812). Its sign-ins go only once the folder has: a Trash
+        # that fails loses nothing of them.
+        if not browser_chrome.HOST.end_profile(row["id"]):
+            return None, "Couldn't end this profile's browser, so it was not deleted. Try again in a moment.", 500
         result = fs_mutate.api_fs_delete(body={"path": row["path"], "trash": True},
                                          x_fused="1")
         if isinstance(result, JSONResponse):
@@ -665,6 +674,7 @@ def delete(profile_id) -> tuple[dict | None, str | None, int]:
         _RECONCILED["at"] = None
         _forget_permissions(row["id"])
         store = purge_store(row["id"])
+        _forget_chrome(row["id"])  # what stays of it goes at the next start: it is marked deleted
         out = {"deleted": row["id"], "store": store}
         if isinstance(result, dict) and result.get("trashed_to"):
             out["trashed_to"] = result["trashed_to"]
@@ -706,6 +716,10 @@ def reset_store(profile_id) -> tuple[dict | None, str | None, int]:
                     status = "removed"
                 except OSError:
                     logger.warning("browser: could not remove the store %s", path, exc_info=True)
+        if not _forget_chrome(row["id"]):
+            return None, "Couldn't end this profile's browser, so its sign-ins are still there. Try again in a moment.", 500
+        if status == "pending" and _chrome_backed() and not os.path.isdir(path):
+            status = "removed"  # every sign-in here was that Chrome's
         reg = _read_registry()
         entry = reg["profiles"].setdefault(row["id"], {"root": fused_dir(), "path": row["path"],
                                                       "name": row["name"]})
@@ -716,6 +730,24 @@ def reset_store(profile_id) -> tuple[dict | None, str | None, int]:
         _write_registry(reg)
         _forget_permissions(row["id"])
         return {"reset": row["id"], "store": status}, None, 200
+
+
+def _chrome_backed() -> bool:
+    from fused_render import browser_chrome
+
+    return browser_chrome.available()
+
+
+def _forget_chrome(profile_id: str) -> bool:
+    """Its Chrome-backed tabs' sign-ins and site data (browser_chrome,
+    D1812), where that host keeps them. False when some of it stayed."""
+    try:
+        from fused_render import browser_chrome
+
+        return browser_chrome.HOST.forget_profile(profile_id)
+    except Exception:  # noqa: BLE001
+        logger.warning("browser: could not remove the Chrome store of %s", profile_id, exc_info=True)
+        return False
 
 
 def _forget_permissions(profile_id: str) -> None:
@@ -1070,8 +1102,12 @@ def signed_in(profile_id: str) -> list[str]:
     try:
         from fused_render.bots import browsers as bot_browsers
 
-        store = store_dir(profile_id)
-        jar = bot_browsers.cookie_jar(store)
+        from fused_render import browser_chrome
+
+        jar = None
+        if _chrome_backed():
+            jar = bot_browsers.cookie_jar(os.path.join(browser_chrome.store_dir(profile_id), "profile", "Default"))
+        jar = jar or bot_browsers.cookie_jar(store_dir(profile_id))
         return bot_browsers.signed_in_sites(jar) if jar else []
     except Exception:  # noqa: BLE001
         return []

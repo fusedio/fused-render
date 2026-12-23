@@ -1296,6 +1296,47 @@ class BrowserProcess:
         except Exception:  # noqa: BLE001
             return False  # a slow answer is not a closed window; the next poll asks again
 
+    # Browser-wide permission grants made right after a launch (see `_launch`). The Chrome-backed browser tabs
+    # (browser_chrome.py, D1812) make none: there the person is asked.
+    GRANTS = ("clipboardReadWrite", "clipboardSanitizedWrite")
+
+    def launch_args(self, chrome, origin, headed):
+        """The command line of one launch (the browser tabs' process overrides it)."""
+        # Headless renders at LIVE_SCALE natively (crisp live view) instead of a per-session Emulation
+        # override: overrides die with the DevTools session that set them, so every screenshot connection
+        # closing made the viewport snap back to 1x and the live view flip size. A popped-out window is a
+        # plain Chrome; occluded windows must keep compositing or the live view's mirror of it freezes.
+        mode = ["--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding"] if headed else [
+            "--headless=new", f"--user-agent={_clean_user_agent(chrome)}", f"--force-device-scale-factor={LIVE_SCALE}"]
+        return [
+            chrome, *mode,
+            "--remote-debugging-port=0",
+            # MEASURED (Chrome 155): `--remote-debugging-port=0` alone makes Chrome report navigator.webdriver
+            # = true (an explicit port does not), and Google's sign-in refuses such a browser ("this browser or
+            # app may not be secure"). This Blink switch turns that signal off; nothing else in the launch sets it.
+            "--disable-blink-features=AutomationControlled",
+            f"--remote-allow-origins={origin}",  # lets the page's live view connect directly
+            f"--user-data-dir={self.profile}",
+            "--no-first-run", "--no-default-browser-check",
+            "--disable-background-networking", "--disable-sync", "--hide-scrollbars",
+            # A crash (SIGKILL, power loss) leaves exit_type "Crashed" in the profile, which only a human
+            # dismissing the restore bubble resets; headless never can, so the bubble must never be asked for.
+            "--hide-crash-restore-bubble",
+            f"--window-size={self.viewport[0]},{self.viewport[1]}",
+            # Always about:blank, headed too: the asking view navigates its window itself (_restore). A profile
+            # set to "continue where you left off" (a chrome_profile import) restores its old pages at launch
+            # as well; those are nobody's, and only the blank page is taken as the launch tab below.
+            "about:blank",
+        ]
+
+    def spawn(self, args):
+        """Start Chrome in a session of its own (the browser tabs' process does it without a fork)."""
+        return subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                stderr=subprocess.DEVNULL, start_new_session=True, close_fds=False)
+
+    def launched(self, pid):
+        """The process exists, its session is not written yet (the browser tabs' process keeps the pid from here)."""
+
     def _launch(self, origin, headed, view=None, awake=()):
         """Start Chrome on this profile (the caller holds the lock). `view` is the bot asking: it adopts
         the window Chrome opens at launch (on its last page), so that window is driven, not orphaned
@@ -1319,35 +1360,10 @@ class BrowserProcess:
             except FileNotFoundError:
                 pass
             chrome = find_chrome()
-            # Headless renders at LIVE_SCALE natively (crisp live view) instead of a per-session Emulation
-            # override: overrides die with the DevTools session that set them, so every screenshot connection
-            # closing made the viewport snap back to 1x and the live view flip size. A popped-out window is a
-            # plain Chrome; occluded windows must keep compositing or the live view's mirror of it freezes.
-            mode = ["--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding"] if headed else [
-                "--headless=new", f"--user-agent={_clean_user_agent(chrome)}", f"--force-device-scale-factor={LIVE_SCALE}"]
-            args = [
-                chrome, *mode,
-                "--remote-debugging-port=0",
-                # MEASURED (Chrome 155): `--remote-debugging-port=0` alone makes Chrome report navigator.webdriver
-                # = true (an explicit port does not), and Google's sign-in refuses such a browser ("this browser or
-                # app may not be secure"). This Blink switch turns that signal off; nothing else in the launch sets it.
-                "--disable-blink-features=AutomationControlled",
-                f"--remote-allow-origins={origin}",  # lets the page's live view connect directly
-                f"--user-data-dir={self.profile}",
-                "--no-first-run", "--no-default-browser-check",
-                "--disable-background-networking", "--disable-sync", "--hide-scrollbars",
-                # A crash (SIGKILL, power loss) leaves exit_type "Crashed" in the profile, which only a human
-                # dismissing the restore bubble resets; headless never can, so the bubble must never be asked for.
-                "--hide-crash-restore-bubble",
-                f"--window-size={self.viewport[0]},{self.viewport[1]}",
-                # Always about:blank, headed too: the asking view navigates its window itself (_restore). A profile
-                # set to "continue where you left off" (a chrome_profile import) restores its old pages at launch
-                # as well; those are nobody's, and only the blank page is taken as the launch tab below.
-                "about:blank",
-            ]
-            proc = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                                    stderr=subprocess.DEVNULL, start_new_session=True, close_fds=False)
+            args = self.launch_args(chrome, origin, headed)
+            proc = self.spawn(args)
             self._proc = proc
+            self.launched(proc.pid)
             sess = {"port": 0, "pid": proc.pid, "started": time.time(), "origin": origin, "headed": headed}
 
             def quitting():
@@ -1416,11 +1432,13 @@ class BrowserProcess:
             # site reading it sees only what was copied inside the bot's browser). Geolocation, camera, microphone and
             # notifications stay denied: granting those without a prompt would be a privacy decision made for the user.
             try:
-                bws = WS(_http(port, "/json/version")["webSocketDebuggerUrl"], timeout=3)
+                bws = WS(_http(port, "/json/version")["webSocketDebuggerUrl"], timeout=3) if self.GRANTS else None
                 try:
-                    bws.call("Browser.grantPermissions", permissions=["clipboardReadWrite", "clipboardSanitizedWrite"])
+                    if bws is not None:
+                        bws.call("Browser.grantPermissions", permissions=list(self.GRANTS))
                 finally:
-                    bws.close()
+                    if bws is not None:
+                        bws.close()
             except Exception:  # noqa: BLE001 — a Chrome without the permission names just keeps denying
                 log.debug("clipboard permission grant failed", exc_info=True)
             # The asking view adopts the launch window (navigated to its page, not awaited; headed: Chrome opened

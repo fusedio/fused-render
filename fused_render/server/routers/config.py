@@ -3,6 +3,7 @@ import os
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 
 from fused_render import __version__, _flavor, _platform, launcher, pty_session
+from fused_render import browser_caps
 from fused_render import calls as shell_calls
 from fused_render.installed import installed_version
 from fused_render.server import dirpicker
@@ -14,6 +15,21 @@ from fused_render.shell.storage import home_dir as shell_home_dir
 from fused_render.shell.seed import fused_dir
 
 router = APIRouter()
+
+
+def _browser_tabs_missing() -> bool:
+    from fused_render import browser_chrome
+
+    if not shell_prefs.browser_tabs_enabled():
+        return False
+    state = browser_chrome.status()
+    return state["host"] and not state["chrome"]
+
+
+def _browser_tabs_host() -> str | None:
+    from fused_render import browser_chrome
+
+    return "chrome" if browser_chrome.available() else None
 
 
 @router.get("/api/config")
@@ -107,6 +123,16 @@ def api_config(
         # /api/prefs because the shell decides before its first render,
         # and prefs are read after it.
         "browser_tabs_enabled": shell_prefs.browser_tabs_enabled(),
+        # …and who draws a tab's page when the window has no native handler:
+        # "chrome", a headless Chrome of this server's streamed into it
+        # (browser_chrome.py, D1812), or None, nobody.
+        "browser_tabs_host": _browser_tabs_host(),
+        # …nobody, because no such browser is installed here: a tab says so.
+        "browser_tabs_missing": _browser_tabs_missing(),
+        # …and what this app's tab host can do (`browser_caps`, D1810): the
+        # chat's browser controls follow it, and the first paint of a window
+        # that has the host, so nothing pops in when its hello lands.
+        "browser_caps": browser_caps.server_caps(),
     }
     # Self-update state (update/mac.py, update/linux.py) — present only when
     # this platform started an in-app manager (mac, or Linux running from an

@@ -7,8 +7,9 @@
 // events on that document. The page inside a tab reaches native only through
 // the host (workspace-bridge `browser`).
 //
-// No handler (a plain browser, the WebKit window, an older app) = the feature
-// does not exist: nothing here posts, and no caller branches on it.
+// No handler (a plain browser, the WebKit window, an older app) = a stand-in
+// where the server can draw tabs itself (browser-chrome.ts, D1812), else the
+// feature does not exist: nothing here posts, and no caller branches on it.
 //
 // Platform layer and DOM-light: the message types, the combo spelling of a
 // key press and the one boot decision. The host's controller is
@@ -124,13 +125,53 @@ export interface BrowserPickedElement {
   rect: [number, number, number, number];
 }
 
+/** What this window's tab host can do (D1810, SPEC BT-36; the server's
+ *  `browser_caps`). A control is drawn only where its capability is true:
+ *  - `drive`: the chat's browser tools act on its tabs;
+ *  - `listen`: a tab's call can be heard and transcribed here;
+ *  - `perm`: it answers `perm` (site permissions);
+ *  - `media`: pages can use the camera and microphone;
+ *  - `share`: pages can share the screen. */
+export interface BrowserCaps {
+  drive: boolean;
+  listen: boolean;
+  perm: boolean;
+  media: boolean;
+  share: boolean;
+}
+
+/** No host, no hello yet, or a hello that does not say. */
+export const NO_BROWSER_CAPS: BrowserCaps = Object.freeze({ drive: false, listen: false, perm: false, media: false, share: false });
+
+/** What THIS SERVER's own app can do with its browser tabs (`/api/config`
+ *  `browser_caps`), read once per document before its first render, beside
+ *  the Browser switch. The chat's controls follow it: they work through the
+ *  server, from a window with no tab host of its own too. A window that has
+ *  one starts on it until its hello says (no control pops in). */
+let serverCaps: BrowserCaps = NO_BROWSER_CAPS;
+
+export function seedServerBrowserCaps(config: { browser_caps?: unknown } | null | undefined): void {
+  serverCaps = capsOf(config?.browser_caps);
+}
+
+export function serverBrowserCaps(): BrowserCaps {
+  return serverCaps;
+}
+
+function capsOf(v: unknown): BrowserCaps {
+  if (!v || typeof v !== "object") return NO_BROWSER_CAPS;
+  const c = v as Record<string, unknown>;
+  return { drive: c.drive === true, listen: c.listen === true, perm: c.perm === true, media: c.media === true, share: c.share === true };
+}
+
 /** Native → page, dispatched on the host document. */
 export type BrowserNativeEvent =
   /** `profiles`: native can make a view in a profile's own store (D1741);
    *  null when an older native does not say. */
   /** `pick`: native answers a `pick` (BT-13); false when an older native
    *  does not say. */
-  | { type: "hello"; v: number; profiles: boolean | null; pick: boolean }
+  /** `caps`: what the host can do (D1810). Said again when it changes. */
+  | { type: "hello"; v: number; profiles: boolean | null; pick: boolean; caps: BrowserCaps }
   | { type: "state"; id: string; url: string; title: string; loading: boolean; back: boolean; forward: boolean }
   | { type: "icon"; id: string; href: string }
   /** `url` null only with `view`: a popup opened blank that sets its own
@@ -142,6 +183,9 @@ export type BrowserNativeEvent =
   | { type: "fail"; id: string; url: string; code: number; text: string }
   | { type: "crash"; id: string }
   | { type: "close"; id: string }
+  /** The keyboard is this view's: only from the stand-in of a streamed tab
+   *  (browser-chrome.ts, D1812), whose page forwards its keys itself. */
+  | { type: "focus"; id: string }
   /** The answer to a `shot`: a PNG data URL, or null (no picture). */
   | { type: "shot"; id: string; n: number; data: string | null }
   /** The answer to a `pick`: the element, or null (none there, or no answer). */
@@ -265,7 +309,7 @@ export function parseBrowserNativeEvent(detail: unknown): BrowserNativeEvent | n
   const d = detail as Record<string, unknown>;
   switch (d.type) {
     case "hello":
-      return { type: "hello", v: num(d.v), profiles: typeof d.profiles === "boolean" ? d.profiles : null, pick: d.pick === true };
+      return { type: "hello", v: num(d.v), profiles: typeof d.profiles === "boolean" ? d.profiles : null, pick: d.pick === true, caps: capsOf(d.caps) };
     case "state":
       if (!isViewId(d.id)) return null;
       return { type: "state", id: d.id, url: str(d.url), title: str(d.title), loading: bool(d.loading), back: bool(d.back), forward: bool(d.forward) };
@@ -283,6 +327,7 @@ export function parseBrowserNativeEvent(detail: unknown): BrowserNativeEvent | n
       return isViewId(d.id) ? { type: "fail", id: d.id, url: str(d.url), code: num(d.code), text: str(d.text) } : null;
     case "crash":
     case "close":
+    case "focus":
       return isViewId(d.id) ? { type: d.type, id: d.id } : null;
     case "shot":
       return isViewId(d.id) && typeof d.n === "number"
@@ -387,18 +432,25 @@ export function parseBrowserNativeEvent(detail: unknown): BrowserNativeEvent | n
   }
 }
 
-interface NativePort {
+export interface NativePort {
   postMessage(message: string): void;
 }
 
-/** The native handler, or null: only in the window's TOP document of an app
- *  build that has the feature. */
+/** The stand-in for a window with no native handler, where this server can
+ *  draw tabs itself (browser-chrome.ts, D1812); null: none. */
+let standIn: NativePort | null = null;
+export function setBrowserStandIn(port: NativePort | null): void {
+  standIn = port;
+}
+
+/** The native handler (or its stand-in, D1812), or null: only in the window's
+ *  TOP document. */
 export function browserNativePort(): NativePort | null {
   if (typeof window === "undefined") return null;
   try {
     if (window.parent !== window) return null;
     const w = window as unknown as { webkit?: { messageHandlers?: Record<string, NativePort | undefined> } };
-    return w.webkit?.messageHandlers?.[BROWSER_NATIVE_HANDLER] ?? null;
+    return w.webkit?.messageHandlers?.[BROWSER_NATIVE_HANDLER] ?? standIn;
   } catch {
     return null;
   }

@@ -15036,7 +15036,9 @@ a feature's own switch or "Browser tabs" is on, read: Browser is on. On macOS
 it exists only in a Chromium window, the switch disabled where no engine is
 on disk. On Linux it exists in a native window of
 the WebKitGTK host (D1762) with the switch on, and the row is drawn whenever
-native windows are usable. A plain browser and a macOS WebKit window are
+native windows are usable. Where no window of the app can draw them, a plain
+browser included, a Chrome installed there does (BT-38). A macOS WebKit
+window is
 exactly as before — their external links go to the default browser (§12), and
 nothing of this section is drawn.
 
@@ -15970,3 +15972,79 @@ nothing of this section is drawn.
   the file. A failed turn stays pending (Summarise now). Shorter calls get
   "Too short to summarise". Every chat's prompt names the calls folders; the
   read-only `calls_list` tool lists them (D1792, D1794).
+
+- **BT-36 What a tab host can do, from two sources.** Five booleans
+  (`fused_render/browser_caps.py`): `drive` (the chat's `browser_*` tools act
+  on its tabs), `listen` (a tab's call can be heard and a recogniser runs on
+  this machine), `perm` (it answers `perm`, BT-31), `media` (pages can use
+  the camera and microphone), `share` (pages can share the screen). Not said
+  is false. (a) THE SERVER'S: what the app around this server can do,
+  `browser_caps` in `/api/config`, read before the first render. The chat's
+  side works through the server, so it follows this in any window, one with
+  no tab host included: the suggestion pills (BT-25; BT-29 on a tab's page)
+  need `drive`, the chat's call questions and ask row (BT-34) `drive` or
+  `listen`; their cards on a tab's page need that tab listening, so (b). (b) THE HOST'S: what this window's native half says in `hello`
+  (`caps`). The tab bar and strip follow it: `listen` the ear, the
+  "Listening" pill, the strip's mark and the panel's live view (native's own
+  events); `perm` the site-permissions control and its remembered-Allow
+  line; `media` the in-use marks, in the strip and the bar (without `perm`,
+  a plain glyph with nothing to press); `share` the sharing mark; `drive` the
+  driven mark. A window with the native half stands on (a) until its hello,
+  so nothing pops in
+  (but the ear, when the recogniser has not answered by then); a later hello never ends a session (its pill hides and
+  comes back with `listen`); one without it has none of (b). A missing capability
+  draws nothing: no disabled control, no word. The macOS Chromium host has
+  all five, `listen` only where the recogniser runs: asked once per process,
+  off the main thread, from the app's start, and hello is said again if a yes
+  comes late. The Linux WebKitGTK host has at most `media` and `share`; the
+  Chrome-backed one (BT-38) none yet, nor a server with no tab host. `GET /api/prefs` `browser.listen` (null: not known
+  yet; Settings asks again) draws "Remember voices across calls" and "Call
+  lookups"; with Browser on and
+  its engine there, the first is also drawn while voice signatures are kept,
+  for its Forget (D1810).
+
+- **BT-38 Chrome-backed tabs.** Where no window of the app can lay a web view
+  over a tab (the app served to a plain browser on any OS: Windows, a pip
+  install, a Mac whose app ships no engine), a tab's page is a Chrome,
+  Chromium, Edge or Brave found on that computer, run by the server headless
+  and drawn into the tab's slot (D1812). Same page, bar, rules and
+  events as the native hosts, which always come first. *Profiles.* One Chrome
+  per profile, its own store under the app's home, kept across restarts; it
+  starts with the profile's first tab, quits five minutes after the last, with
+  the server, and at once when Browser goes off. Deleting a profile or clearing
+  its sign-ins removes the store. *What works.* Address, search, links, back,
+  forward, reload, stop, title, icon, loading, scroll, typing and input
+  methods, copy and paste, a page's own Copy button, drag, selects and date
+  pickers, dialogs, HTTP sign-in, file fields (the reader's own browser
+  picks; the files are uploaded to the server and dropped with the tab),
+  downloads into ~/Downloads (the native hosts' press rules), popups and `target=_blank` as
+  tabs keeping their opener, page zoom, a right-click menu, comment rounds.
+  *A reload* of the app's page in the reader's browser, or a dropped
+  connection, goes on with the same pages (history, scroll, typing, zoom): the
+  server keeps a gone window's pages ten seconds, those of tabs not shown again
+  yet ten minutes in all, silent and still until they are; closing such a tab
+  ends its page. After a server restart each tab is made again on its last
+  address; meanwhile it says it is not connected. A Chrome that cannot start
+  says why where the page would be. *Sound* is
+  the page's own, out of that computer's speakers: it goes on while another
+  tab is shown and ends with the tab. *Not* (every BT-36 capability is false, so
+  no control for them is drawn). Camera, microphone, screen sharing, site permission questions
+  (refused), passkeys (refused, so a site offers another way), printing, the
+  chat's `browser_*` tools and Listen. *Who may connect.* This computer's own
+  shell only: loopback peer and loopback name, this app's origin, a token the
+  window makes; never the phone or away listener. *What a page there may do.*
+  Nothing on the app's own port is found by this Chrome, under any host name
+  (one re-pointed at this computer too), for a page, a frame, a worker, a
+  shared or service worker or a WebSocket; redirects are followed to the same
+  refusal. (Not covered: the app served on port 80 or 443, where only its
+  loopback names are refused; a system proxy on this same computer that
+  resolves names itself.) What a page says of itself (a cursor, a menu's rows,
+  a picker, a link) is checked by the shell before it is used. *Known limit.*
+  Chrome's DevTools port answers no web page and no other computer, but it has
+  no password: another program or another account on this computer that finds
+  it can use the browser signed in as the reader. The bots' Chrome is the
+  same. The fix, `--remote-debugging-pipe`, is not built. *Settings.* The Browser row
+  is drawn there; with no such browser installed it is off and says so, as a web tab does; one
+  Fused Render per home runs them at a time. A profile takes about 110 MB of
+  Chrome's own lists (Safe Browsing, revocation) on disk; its AI models are not
+  fetched.

@@ -28,7 +28,7 @@ import { ONBOARDING_PATH } from "@shell/onboarding/state";
 import { installSettingsFrame } from "@platform/lib/settings-modal";
 import { installNetTiming, shellPageIdentity } from "@platform/lib/netTiming";
 import { clearListPrefetch, getConfig, getPrefsShared } from "@platform/lib/api";
-import { BROWSER_NATIVE_EVENT, browserNativePort, startBrowserTabs } from "@platform/lib/browser-native";
+import { BROWSER_NATIVE_EVENT, browserNativePort, seedServerBrowserCaps, startBrowserTabs } from "@platform/lib/browser-native";
 import { pauseWhileHidden } from "@platform/lib/pause-while-hidden";
 import { notifyFsChanged } from "@apps/explorer/listing/fsChangeBus";
 import { hydrateBookmarks, refreshBookmarks } from "@platform/lib/bookmarks";
@@ -38,6 +38,7 @@ import { hydrateRecents } from "@apps/explorer/lib/recents";
 import { hydrateNotificationsState } from "@shell/notifications-seen-store";
 import { loadTaskSprite } from "@shell/task-sprite";
 import { notifyBookmarksChanged } from "@platform/lib/hooks";
+import { installChromeTabs, seedChromeMissing } from "@platform/lib/browser-chrome";
 import { browserFeatureOn, followBrowserSwitch, seedBrowserOn } from "@platform/lib/browser-flag";
 import { displayName, seedFlavor } from "@platform/lib/flavor";
 import { openTerminal, type TerminalRequest } from "@platform/lib/terminalDockStore";
@@ -204,6 +205,8 @@ Promise.all([getConfig({ signal: AbortSignal.timeout(CONFIG_TIMEOUT_MS) }), uiSt
     // render, and a seed a tick later is a flash of the wrong name.
     seedFlavor(config);
     seedBrowserOn(config);
+    seedServerBrowserCaps(config);
+    seedChromeMissing(config);
     if (window.top === window) followBrowserSwitch(() => location.reload());
     document.title = displayName();
     // A WORKSPACE HOST (D1514) is marked now, before the first render and so
@@ -211,6 +214,9 @@ Promise.all([getConfig({ signal: AbortSignal.timeout(CONFIG_TIMEOUT_MS) }), uiSt
     // While no host layout is mounted (the setup wizard owns the window) a
     // page request is an ordinary hop.
     const hosting = shouldHostWorkspace();
+    // No native handler, and this server draws tabs with a Chrome of its own
+    // (D1812): its stand-in takes the handler's place. Nothing connects yet.
+    if (hosting && browserFeatureOn() && !browserNativePort() && config?.browser_tabs_host === "chrome") installChromeTabs();
     // BROWSER TABS (SPEC §58): a host, the flag, and the desktop app's handler
     // — decided once, here, as hosting is. Off anywhere, nothing changes.
     const browserTabs = hosting && browserFeatureOn() && browserNativePort() !== null;
