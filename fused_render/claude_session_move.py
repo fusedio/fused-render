@@ -212,8 +212,17 @@ def _path_rewrites(old_root: str, new_root: str) -> list:
     return out
 
 
-def _rewrite_cwd(src: str, dst: str, old_root: str, new_root: str) -> None:
-    """Copy `src` to `dst`, repointing every spelling of `old_root`.
+def _cwd_rewrites(old: str, new: str) -> list:
+    """`_path_rewrites`' shape for ONE chat leaving a folder that stays where
+    it is (`move_session`): only the `cwd` fields that name `old` itself. Any
+    other mention of it (`old/notes.md`) is still true."""
+    ob, nb = (json.dumps(os.path.abspath(p), ensure_ascii=False).encode("utf-8") for p in (old, new))
+    return [(re.compile(rb'("cwd"\s*:\s*)' + re.escape(ob)), rb"\1" + nb.replace(b"\\", b"\\\\"))]
+
+
+def _rewrite_cwd(src: str, dst: str, old_root: str, new_root: str, rewrites: list | None = None) -> None:
+    """Copy `src` to `dst`, repointing every spelling of `old_root` (or what
+    `rewrites` names).
 
     Only a line that mentions the old path is touched; everything else —
     unparseable lines included — is copied byte for byte, so a transcript
@@ -224,7 +233,8 @@ def _rewrite_cwd(src: str, dst: str, old_root: str, new_root: str) -> None:
     nothing JSON escapes (`re.escape` guards the pattern side), so a valid
     line stays valid.
     """
-    rewrites = _path_rewrites(old_root, new_root)
+    if rewrites is None:
+        rewrites = _path_rewrites(old_root, new_root)
     tmp = dst + ".tmp"
     with open(src, "rb") as fin, open(tmp, "wb") as fout:
         for raw in fin:
@@ -397,3 +407,58 @@ def relocate(old_root: str, new_root: str, *, projects_dir: str | None = None,
                 except OSError:
                     logger.debug("tidying bucket %s failed", bucket, exc_info=True)
     return {"moved": moved, "pending": pending, "complete": not pending}
+
+
+def _carried(src: str, dst: str, rewrites: list) -> bool:
+    """Does `dst` open with everything `src` holds, line for line as rewritten:
+    a move cut short between its copy and its delete?"""
+    with open(src, "rb") as fin, open(dst, "rb") as there:
+        for raw in fin:
+            for pattern, replacement in rewrites:
+                raw = pattern.sub(replacement, raw)
+            if there.readline() != raw:
+                return False
+    return True
+
+
+def move_session(session_id: str, old_cwd: str, new_cwd: str) -> bool:
+    """Move ONE session from folder `old_cwd`, which stays, to `new_cwd` (a web
+    chat to its site's folder, D1816). True when nothing of it is left to
+    move; False when it is running, or a write failed: ask again later. The
+    copy is whole before the source goes, so the transcript is never lost."""
+    live: set = set()
+    for _b, sessions_dir in roots.sessions_roots(SESSIONS_DIR):
+        live |= _live_session_ids(sessions_dir)
+    done = True
+    for _b, projects_dir in roots.projects_roots(PROJECTS_DIR):
+        bucket = os.path.join(projects_dir, munge(old_cwd))
+        target = os.path.join(projects_dir, munge(new_cwd))
+        src = os.path.join(bucket, session_id + ".jsonl")
+        dst = os.path.join(target, session_id + ".jsonl")
+        if not os.path.isfile(src):
+            continue
+        cwd = transcript_cwd(src)
+        if not cwd or _norm(cwd) != _norm(old_cwd):
+            continue  # another folder's chat sharing the bucket's name
+        try:
+            if session_id in live or session_liveness.transcript_turn_open(
+                    src, time.time(), interrupt_closes=False):
+                done = False
+                continue
+            rewrites = _cwd_rewrites(old_cwd, new_cwd)
+            if os.path.exists(dst):
+                # Carried already: the one there wins (`relocate`). The source
+                # goes only when the other holds all of it.
+                if not _carried(src, dst, rewrites):
+                    continue
+            else:
+                os.makedirs(target, exist_ok=True)
+                _rewrite_cwd(src, dst, old_cwd, new_cwd, rewrites)
+            os.remove(src)
+            _move_aside(os.path.join(bucket, session_id), os.path.join(target, session_id))
+        except FileNotFoundError:
+            continue  # a concurrent move got there first
+        except OSError:
+            done = False
+            logger.debug("moving session %s failed", session_id, exc_info=True)
+    return done

@@ -171,7 +171,7 @@ def test_a_pill_clicked_twice_comes_back_first(client):
 def test_repeated_web_chats_on_a_site_offer_the_latest_again():
     p = _profile()
     for sid, title in (("s1", "Find a bus to Pune"), ("s2", "Bus to Goa this Friday")):
-        sites.attach(sid, p, "https://redbus.in/")
+        sites.attach(sid, p, "https://redbus.in/", folder=sites.ensure_file(p["path"], "redbus.in"))
         tasks_store.record_title(sid, title)
     labels = [x["label"] for x in bpl.answer("", None, now=NOW)["pills"]]
     assert labels and labels[-1] in ("Find a bus to Pune", "Bus to Goa this Friday")

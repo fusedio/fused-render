@@ -7,6 +7,7 @@ the registry, the old global history file) and the per-session stores.
 """
 import json
 import os
+import shutil
 
 import pytest
 from fastapi.testclient import TestClient
@@ -66,7 +67,7 @@ def _visit(row, url, title="", now=NOW, typed=False):
 
 
 def _file(row, key):
-    return os.path.join(row["path"], key + sites.EXT)
+    return os.path.join(row["path"], key)
 
 
 # ---- the index ------------------------------------------------------------------
@@ -85,12 +86,12 @@ def test_index_lists_one_profile_newest_first_and_follows_every_write(tmp_path):
     assert "https://github.com/a" in [v["url"] for v in bph.index(personal["path"])]
 
 
-def test_a_site_file_deleted_in_finder_drops_out(tmp_path):
+def test_a_site_deleted_in_finder_drops_out(tmp_path):
     personal, _ = _two_profiles()
     _visit(personal, "https://github.com/", "GitHub")
     _visit(personal, "https://example.com/", "Ex")
     assert len(bph.index(personal["path"])) == 2
-    os.unlink(_file(personal, "github.com"))  # not through browser_sites
+    shutil.rmtree(_file(personal, "github.com"))  # not through browser_sites
     assert [v["url"] for v in bph.index(personal["path"])] == ["https://example.com/"]
 
 
@@ -227,7 +228,7 @@ def test_clear_all_time_deletes_files_left_empty(client):
                                   "name": "A", "sub": "", "path": ""}, now=NOW)
     r = client.post("/api/browser/history/clear", headers=H, json={"profile": personal["id"]})
     assert r.json()["removed"] == 2
-    assert [n for n in os.listdir(personal["path"]) if n.endswith(sites.EXT)] == []
+    assert sites.list_sites(personal["path"]) == []
     assert bph.read_shortcuts(personal["path"]) == []
     assert client.post("/api/browser/history/clear", headers=H, json={}).status_code == 400
     assert client.post("/api/browser/history/clear", headers=H,
@@ -296,7 +297,7 @@ def test_migration_moves_the_old_file_into_personal_once(client):
     [v] = gh["visits"]
     assert (v["count"], v["typed"]) == (2, 1)
     assert gh["last_url"] == "https://github.com/"
-    assert os.path.isfile(_file(personal, "en.wikipedia.org"))
+    assert sites.is_site(_file(personal, "en.wikipedia.org"))
     assert [s["text"] for s in bph.read_shortcuts(personal["path"])] == ["gi"]
     assert not os.path.exists(_file(work, "github.com"))
     # Twice: nothing to move, nothing doubled.
@@ -344,9 +345,9 @@ def test_reset_store_removes_only_the_store_through_the_release_path(client, tmp
     r = client.post(f"/api/browser/profiles/{work['id']}/reset-store", headers=H)
     assert r.status_code == 200 and r.json() == {"reset": work["id"], "store": "removed"}
     assert released == [store] and not os.path.exists(store)
-    # The profile stays: folder, domain files, id.
+    # The profile stays: folder, sites, id.
     assert bp.get(work["id"]) is not None
-    assert os.path.isfile(_file(work, "work.example"))
+    assert sites.is_site(_file(work, "work.example"))
 
 
 def test_reset_store_pending_is_swept_at_the_next_start(client, tmp_path, monkeypatch):
@@ -395,7 +396,7 @@ def test_one_search_is_one_history_row_and_old_rows_merge(client):
     _visit(personal, "https://www.google.com/search?q=cats&sca_esv=1&ei=a&ved=b", "cats", now=NOW - 5000)
     _visit(personal, "https://www.google.com/search?q=cats&ei=c&gs_lp=d", "cats", now=NOW)
     # A row written before the trim, by hand.
-    path = _file(personal, "google.com")
+    path = sites.record_path(_file(personal, "google.com"))
     data = json.loads(open(path).read())
     data["visits"].append({"url": "https://www.google.com/search?q=cats&sxsrf=old", "title": "cats",
                            "count": 4, "typed": 0, "last": NOW - 9000})
@@ -428,14 +429,14 @@ def test_forget_and_clear_keep_the_site_title_rule(client):
     # Clearing the hour that held the front page leaves the site key.
     client.post("/api/browser/history/clear", headers=H,
                 json={"profile": personal["id"], "since": NOW - 7300})
-    kept = json.loads(open(path).read())
+    kept = json.loads(open(sites.record_path(path)).read())
     assert (kept["title"], kept["title_root"]) == ("reddit.com", False) and "s1" in kept["chats"]
 
 
 def test_an_old_file_is_repaired_for_the_history_page_and_site_count(client):
     personal, _ = _two_profiles()
-    path = os.path.join(personal["path"], "reddit.com.fusedsite")
-    with open(path, "w") as fh:
+    path = sites.ensure_file(personal["path"], "reddit.com")
+    with open(sites.record_path(path), "w") as fh:
         json.dump({"v": 1, "site": "reddit.com", "title": "One post's headline",
                    "visits": [{"url": "https://www.reddit.com/r/x/", "title": "One post's headline",
                                "count": 1, "last": NOW}]}, fh)

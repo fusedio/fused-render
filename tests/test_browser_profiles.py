@@ -110,13 +110,13 @@ def test_nothing_is_made_while_the_switch_is_off(tmp_path):
     assert not _browser(tmp_path).exists()
 
 
-def test_first_profile_is_personal_with_a_google_file(tmp_path):
+def test_first_profile_is_personal_with_a_google_site(tmp_path):
     _on()
     row = bp.ensure_default()
     folder = _browser(tmp_path) / "Personal"
     assert row["name"] == "Personal" and row["colour"] == "blue" and row["letter"] == "P"
     assert row["path"] == str(folder)
-    assert (folder / "google.com.fusedsite").is_file()
+    assert (folder / "google.com" / ".fused" / "site.json").is_file()
     marker = json.loads((folder / ".fused" / "profile.json").read_text())
     assert marker["v"] == 1 and marker["id"] == row["id"] and marker["colour"] == "blue"
     assert (_browser(tmp_path) / ".gitignore").read_text() == "*\n"
@@ -174,7 +174,7 @@ def test_set_colour(tmp_path):
 def test_rename_goes_through_the_fs_rename_route(tmp_path, monkeypatch, env):
     _on()
     row = bp.ensure_default()
-    sites.attach("sess-1", row, "https://a.com/", now=1)
+    sites.attach("sess-1", row, "https://a.com/", folder=sites.ensure_file(row["path"], "a.com"), now=1)
     seen = []
     real = fs_mutate.api_fs_rename
     monkeypatch.setattr(fs_mutate, "api_fs_rename",
@@ -184,7 +184,7 @@ def test_rename_goes_through_the_fs_rename_route(tmp_path, monkeypatch, env):
     assert err is None and out["id"] == row["id"] and out["name"] == "Home" and out["path"] == new
     assert seen == [{"src": row["path"], "dst": new}]
     assert env == [(row["path"], new)], "the chats follow, as for any folder renamed in the app"
-    assert sites.web_record("sess-1")["origin"] == os.path.join(new, "a.com.fusedsite")
+    assert sites.web_record("sess-1")["origin"] == os.path.join(new, "a.com")
     assert _registry()[row["id"]]["path"] == new and _registry()[row["id"]]["name"] == "Home"
 
 
@@ -261,13 +261,13 @@ def test_delete_removes_the_store_when_the_engine_lets_it_go(tmp_path, monkeypat
 def test_renamed_in_finder_is_found_again_and_its_chats_follow(tmp_path, env):
     _on()
     row = bp.ensure_default()
-    sites.attach("sess-1", row, "https://a.com/", now=1)
+    sites.attach("sess-1", row, "https://a.com/", folder=sites.ensure_file(row["path"], "a.com"), now=1)
     new = str(_browser(tmp_path) / "Home")
     os.rename(row["path"], new)
     bp.reconcile(force=True)
     assert env == [(row["path"], new)]
     assert bp.get(row["id"])["path"] == new
-    assert sites.web_record("sess-1")["origin"] == os.path.join(new, "a.com.fusedsite")
+    assert sites.web_record("sess-1")["origin"] == os.path.join(new, "a.com")
     assert _registry()[row["id"]]["path"] == new
 
 
@@ -305,8 +305,8 @@ def test_a_rename_that_left_a_running_chat_behind_is_retried(tmp_path, monkeypat
     assert calls[0] == (old, new) and _moves() == {old: row["id"]}
     # Meanwhile the old path IS the profile's folder: never "missing".
     assert bp.current_path(old) == new
-    assert (bp.current_path(os.path.join(old, "a.com.fusedsite"))
-            == os.path.join(new, "a.com.fusedsite"))
+    assert (bp.current_path(os.path.join(old, "a.com"))
+            == os.path.join(new, "a.com"))
     n = len(calls)
     bp.reconcile(force=True)
     assert len(calls) == n + 1 and calls[-1] == (old, new), "tried again while it runs"
@@ -357,7 +357,7 @@ def test_a_finder_copy_gets_a_fresh_id(tmp_path):
     assert len(rows) == 2 and len({r["id"] for r in rows}) == 2
     assert bp.get(row["id"])["path"] == row["path"], "the original keeps its id"
     copy = next(r for r in rows if r["id"] != row["id"])
-    assert (_browser(tmp_path) / "Personal copy" / "google.com.fusedsite").exists()
+    assert (_browser(tmp_path) / "Personal copy" / "google.com" / ".fused" / "site.json").exists()
     assert copy["colour"] == row["colour"]
 
 
@@ -538,7 +538,14 @@ def test_browser_folder_files_are_written_into_a_folder_that_was_there(tmp_path)
     bp.ensure_default()                               # the profile is there already
     assert (own / ".gitignore").read_text() == "*\n"
     text = " ".join((own / "CLAUDE.md").read_text().split())
-    assert "browsing records" in text and "do not read them unless the user asks" in text
+    assert "`.fused/site.json` is one web site" in text and "do not read them unless the user asks" in text
+    # The text of before D1816 is replaced, word for word only.
+    (own / "CLAUDE.md").write_text(bp._OLD_CLAUDE_MD)
+    bp.ensure_default()
+    assert (own / "CLAUDE.md").read_text() == bp.CLAUDE_MD
+    (own / "CLAUDE.md").write_text(bp._OLD_CLAUDE_MD + "mine\n")
+    bp.ensure_default()
+    assert (own / "CLAUDE.md").read_text() == bp._OLD_CLAUDE_MD + "mine\n"
 
 
 def test_a_move_with_no_registry_creates_nothing(tmp_path):
@@ -644,3 +651,70 @@ def test_profiles_come_alive_only_in_a_run_whose_engine_started_with_them(tmp_pa
     personal = bp.default_profile()
     assert bp.engine_store(None) == os.path.join(root, "tab-" + personal["id"])
     assert bp.engine_ready() is True
+
+
+# ---- site files of before D1816 -----------------------------------------------------
+
+
+def _old_layout(row, sid="sess-1"):
+    path = os.path.join(row["path"], "reddit.com.fusedsite")
+    with open(path, "w") as fh:
+        json.dump({"v": 1, "site": "reddit.com", "last": 5, "visits": [
+            {"url": "https://www.reddit.com/", "title": "Reddit", "count": 1, "last": 5}]}, fh)
+    tasks_store._update(sites.WEB_FILE, lambda s: (s.update({sid: {
+        "profile": row["id"], "origin": path, "provisional": False, "updated": 1}}), True))
+    return path
+
+
+def test_the_reconcile_migrates_the_old_site_files(tmp_path, monkeypatch):
+    from fused_render import claude_session_move
+    from fused_render.shell import storage
+
+    _on()
+    row = bp.ensure_default()
+    old = _old_layout(row)
+    home = os.path.join(row["path"], "reddit.com")
+    os.makedirs(storage.home_dir(), exist_ok=True)
+    recents = os.path.join(storage.home_dir(), "recents.json")
+    storage.write_json(recents, {"entries": [{"url": "/explorer/view" + old, "title": "reddit.com"}]})
+    asked = []
+    monkeypatch.setattr(claude_session_move, "move_session",
+                        lambda sid, a, b: asked.append((sid, a, b)) or len(asked) > 1)
+    bp.reconcile(force=True)
+    assert not os.path.exists(old) and sites.is_site(home)
+    assert storage.read_json(recents)["entries"][0]["url"] == "/explorer/view" + home
+    assert asked == [("sess-1", row["path"], home)] and sites.web_record("sess-1")["moving"]
+    bp.reconcile(force=True)                          # it was running: asked again
+    assert len(asked) == 2 and "moving" not in sites.web_record("sess-1")
+    bp.reconcile(force=True)
+    assert len(asked) == 2
+    # A settled profile is not read again: one stat.
+    monkeypatch.setattr(sites, "migrate_folder", lambda *a: pytest.fail("read again"))
+    bp.reconcile(force=True)
+
+
+def test_nothing_migrates_with_the_switch_off(tmp_path):
+    _on()
+    row = bp.ensure_default()
+    old = _old_layout(row)
+    prefs.write_pref("browser_enabled", False)
+    before = sites.web_record("sess-1")
+    bp.reconcile(force=True)
+    assert os.path.isfile(old) and not os.path.exists(os.path.join(row["path"], "reddit.com"))
+    assert sites.web_record("sess-1") == before
+    assert bp.is_site_folder(os.path.join(row["path"], "google.com")) is False, "a plain folder"
+
+
+def test_the_profile_a_path_is_in(tmp_path):
+    _on()
+    row = bp.ensure_default()
+    site = os.path.join(row["path"], "google.com")
+    for path in (row["path"], row["path"] + "/", site, os.path.join(site, "a", "b.md")):
+        assert bp.profile_at(path)[0] == row["path"] and bp.profile_at(path)[1]["id"] == row["id"]
+    for path in (str(_browser(tmp_path)), str(tmp_path), "", None, str(_browser(tmp_path) / "calls")):
+        assert bp.profile_at(path) is None
+    assert bp.is_site_folder(site) and not bp.is_site_folder(row["path"])
+    assert not bp.is_site_folder(os.path.join(site, ".fused"))
+    own = os.path.join(row["path"], "example.com")
+    os.mkdir(own)
+    assert not bp.is_site_folder(own), "a folder of the person's own"

@@ -1,28 +1,33 @@
-"""Domain files and the chats on web tabs (D1742, SPEC BT-16).
+"""Site folders and the chats on web tabs (D1742, D1816, SPEC BT-16).
 
 A browser profile is a folder (`browser_profiles`, D1741 / BT-15); every web
-SITE that profile has loaded is one JSON file in it, `<site key>.fusedsite`:
-the site's last page, its visits, and the chats started on it with the pages
-their tab went through (the chat's TRAIL). The file is an app record the
-person can see and open, never a page — its strings come from web pages and
-are data: cleaned and capped here before they are saved, never markup.
+SITE that profile has loaded is a REAL FOLDER in it, `<site key>/`, holding its
+record, `.fused/site.json`: the site's last page, its visits, and the chats
+started on it with the pages their tab went through (the chat's TRAIL). The
+record's strings come from web pages and are data: cleaned and capped here
+before they are saved, never markup. A folder without the record is a plain
+folder of the person's own and is never touched. In this module a site's
+`path` is its folder (`record_path` names the file); a `<site key>.fusedsite`
+file is the layout before D1816, only read and migrated (`migrate_folder`).
 
-The chat side lives in one private store beside the other per-session stores
-(`tasks_store.STATE_DIR/web.json`): which profile a chat's tab is in, its
-ORIGIN domain file, and the last page it was on, so the Tasks row can name
-the site and reopening the chat can open its tab on the last page.
+A CHAT'S HOME (D1816) is the folder it works in, fixed when it starts: the
+site folder for a chat started on a real site, the PROFILE folder for one
+started on a blank, search or sign-in page. The chat side lives in one private
+store beside the other per-session stores (`tasks_store.STATE_DIR/web.json`):
+which profile a chat's tab is in, its home (`origin`), and the last page it was
+on, so reopening the chat can open its tab there.
 
 WHAT IS STORED, never what is navigated:
-- A site file's `title` is the SITE's name: the title of a visit to its front
+- A site record's `title` is the SITE's name: the title of a visit to its front
   page (path `/`, no query), else the site key. A deeper page never sets it.
   `title_root` says which: true = `title` came from the front page; false =
   it is the site key. A file written before the marker existed is repaired
   on read (so on its next write): its title is kept only when a front-page
   visit in `visits` carries that same title, else it becomes the site key.
 - SIGN-IN PAGES ARE PASS-THROUGH (`is_signin`: a short list of hosts that
-  exist only to sign in, `SIGNIN_HOSTS`). Such a page never settles a chat's
-  provisional origin, never joins a chat's trail and never becomes its last
-  page; its own site file is still written, and the browser history keeps it
+  exist only to sign in, `SIGNIN_HOSTS`). Such a page is no chat's home, never
+  joins a chat's trail and never becomes its last page; its own site record is
+  still written, and the browser history keeps it
   (the true record) while the address-bar suggestions leave it out
   (`browser_history.get_history`).
 - SEARCH RESULTS ARE STORED TRIMMED (`trim_search`): a results page keeps
@@ -42,6 +47,7 @@ import json
 import logging
 import os
 import re
+import shutil
 import tempfile
 import threading
 import time
@@ -52,7 +58,9 @@ from fused_render import tasks_store
 
 logger = logging.getLogger(__name__)
 
+#: The site FILE of before D1816: read, migrated, never written.
 EXT = ".fusedsite"
+VERSION = 2
 WEB_FILE = "web.json"
 SEARCH_SITE = "google.com"
 
@@ -63,7 +71,7 @@ MAX_TRAIL = 100
 MAX_CHATS = 50
 MAX_CHAT_SITES = 12
 MAX_WEB_RECORDS = 5000
-#: A domain file bigger than this is not read (a listing never fails on it).
+#: A site record bigger than this is not read (a listing never fails on it).
 MAX_FILE_BYTES = 4 * 1024 * 1024
 RECENT_S = 30 * 24 * 3600
 
@@ -82,15 +90,15 @@ SIGNIN_HOSTS = frozenset({
 })
 _BIDI = {0x061C, 0x200E, 0x200F, *range(0x202A, 0x202F), *range(0x2066, 0x206A)}
 
-# Every domain-file write in this process: a visit is a read-modify-write of
+# Every site-record write in this process: a visit is a read-modify-write of
 # one or two small files, and two tabs settling at once must not lose one.
 _LOCK = threading.RLock()
-# Bumped on every domain-file write or removal here: the per-profile history
+# Bumped on every site-record write or removal here: the per-profile history
 # index (`browser_profile_history`, D1743) is stamped with it, so it is never
 # stale after a write that went through this module.
 _WRITES = 0
 #: A visit that is not typed counts once per this long (D1740's rule, kept
-#: for the domain files, D1743): a reload or a back/forward hop only moves
+#: for the site records, D1743): a reload or a back/forward hop only moves
 #: `last`.
 THROTTLE_S = 30 * 60
 
@@ -281,7 +289,7 @@ def is_blank(url) -> bool:
     return site_key(url) is None
 
 
-# ---- one domain file ----------------------------------------------------------
+# ---- one site record ----------------------------------------------------------
 
 
 def _int(value, default=0) -> int:
@@ -322,9 +330,9 @@ def _chat_at(chat: dict) -> int:
 
 
 def normalize(data, site: str, now: int | None = None) -> dict:
-    """Any parsed JSON (or garbage) as a well-formed domain file for `site`,
+    """Any parsed JSON (or garbage) as a well-formed site record for `site`,
     cleaned and capped. The `site` INSIDE a readable file wins over the name
-    it was found under: a file renamed by hand still belongs to its site."""
+    it was found under: a folder renamed by hand still belongs to its site."""
     now = int(now if now is not None else time.time())
     data = data if isinstance(data, dict) else {}
     inner = data.get("site")
@@ -374,7 +382,7 @@ def normalize(data, site: str, now: int | None = None) -> dict:
                                    for v in visits)
     if not (root and title):
         title, root = site, False
-    return {"v": 1, "site": site,
+    return {"v": VERSION, "site": site,
             "title": title,
             "title_root": root,
             "first": _int(data.get("first")),
@@ -385,7 +393,7 @@ def normalize(data, site: str, now: int | None = None) -> dict:
 
 
 def front_title(data: dict) -> tuple[str, bool]:
-    """`(title, title_root)` of a domain file from its visits alone: the
+    """`(title, title_root)` of a site record from its visits alone: the
     newest front-page visit's title, else the site key (a file whose visits
     were forgotten or cleared, D1743)."""
     roots = [v for v in data.get("visits") or [] if v.get("title") and is_root_page(v.get("url"))]
@@ -394,57 +402,115 @@ def front_title(data: dict) -> tuple[str, bool]:
     return data.get("site") or "", False
 
 
-def _stem(path: str) -> str:
-    name = os.path.basename(path)
-    return name[:-len(EXT)] if name.endswith(EXT) else name
+def record_path(path: str) -> str:
+    """The record of the site at `path`: `.fused/site.json` in its folder; an
+    old site file is its own record."""
+    return path if path.endswith(EXT) else os.path.join(path, ".fused", "site.json")
+
+
+def is_site(path: str) -> bool:
+    """Is `path` a site folder: a real folder holding a site record?"""
+    return (not path.endswith(EXT) and not os.path.islink(path)
+            and os.path.isfile(record_path(path)))
+
+
+def site_of(path: str) -> str:
+    """The site key a site's path names (`reddit.com 2`, a site whose own name
+    was taken, is reddit.com: a key has no space)."""
+    name = os.path.basename(path.rstrip(os.sep))
+    return (name[:-len(EXT)] if name.endswith(EXT) else name).split(" ")[0]
+
+
+def _load(path: str):
+    """The record's parsed JSON, None when it cannot be read."""
+    record = record_path(path)
+    try:
+        if os.path.getsize(record) <= MAX_FILE_BYTES:
+            with open(record, encoding="utf-8") as fh:
+                return json.load(fh)
+    except (OSError, ValueError):
+        pass
+    return None
 
 
 def read_file(path: str) -> dict:
-    """The domain file at `path`, normalized. Missing, unreadable, too big or
-    broken JSON reads as an empty record for the site its name says: a
+    """The record of the site at `path`, normalized. Missing, unreadable, too
+    big or broken JSON reads as an empty record for the site its name says: a
     listing never fails on one, and the next visit rewrites it whole."""
-    data = None
-    try:
-        if os.path.getsize(path) <= MAX_FILE_BYTES:
-            with open(path, encoding="utf-8") as fh:
-                data = json.load(fh)
-    except (OSError, ValueError):
-        data = None
-    return normalize(data, _stem(path))
+    return normalize(_load(path), site_of(path))
 
 
-def write_file(path: str, data: dict) -> bool:
-    """Atomic write of one domain file INTO AN EXISTING FOLDER — never makes
-    the folder: a profile folder deleted in Finder must not come back as a
-    plain folder because a tab was still open on it. False when not written."""
-    folder = os.path.dirname(path)
-    if not os.path.isdir(folder):
-        return False
-    try:
-        fd, tmp = tempfile.mkstemp(dir=folder, prefix="." + os.path.basename(path) + ".",
-                                   suffix=".tmp")
-    except OSError:
-        return False
+def _dump(folder: str, data: dict) -> None:
+    """`data` as `<folder>/site.json`, atomically (`folder` is there)."""
+    fd, tmp = tempfile.mkstemp(dir=folder, prefix=".site.json.", suffix=".tmp")
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             json.dump(data, fh, ensure_ascii=False, indent=1)
-        os.replace(tmp, path)
-        _wrote()
-        return True
+        os.replace(tmp, os.path.join(folder, "site.json"))
     except OSError:
-        logger.warning("browser: could not write %s", path, exc_info=True)
         try:
             os.unlink(tmp)
         except OSError:
             pass
+        raise
+
+
+def write_file(path: str, data: dict) -> bool:
+    """Atomic write of one site's record, its folder made on the first one —
+    whole, under a hidden name, then renamed, so a site folder never exists
+    without its record. Never makes the PROFILE folder: one deleted in Finder
+    must not come back because a tab was still open on it. False when not
+    written."""
+    profile = os.path.dirname(path)
+    if path.endswith(EXT) or not os.path.isdir(profile):
+        return False
+    try:
+        if os.path.isdir(path):
+            own = os.path.join(path, ".fused")
+            os.makedirs(own, exist_ok=True)
+            _dump(own, data)
+        else:
+            fresh = tempfile.mkdtemp(dir=profile, prefix=".site-")
+            try:
+                own = os.path.join(fresh, ".fused")
+                os.mkdir(own)
+                _dump(own, data)
+                os.chmod(fresh, 0o755)
+                os.rename(fresh, path)
+            except OSError:
+                shutil.rmtree(fresh, ignore_errors=True)
+                raise
+        _wrote()
+        return True
+    except OSError:
+        logger.warning("browser: could not write %s", path, exc_info=True)
         return False
 
 
+def _has_chats(path: str) -> bool:
+    """Does any chat work in this folder (a transcript in its bucket)?"""
+    from fused_render import claude_session_move as move
+    from fused_render.agent_backends import roots
+
+    for _b, root in roots.projects_roots(move.PROJECTS_DIR):
+        try:
+            if any(n.endswith(".jsonl") for n in os.listdir(os.path.join(root, move.munge(path)))):
+                return True
+        except OSError:
+            continue
+    return False
+
+
 def remove_file(path: str) -> bool:
-    """Delete one domain file (its history cleared, no chats left in it,
-    D1743). False when it could not be."""
+    """Take away a site whose history was cleared (D1743): its folder, only
+    when it holds nothing but its record and no chat works in it. False when
+    it stays (the caller keeps an empty record in it)."""
     try:
-        os.unlink(path)
+        if set(os.listdir(path)) - {".fused", ".DS_Store"} or _has_chats(path):
+            return False
+        if set(os.listdir(os.path.join(path, ".fused"))) - {"site.json", ".DS_Store"}:
+            return False
+        shutil.rmtree(path)
     except FileNotFoundError:
         return True
     except OSError:
@@ -459,19 +525,19 @@ def empty_file(site: str, now: int | None = None) -> dict:
     return normalize({}, site, now)
 
 
-# Per folder: file name -> (mtime_ns, inner site), so finding a renamed file
-# does not re-read every file in the profile on every visit.
+# Per profile folder: site folder name -> (record's mtime_ns, inner site, used),
+# so finding a renamed one does not re-read every record on every visit.
 _INNER_SITES: dict[str, dict[str, tuple[int, str, bool]]] = {}
 
 
 def _site_files(folder: str) -> list[tuple[str, str]]:
-    """`(path, site)` for every domain file in `folder`, canonical names
-    first. A sync conflict copy ("google.com 2.fusedsite") of a site that has
-    its canonical file comes after it and is ignored by callers that take the
-    first file per site."""
+    """`(path, site)` for every site folder in profile `folder`, canonical
+    names first. A copy ("google.com copy") of a site that has its canonical
+    folder comes after it and is ignored by callers that take the first per
+    site."""
     try:
         names = sorted(n for n in os.listdir(folder)
-                       if n.endswith(EXT) and not n.startswith("."))
+                       if not n.startswith(".") and is_site(os.path.join(folder, n)))
     except OSError:
         return []
     memo = _INNER_SITES.setdefault(folder, {})
@@ -479,7 +545,7 @@ def _site_files(folder: str) -> list[tuple[str, str]]:
     for name in names:
         path = os.path.join(folder, name)
         try:
-            mtime = os.stat(path).st_mtime_ns
+            mtime = os.stat(record_path(path)).st_mtime_ns
         except OSError:
             continue
         hit = memo.get(name)
@@ -491,25 +557,30 @@ def _site_files(folder: str) -> list[tuple[str, str]]:
     for name in list(memo):
         if name not in names:
             memo.pop(name, None)
-    out.sort(key=lambda ps: (_stem(ps[0]) != ps[1], ps[0]))
+    out.sort(key=lambda ps: (os.path.basename(ps[0]) != ps[1], ps[0]))
     return out
 
 
 def site_path(folder: str, key: str) -> str:
-    """The domain file of `key` in profile `folder`: its canonical name when
-    that holds the site, else any file whose INSIDE says this site (renamed
-    by hand), else the canonical name (to be made)."""
-    canonical = os.path.join(folder, key + EXT)
-    if os.path.isfile(canonical):
+    """The folder of site `key` in profile `folder`: its canonical name when
+    that is a site, else any site folder whose INSIDE says this site (renamed
+    by hand), else the name to make it under — the canonical one, or `<key> 2`
+    … when the person has a folder or file of their own there."""
+    canonical = os.path.join(folder, key)
+    if is_site(canonical):
         return canonical
     for path, site in _site_files(folder):
         if site == key:
             return path
-    return canonical
+    path, n = canonical, 1
+    while os.path.lexists(path):
+        n += 1
+        path = f"{canonical} {n}"
+    return path
 
 
 def list_sites(folder: str) -> list[dict]:
-    """One row per site in profile `folder` (`key`, `path`), newest name
+    """One row per site in profile `folder` (`key`, `path`), canonical name
     first per site; duplicates of a site are left out."""
     seen = set()
     out = []
@@ -522,7 +593,7 @@ def list_sites(folder: str) -> list[dict]:
 
 
 def site_count(folder: str) -> int:
-    """The sites the profile has USED: a file holding at least one visit or
+    """The sites the profile has USED: a record holding at least one visit or
     one chat (the empty `google.com` a profile starts with is not one yet)."""
     _site_files(folder)
     memo = _INNER_SITES.get(folder, {})
@@ -530,14 +601,24 @@ def site_count(folder: str) -> int:
 
 
 def ensure_file(folder: str, key: str, now: int | None = None) -> str | None:
-    """The domain file of `key` in `folder`, made empty when it is missing
-    (a chat that needs its origin before the first visit lands). None when
-    the folder is not there."""
+    """The folder of site `key` in `folder`, made with an empty record when it
+    is missing. None when the profile folder is not there."""
     with _LOCK:
         path = site_path(folder, key)
-        if os.path.isfile(path):
+        if is_site(path):
             return path
         return path if write_file(path, empty_file(key, now)) else None
+
+
+def chat_home(folder: str, url) -> str:
+    """THE HOME OF A CHAT STARTED ON `url` in profile `folder` (D1816), and so
+    a web tab's place: its site's folder once the site has one, else — a
+    blank, search or sign-in page, or a site not visited yet — the profile."""
+    key = site_key(url)
+    if not key or is_search(url) or is_signin(url):
+        return folder
+    path = site_path(folder, key)
+    return path if is_site(path) else folder
 
 
 # ---- a visit --------------------------------------------------------------
@@ -591,16 +672,16 @@ def _add_step(data: dict, sid: str, url: str, title: str, now: int,
 def record_visit(profile: dict, url, title=None, typed: bool = False, bump: bool = True,
                  chat: str | None = None, now: float | None = None) -> dict | None:
     """One settled, non-failed main-frame page of a tab in `profile`
-    (`{"id", "path"}`): its site's domain file gains the visit (made on the
-    first one), and when the tab is attached to `chat` the page joins that
-    chat's trail in its ORIGIN file and its last page in `web.json` — the
-    origin first flipping from the search page to this site when the chat was
-    started on a search page and this is the first real site (contract §5).
-    A sign-in page (`is_signin`) gains its own site file's visit only.
+    (`{"id", "path"}`): its site's record gains the visit (the site folder made
+    on the first one), and when the tab is attached to `chat` the page joins
+    that chat's trail in its home site's record and becomes its last page in
+    `web.json`. The chat's home never moves (D1816). A sign-in page
+    (`is_signin`) gains its own site's visit only.
 
-    Answers `{"site": {"key", "path"}, "origin"?: {"path", "provisional"}}`,
-    or None for a page with no site (blank, file:, data:, a failed parse) or
-    a profile folder that is not there — nothing is saved for those."""
+    Answers `{"site": {"key", "path"}, "home", "chat"?}` — `home` the tab's
+    place on this page (`chat_home`), `chat` true when the page was kept for
+    the chat — or None for a page with no site (blank, file:, data:, a failed
+    parse) or a profile folder that is not there: nothing is saved for those."""
     key = site_key(url)
     clean = clean_url(url)
     folder = str(profile.get("path") or "")
@@ -610,48 +691,26 @@ def record_visit(profile: dict, url, title=None, typed: bool = False, bump: bool
     page_title = clean_text(title, MAX_TITLE)
     with _LOCK:
         path = site_path(folder, key)
-        data = read_file(path) if os.path.isfile(path) else empty_file(key, now)
+        data = read_file(path) if is_site(path) else empty_file(key, now)
         _add_visit(data, clean, page_title, bool(typed), bool(bump), now)
         if not write_file(path, data):
             return None
-        out: dict = {"site": {"key": key, "path": path}}
-        if chat:
-            origin = _chat_visit(str(chat), profile, key, path, clean, page_title, now)
-            if origin is not None:
-                out["origin"] = origin
+        out: dict = {"site": {"key": key, "path": path}, "home": chat_home(folder, url)}
+        if chat and _chat_visit(str(chat), profile, key, clean, page_title, now):
+            out["chat"] = True
     return out
 
 
-def _chat_visit(sid: str, profile: dict, key: str, site_file: str, url: str,
-                title: str, now: int) -> dict | None:
+def _chat_visit(sid: str, profile: dict, key: str, url: str, title: str, now: int) -> bool:
     rec = web_record(sid)
-    if rec is None or rec.get("profile") != profile.get("id"):
-        return None
-    origin = str(rec.get("origin") or "")
-    provisional = bool(rec.get("provisional"))
-    if is_signin(url):
-        # Pass-through: no trail step, no last page, the origin as it is.
-        return {"path": origin, "provisional": provisional, "changed": False}
-    changed = False
-    if provisional and not is_search(url) and origin != site_file:
-        # The FIRST real site after a blank or search start: the origin moves
-        # here, once, and takes the chat's trail so far with it.
-        moved = None
-        if origin and os.path.isfile(origin):
-            old = read_file(origin)
-            moved = old["chats"].pop(sid, None)
-            write_file(origin, old)
-        data = read_file(site_file)
-        if moved is not None:
-            data["chats"][sid] = moved
-        _add_step(data, sid, url, title, now, origin_url=url)
-        write_file(site_file, data)
-        origin, provisional, changed = site_file, False, True
-    elif origin:
-        if os.path.isfile(origin) or os.path.isdir(os.path.dirname(origin)):
-            data = read_file(origin) if os.path.isfile(origin) else empty_file(_stem(origin), now)
-            _add_step(data, sid, url, title, now)
-            write_file(origin, data)
+    # A sign-in page is pass-through: no trail step, no last page.
+    if rec is None or rec.get("profile") != profile.get("id") or is_signin(url):
+        return False
+    home = str(rec.get("origin") or "")
+    if home_site(rec) and not home.endswith(EXT) and (is_site(home) or not os.path.lexists(home)):
+        data = read_file(home) if is_site(home) else empty_file(site_of(home), now)
+        _add_step(data, sid, url, title, now)
+        write_file(home, data)
 
     def mutate(store):
         cur = store.get(sid)
@@ -659,7 +718,7 @@ def _chat_visit(sid: str, profile: dict, key: str, site_file: str, url: str,
             return None, False
         sites = [s for s in cur.get("sites") or [] if isinstance(s, str) and s != key]
         sites.append(key)
-        cur.update({"origin": origin, "provisional": provisional, "last_url": url,
+        cur.update({"last_url": url,
                     "title": title or (cur.get("title") if cur.get("last_url") == url else ""),
                     "sites": sites[-MAX_CHAT_SITES:], "updated": now})
         return cur, True
@@ -668,9 +727,7 @@ def _chat_visit(sid: str, profile: dict, key: str, site_file: str, url: str,
         tasks_store._update(WEB_FILE, mutate)
     except OSError:
         logger.warning("browser: could not save chat %s's page", sid, exc_info=True)
-    # `changed`: the origin moved to this site just now (the page puts the
-    # site in Recents then: a chat "started on" it, default D8).
-    return {"path": origin, "provisional": provisional, "changed": changed}
+    return True
 
 
 # ---- chats on web tabs (web.json) -----------------------------------------------
@@ -698,67 +755,74 @@ def web_record(session_id) -> dict | None:
     return dict(rec) if isinstance(rec, dict) else None
 
 
-def attach(session_id: str, profile: dict, url, now: float | None = None) -> dict | None:
-    """Tie chat `session_id` to its web tab in `profile` and fix its ORIGIN:
-    the site the tab is on, or — on a blank, search or sign-in page — the
-    profile's `google.com` file, provisional until the first real site
-    (contract §5).
-    A chat already attached keeps the origin it has (it never changes after);
-    only a provisional one can still move, and that is the visit's job.
-    Answers `{"origin": {"path", "provisional"}}`, None when the profile
-    folder is not there."""
+def attach(session_id: str, profile: dict, url, folder: str | None = None,
+           now: float | None = None) -> dict | None:
+    """Tie chat `session_id` to its web tab in `profile` and record its HOME:
+    `folder`, the folder it was started in (the profile's or one of its
+    sites'; anything else is not believed), else the one a chat on `url` starts
+    in (`chat_home`). Fixed from then on (D1816). Answers `{"origin": {"path",
+    "site"}}` (`site`: its key, None for the profile's own chat), None when
+    the profile folder is not there."""
     sid = str(session_id or "")
-    folder = str(profile.get("path") or "")
-    if not sid or not os.path.isdir(folder):
+    root = str(profile.get("path") or "")
+    if not sid or not os.path.isdir(root):
         return None
     now = int(now if now is not None else time.time())
-    existing = web_record(sid)
-    if existing and existing.get("origin"):
-        return {"origin": {"path": existing["origin"],
-                           "provisional": bool(existing.get("provisional"))}}
-    key = site_key(url)
-    clean = clean_url(url)
-    provisional = not key or is_search(url) or is_signin(url)
-    if is_signin(url):
-        # Started on a sign-in page: provisional as on a search page, and the
-        # page itself is no step of the chat (module docstring).
-        key, clean = None, ""
+    # A sign-in page is no step of the chat (module docstring).
+    clean = "" if is_signin(url) else clean_url(url)
+    key = site_key(url) if clean else None
+
     with _LOCK:
-        origin = ensure_file(folder, SEARCH_SITE if provisional else key, now)
-        if origin is None:
-            return None
-        data = read_file(origin)
-        if sid not in data["chats"]:
-            data["chats"][sid] = {"started": now, "origin_url": clean, "last_url": clean,
-                                  "trail": []}
-        if clean:
-            _add_step(data, sid, clean, "", now)
-        write_file(origin, data)
+        existing = web_record(sid)
+        if existing and existing.get("origin"):
+            return {"origin": _origin(existing)}
+        home = os.path.abspath(folder) if folder else ""
+        if home != root and not (os.path.dirname(home) == root and is_site(home)):
+            home = chat_home(root, url)
+        site = None
+        if home != root:
+            data = read_file(home)
+            site = data["site"]
+            data["chats"].setdefault(sid, {"started": now, "origin_url": clean,
+                                           "last_url": clean, "trail": []})
+            if clean:
+                _add_step(data, sid, clean, "", now)
+            write_file(home, data)
+        record = {"profile": profile.get("id"), "origin": home, "site": site,
+                  "last_url": clean, "title": "", "sites": [key] if key else [],
+                  "updated": now}
 
-    record = {"profile": profile.get("id"), "origin": origin, "provisional": provisional,
-              "last_url": clean, "title": "", "sites": [key] if key else [],
-              "updated": now}
+        def mutate(store):
+            cur = store.get(sid)
+            if isinstance(cur, dict) and cur.get("origin"):
+                return cur, False
+            store[sid] = record
+            if len(store) > MAX_WEB_RECORDS:
+                ranked = sorted(store, key=lambda s: _int((store[s] or {}).get("updated"))
+                                if isinstance(store[s], dict) else 0, reverse=True)
+                for gone in ranked[MAX_WEB_RECORDS:]:
+                    store.pop(gone, None)
+            return record, True
 
-    def mutate(store):
-        cur = store.get(sid)
-        if isinstance(cur, dict) and cur.get("origin"):
-            return cur, False
-        store[sid] = record
-        if len(store) > MAX_WEB_RECORDS:
-            ranked = sorted(store, key=lambda s: _int((store[s] or {}).get("updated"))
-                            if isinstance(store[s], dict) else 0, reverse=True)
-            for gone in ranked[MAX_WEB_RECORDS:]:
-                store.pop(gone, None)
-        return record, True
+        saved = tasks_store._update(WEB_FILE, mutate)
+    return {"origin": _origin(saved)}
 
-    saved = tasks_store._update(WEB_FILE, mutate)
-    return {"origin": {"path": saved.get("origin"),
-                       "provisional": bool(saved.get("provisional"))}}
+
+def home_site(rec: dict) -> str | None:
+    """The site key of a chat's home, None for the profile's own chat."""
+    home = str(rec.get("origin") or "")
+    if home.endswith(EXT):  # a site file that could not be migrated
+        return None if rec.get("provisional") else site_of(home)
+    return rec.get("site") or None
+
+
+def _origin(rec: dict) -> dict:
+    return {"path": rec.get("origin"), "site": home_site(rec)}
 
 
 def rewrite_paths(old_root: str, new_root: str) -> None:
     """A folder moved (a profile renamed in the app or in Finder, or the
-    whole workspace): every chat origin under it follows. Prefix remap with a
+    whole workspace): every chat home under it follows. Prefix remap with a
     directory boundary; idempotent."""
     old = os.path.abspath(old_root).rstrip(os.sep)
     new = os.path.abspath(new_root).rstrip(os.sep)
@@ -776,10 +840,11 @@ def rewrite_paths(old_root: str, new_root: str) -> None:
         changed = False
         for rec in store.values():
             if isinstance(rec, dict):
-                moved = remap(rec.get("origin"))
-                if moved != rec.get("origin"):
-                    rec["origin"] = moved
-                    changed = True
+                for field in ("origin", "moving"):
+                    moved = remap(rec.get(field))
+                    if moved != rec.get(field):
+                        rec[field] = moved
+                        changed = True
         return None, changed
 
     if os.path.isfile(os.path.join(tasks_store.STATE_DIR, WEB_FILE)):
@@ -799,3 +864,166 @@ def reassign_profile(old_id: str, new_id: str) -> None:
 
     if os.path.isfile(os.path.join(tasks_store.STATE_DIR, WEB_FILE)):
         tasks_store._update(WEB_FILE, mutate)
+
+
+# ---- from site files to site folders (D1816) ------------------------------------
+#
+# Before D1816 a site was one `<site key>.fusedsite` file and every web chat
+# worked in the profile folder. `migrate_folder` turns the files into folders
+# and gives each chat of a real site its new home, `moving` naming the folder
+# its transcript is still in; `move_chats` then carries the transcripts, each
+# once its chat is not running. Until then the chat is listed under its site
+# and still opened where its transcript is (routers/tasks `_place`). Every step
+# may be cut short and run again: the old file goes last.
+
+
+def _merge(new: dict, old: dict) -> dict:
+    """Two records of one site as one: the newer one's facts, every page and
+    chat of both. Counts take the larger, never the sum (a pass cut short
+    runs again over what it already wrote)."""
+    if old["last"] > new["last"]:
+        new, old = old, new
+    pages = {v["url"]: dict(v) for v in old["visits"]}
+    for v in new["visits"]:
+        was = pages.get(v["url"])
+        pages[v["url"]] = v if was is None else {
+            "url": v["url"], "title": v["title"] or was["title"],
+            "count": max(v["count"], was["count"]), "typed": max(v["typed"], was["typed"]),
+            "last": max(v["last"], was["last"])}
+    out = {**new, "visits": list(pages.values()), "chats": {**old["chats"], **new["chats"]},
+           "first": min((x["first"] for x in (new, old) if x["first"]), default=0),
+           "last_url": new["last_url"] or old["last_url"]}
+    if not new["title_root"] and old["title_root"]:
+        out.update(title=old["title"], title_root=True)
+    return normalize(out, new["site"])
+
+
+def old_files(folder: str) -> list[str]:
+    """The site files of before D1816 still in profile `folder`."""
+    try:
+        return [os.path.join(folder, n) for n in sorted(os.listdir(folder))
+                if n.endswith(EXT) and not n.startswith(".")
+                and os.path.isfile(os.path.join(folder, n))]
+    except OSError:
+        return []
+
+
+def migrate_folder(profile_id: str, folder: str, carry=None) -> bool:
+    """Every old site file of profile `folder` as a site folder. `carry(old,
+    new)`: the app's other stores that name the file follow it. A file that
+    does not read is left as it is (it still opens as a site file). True when
+    nothing that could be migrated is left."""
+    files = old_files(folder)
+    done = True
+    with _LOCK:
+        moved: dict[str, str] = {}
+        for file in files:
+            raw = _load(file)
+            if not isinstance(raw, dict):
+                continue
+            data = normalize(raw, site_of(file))
+            path = site_path(folder, data["site"])
+            if write_file(path, _merge(read_file(path), data) if is_site(path) else data):
+                moved[file] = path
+            else:
+                done = False
+        # …and a chat whose file was deleted before: the profile's.
+        if moved or any(isinstance(r, dict) and str(r.get("origin") or "").endswith(EXT)
+                        for r in web_state().values()):
+            _rehome(profile_id, folder, moved)
+        for file, path in moved.items():
+            if carry is not None:
+                carry(file, path)
+            try:
+                os.unlink(file)
+            except FileNotFoundError:
+                pass
+            except OSError:
+                logger.warning("browser: could not remove %s", file, exc_info=True)
+                done = False
+    return done
+
+
+def _rehome(profile_id: str, folder: str, moved: dict[str, str]) -> None:
+    """The chats of the migrated files in `web.json`: a real site's chat now
+    lives in its site folder (`moving`: where its transcript still is), one
+    that never left its search or sign-in page is the profile's. A chat with
+    no record of its own that was opened on a site file (New task there) gets
+    one."""
+    strays = {sid: file for sid, file in (_chats_on_files(folder) if moved else {}).items()
+              if file in moved}
+
+    def mutate(store):
+        changed = False
+        for rec in store.values():
+            if not isinstance(rec, dict):
+                continue
+            file = rec.get("origin")
+            if not isinstance(file, str) or not file.endswith(EXT) or os.path.dirname(file) != folder:
+                continue
+            path = moved.get(file)
+            if path is None and os.path.isfile(file):
+                continue  # did not read: left as it was
+            if path is None or rec.get("provisional"):
+                rec.update(origin=folder, site=None)
+            else:
+                rec.update(origin=path, site=read_file(path)["site"], moving=folder)
+            rec.pop("provisional", None)
+            changed = True
+        for sid, file in strays.items():
+            if isinstance(store.get(sid), dict):
+                continue
+            data = read_file(moved[file])
+            store[sid] = {"profile": profile_id, "origin": moved[file], "site": data["site"],
+                          "last_url": data["last_url"], "title": "", "sites": [data["site"]],
+                          "updated": int(time.time()), "moving": folder}
+            changed = True
+        return None, changed
+
+    tasks_store._update(WEB_FILE, mutate)
+
+
+def _chats_on_files(folder: str) -> dict[str, str]:
+    """session id -> the old site file it was opened on, for the chats whose
+    transcripts are in profile `folder`'s bucket."""
+    from fused_render import claude_session_move as move
+    from fused_render.agent_backends import roots
+
+    out = {}
+    for _b, root in roots.projects_roots(move.PROJECTS_DIR):
+        bucket = os.path.join(root, move.munge(folder))
+        try:
+            names = os.listdir(bucket)
+        except OSError:
+            continue
+        for name in names:
+            if not name.endswith(".jsonl"):
+                continue
+            cwd, _t, _p, pane, _e = tasks_store.head(os.path.join(bucket, name))
+            if cwd == folder and pane and pane.endswith(EXT):
+                out[name[:-len(".jsonl")]] = pane
+    return out
+
+
+def move_chats(folder: str) -> list[str]:
+    """Carry the transcripts of profile `folder`'s chats that have a site for
+    a home into it (`claude_session_move.move_session`). A running chat waits
+    for the next pass. Answers the ones settled now."""
+    waiting = {sid: rec["origin"] for sid, rec in web_state().items()
+               if isinstance(rec, dict) and rec.get("moving") == folder and is_site(rec["origin"])}
+    if not waiting:
+        return []
+    from fused_render import claude_session_move
+
+    settled = [sid for sid, home in waiting.items()
+               if claude_session_move.move_session(sid, folder, home)]
+
+    def mutate(store):
+        for sid in settled:
+            if isinstance(store.get(sid), dict):
+                store[sid].pop("moving", None)
+        return None, True
+
+    if settled:
+        tasks_store._update(WEB_FILE, mutate)
+    return settled

@@ -1,7 +1,7 @@
-"""Task rows of chats started on a web tab (routers/tasks.py, D1741 / D1742).
+"""Task rows of chats started on a web tab (routers/tasks.py, D1741, D1742, D1816).
 
 A session `web.json` knows carries `web` (profile, site, last page) on the
-full row and the pulse, and opens on its ORIGIN domain file; a task whose
+full row and the pulse; its project is its site's folder, a real one; a task whose
 folder is a browser profile carries no repo / branch / PR tags; and a profile
 folder renamed in Finder is found again before the missing-folder pass can
 file its chats away. Every path is under tmp_path.
@@ -81,32 +81,58 @@ def _pulse(client):
 def _web_chat(env, sid="sess-w", url="https://en.wikipedia.org/wiki/Cat"):
     prefs.write_pref("browser_enabled", True)
     profile = bp.ensure_default()
-    sites.attach(sid, profile, url, now=1)
+    sites.record_visit(profile, url, "Cat", now=1)
+    home = sites.chat_home(profile["path"], url)
+    sites.attach(sid, profile, url, folder=home, now=1)
     sites.record_visit(profile, "https://www.yahoo.com/", "Yahoo", chat=sid, now=2)
-    _transcript(env, sid, profile["path"])
+    _transcript(env, sid, home)
     return profile
 
 
 def test_a_web_chat_row_names_its_profile_and_site(client, env):
     profile = _web_chat(env)
-    origin = os.path.join(profile["path"], "en.wikipedia.org.fusedsite")
+    home = os.path.join(profile["path"], "en.wikipedia.org")
     row = _rows(client)["sess-w"]
-    assert row["project"] == profile["path"]
-    assert row["target"] == origin
+    assert row["project"] == row["target"] == home
     assert row["web"] == {"profile": profile["id"], "profile_name": "Personal",
                           "profile_colour": "blue", "site": "en.wikipedia.org",
                           "last_url": "https://www.yahoo.com/",
-                          "sites": ["en.wikipedia.org", "yahoo.com"], "provisional": False}
+                          "sites": ["en.wikipedia.org", "yahoo.com"]}
     pulse = _pulse(client)["sess-w"]
-    assert pulse["web"] == row["web"] and pulse["target"] == origin
+    assert pulse["web"] == row["web"] and pulse["target"] == home
 
 
-def test_a_gone_origin_file_falls_back_to_the_profile_folder(client, env):
-    profile = _web_chat(env)
-    os.remove(os.path.join(profile["path"], "en.wikipedia.org.fusedsite"))
+def test_a_chat_started_on_a_search_is_the_profiles_own(client, env):
+    profile = _web_chat(env, url="https://www.google.com/search?q=cats")
     row = _rows(client)["sess-w"]
-    assert row["target"] == profile["path"]
-    assert row["web"]["site"] == "en.wikipedia.org"
+    assert row["project"] == row["target"] == profile["path"]
+    assert row["web"]["site"] is None and row["web"]["profile_name"] == "Personal"
+    assert row["web"]["last_url"] == "https://www.yahoo.com/"
+
+
+def test_an_old_web_chat_is_under_its_site_all_through_the_migration(client, env, monkeypatch):
+    """A site file of before D1816, its chat still running: listed under the
+    site's folder at once, opened where its transcript is until it is moved."""
+    prefs.write_pref("browser_enabled", True)
+    profile = bp.ensure_default()
+    old = os.path.join(profile["path"], "reddit.com.fusedsite")
+    with open(old, "w") as fh:
+        json.dump({"v": 1, "site": "reddit.com", "last": 5, "visits": []}, fh)
+    tasks_store._update(sites.WEB_FILE, lambda st: (st.update({"sess-w": {
+        "profile": profile["id"], "origin": old, "provisional": False,
+        "last_url": "https://www.reddit.com/", "updated": 1}}), True))
+    _transcript(env, "sess-w", profile["path"])
+    running = {"sess-w"}
+    monkeypatch.setattr(claude_session_move, "_live_session_ids", lambda d: set(running))
+    home = os.path.join(profile["path"], "reddit.com")
+    for target in (profile["path"], home):
+        bp._RECONCILED["at"] = None
+        tasks_mod.reset_cache()
+        row = _rows(client)["sess-w"]
+        assert (row["project"], row["target"]) == (home, target)
+        assert row["web"]["site"] == "reddit.com" and row["folder_missing"] is False
+        assert row["status"] != "archived"
+        running.clear()
 
 
 def test_other_rows_and_the_switch_off_carry_no_web(client, env, tmp_path):
@@ -120,7 +146,7 @@ def test_other_rows_and_the_switch_off_carry_no_web(client, env, tmp_path):
     tasks_mod.reset_cache()
     row = _rows(client)["sess-w"]
     assert row["web"] is None
-    assert row["target"] == profile["path"]
+    assert row["project"] == os.path.join(profile["path"], "en.wikipedia.org"), "a plain folder"
 
 
 def test_no_repo_branch_or_pr_tags_under_browser(client, env, tmp_path):
@@ -152,8 +178,7 @@ def test_a_profile_renamed_in_finder_keeps_its_chats(client, env, tmp_path, monk
     row = _rows(client)["sess-w"]
     assert row["status"] != "archived"
     assert row["folder_missing"] is False
-    assert row["project"] == new
-    assert row["target"] == os.path.join(new, "en.wikipedia.org.fusedsite")
+    assert row["project"] == row["target"] == os.path.join(new, "en.wikipedia.org")
     assert row["web"]["profile_name"] == "Home"
 
 
@@ -189,49 +214,81 @@ def test_a_running_chat_left_behind_by_a_rename_stays_the_profiles(client, env, 
         os.rename(profile["path"], new)
     bp._RECONCILED["at"] = None
     tasks_mod.reset_cache()
-    old_file = env / claude_session_move.munge(profile["path"]) / "sess-w.jsonl"
+    site = "en.wikipedia.org"
+    old_file = env / claude_session_move.munge(os.path.join(profile["path"], site)) / "sess-w.jsonl"
     row = _rows(client)["sess-w"]
     assert old_file.exists(), "a running chat's transcript is not moved"
     assert row["status"] != "archived" and row["folder_missing"] is False
-    assert row["project"] == new
+    assert row["project"] == os.path.join(new, site)
     assert row["web"]["profile_name"] == "Home"
     running.clear()
     bp._RECONCILED["at"] = None
     tasks_mod.reset_cache()
     row = _rows(client)["sess-w"]
     assert not old_file.exists()
-    assert (env / claude_session_move.munge(new) / "sess-w.jsonl").exists()
-    assert row["project"] == new and row["status"] != "archived"
+    assert (env / claude_session_move.munge(os.path.join(new, site)) / "sess-w.jsonl").exists()
+    assert row["project"] == os.path.join(new, site) and row["status"] != "archived"
 
 
-def test_a_chat_on_a_site_file_without_a_web_record_is_a_web_chat(client, env, tmp_path):
-    """Started from "New task here" on a site file (or the task form): no
-    `web.json` record, its target the file — the row's `web` is derived
-    from the folder's profile and the file (D1742)."""
+def test_a_chat_in_a_site_folder_without_a_web_record_is_a_web_chat(client, env, tmp_path):
+    """Started from "New task here" on a site (or the task form): no
+    `web.json` record — the row's `web` is derived from the folder (D1742)."""
     prefs.write_pref("browser_enabled", True)
     profile = bp.ensure_default()
     path = sites.ensure_file(profile["path"], "en.wikipedia.org")
     data = sites.read_file(path)
     data["last_url"] = "https://en.wikipedia.org/wiki/Dog"
     sites.write_file(path, data)
-    state = json.dumps({"entry": path})
-    _transcript(env, "sess-f", profile["path"],
-                text=f"<live-app-state>Pane {state}</live-app-state>\nsummarize")
-    fresh = sites.ensure_file(profile["path"], "news.ycombinator.com")
-    _transcript(env, "sess-g", profile["path"],
-                text=f"<live-app-state>Pane {json.dumps({'entry': fresh})}</live-app-state>\nhi")
-    plain = tmp_path / "Fused" / "local" / "x.fusedsite"
-    plain.parent.mkdir(parents=True)
-    plain.write_text("{}")
-    _transcript(env, "sess-h", str(plain.parent),
-                text=f"<live-app-state>Pane {json.dumps({'entry': str(plain)})}</live-app-state>\nhi")
+    _transcript(env, "sess-f", path)
+    _transcript(env, "sess-g", sites.ensure_file(profile["path"], "news.ycombinator.com"))
+    own = os.path.join(profile["path"], "notes.org")
+    os.mkdir(own)
+    _transcript(env, "sess-h", own)
     rows = _rows(client)
-    assert rows["sess-f"]["target"] == path
+    assert rows["sess-f"]["project"] == rows["sess-f"]["target"] == path
     assert rows["sess-f"]["web"] == {"profile": profile["id"], "profile_name": "Personal",
                                      "profile_colour": "blue", "site": "en.wikipedia.org",
                                      "last_url": "https://en.wikipedia.org/wiki/Dog",
-                                     "sites": ["en.wikipedia.org"], "provisional": False}
-    # A file with no page yet opens the site's front page.
+                                     "sites": ["en.wikipedia.org"]}
+    # A site with no page yet opens its front page.
     assert rows["sess-g"]["web"]["last_url"] == "https://news.ycombinator.com/"
-    # A .fusedsite outside a profile folder is a plain file.
+    # A folder of the person's own is a plain folder.
     assert rows["sess-h"]["web"] is None
+
+
+def test_a_web_chat_resumes_where_its_transcript_is(env, tmp_path, monkeypatch):
+    """A page that opened the chat before it was moved (or after) still names
+    the other folder: `--resume` runs where the transcript is filed."""
+    from fused_render.claude_agent import agent
+
+    monkeypatch.setattr(agent, "PROJECTS", str(env))
+    profile = _web_chat(env)
+    home = os.path.join(profile["path"], "en.wikipedia.org")
+    store = tmp_path / "home" / "claude-sessions"
+    store.mkdir(parents=True, exist_ok=True)
+    (store / "web.json").write_text(json.dumps(tasks_store.load_state("web.json")))
+    assert agent._web_home(profile["path"], "sess-w") == home
+    assert agent._web_home(home, "sess-w") == home
+    os.rename(env / claude_session_move.munge(home), env / claude_session_move.munge(profile["path"]))
+    assert agent._web_home(home, "sess-w") == profile["path"]
+    assert agent._web_home(home, "other") == home and agent._web_home(str(tmp_path), "sess-w") == str(tmp_path)
+
+
+def test_a_site_folder_says_so_to_the_explorer(client, env):
+    prefs.write_pref("browser_enabled", True)
+    profile = bp.ensure_default()
+    own = os.path.join(profile["path"], "notes.org")
+    os.mkdir(own)
+    site = os.path.join(profile["path"], "google.com")
+
+    def flags():
+        rows = client.get("/api/fs/list", params={"path": profile["path"]}).json()["entries"]
+        return {e["name"]: e.get("site") for e in rows if not e["name"].startswith(".")}
+    assert flags() == {"google.com": True, "notes.org": None}
+    assert client.get("/api/fs/stat", params={"path": site}).json()["site"] is True
+    assert "site" not in client.get("/api/fs/stat", params={"path": own}).json()
+    from fused_render.shell import recents
+    assert recents._local_exists(site) and not recents._local_exists(own)
+    prefs.write_pref("browser_enabled", False)
+    assert flags() == {"google.com": None, "notes.org": None}
+    assert "site" not in client.get("/api/fs/stat", params={"path": site}).json()

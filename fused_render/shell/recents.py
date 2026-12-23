@@ -31,7 +31,7 @@ from fastapi import APIRouter, Body, Header
 from fastapi.responses import JSONResponse
 
 from fused_render._view_url_codec import rooted_fs_path
-from fused_render.shell import storage
+from fused_render.shell import browser_profiles, storage
 
 router = APIRouter()
 
@@ -136,9 +136,10 @@ def _is_app_entry(fs_path: str) -> bool:
 
 
 def _local_exists(fs_path: str) -> bool:
-    """Whether `fs_path` is an existing FILE (recents are files-only, D22)."""
+    """Whether `fs_path` is an existing FILE (recents are files-only, D22), or
+    a web site's folder: it opens as the site, not as a listing (D1816)."""
     try:
-        return os.path.isfile(fs_path)
+        return os.path.isfile(fs_path) or browser_profiles.is_site_folder(fs_path)
     except OSError:
         return False
 

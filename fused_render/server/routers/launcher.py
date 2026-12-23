@@ -228,12 +228,18 @@ def _typed_reply(q: str, type_: str, pasted: dict | None, palette: bool) -> dict
 
 
 def _no_site_files(rows: list) -> list:
-    """The address field never lists a browser profile's site file (D1743,
-    SPEC BT-17): a site is offered by its profile's own history rows, and a
-    site file of another profile would break "a Work tab never suggests a
-    Personal page"."""
-    return [r for r in rows if not (isinstance(r, dict) and r.get("kind") == "file"
-                                    and str(r.get("path") or "").lower().endswith(".fusedsite"))]
+    """The address field never lists a browser profile's site (its folder, or
+    an old site file; D1743, D1816, SPEC BT-17): a site is offered by its
+    profile's own history rows, and a site of another profile would break "a
+    Work tab never suggests a Personal page"."""
+    from fused_render.shell import browser_profiles
+
+    def site(r) -> bool:
+        path = str(r.get("path") or "")
+        if r.get("kind") == "file":
+            return path.lower().endswith(".fusedsite")
+        return r.get("kind") == "folder" and browser_profiles.is_site_folder(path)
+    return [r for r in rows if not (isinstance(r, dict) and site(r))]
 
 
 def _address_reply(q: str) -> dict:

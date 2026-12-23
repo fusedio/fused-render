@@ -8583,6 +8583,30 @@ def _fork_point(transcript_path: str, prompt_uuid: str):
     return prompt[1], False
 
 
+def _web_home(file: str, session_id: str) -> str:
+    """WHERE A WEB CHAT RESUMES (D1816): `--resume` finds a session only in
+    the folder its transcript is filed under, and a web chat of before site
+    folders is carried from its profile folder to its site's
+    (`shell/browser_sites.move_chats`) — maybe since the page opened it. Its
+    home or its profile folder, whichever holds the transcript, when the
+    caller named the other; `file` for every other chat."""
+    path = _state_file("claude-sessions", "web.json")
+    try:
+        with open(path, encoding="utf-8") as fh:
+            home = json.load(fh)[session_id]["origin"]
+        pair = [home, os.path.dirname(home)]
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return file
+
+    def holds(folder: str) -> bool:
+        return any(os.path.isfile(os.path.join(root, _munge(folder), session_id + ".jsonl"))
+                   for _backend, root in _transcript_roots())
+
+    if file not in pair or holds(file):
+        return file
+    return next((f for f in pair if os.path.isdir(f) and holds(f)), file)
+
+
 def _start(file: str, message: str, session_id: str, model: str,
            effort: str, permission_mode: str = "",
            message_via_stdin: bool = False,
@@ -8612,6 +8636,8 @@ def _start(file: str, message: str, session_id: str, model: str,
                 and parent and os.path.isdir(parent)):
             return {"error": f"target not found: {file}"}
         file = parent
+
+    file = _web_home(file, session_id) if session_id else file
 
     # WHICH AGENT RUNS THIS TURN — settled before anything touches disk, so a
     # refusal leaves no run dir behind. A RESUME is owned by the session: the
