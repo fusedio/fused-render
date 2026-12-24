@@ -2780,16 +2780,44 @@
 
     function hideConflict() { conflictEl.style.display = "none"; }
 
-    async function reloadFromDisk() {
+    // `quiet`: the silent clean-buffer reload (D1829). Typing that landed
+    // while the disk was being read makes the buffer dirty, and a quiet
+    // reload must never discard it: it shows the banner instead. A save that
+    // finished meanwhile makes the read stale: drop it, its echo re-checks.
+    // Only the changed span is replaced, outside undo history, so the cursor
+    // and scroll stay put and Undo cannot put the old text back over the
+    // outside edit.
+    async function reloadFromDisk({ quiet = false } = {}) {
+      const startMtime = mtime;
       try {
         const st = await fused.stat(file);
         const fresh = await fused.readFile(file);
+        if (quiet && (saving || mtime !== startMtime)) return;
+        if (quiet && dirty) {
+          showConflict("This note changed on disk while you were editing it.");
+          return;
+        }
         text = fresh;
         mtime = st.mtime;
         const wasWritable = writable;
         writable = st.writable !== false;
         hideConflict();
-        if (view) {
+        if (view && quiet) {
+          const old = view.state.doc.toString();
+          let a = 0;
+          const max = Math.min(old.length, fresh.length);
+          while (a < max && old.charCodeAt(a) === fresh.charCodeAt(a)) a++;
+          let b = 0;
+          while (b < max - a
+            && old.charCodeAt(old.length - 1 - b) === fresh.charCodeAt(fresh.length - 1 - b)) b++;
+          if (a !== old.length || a !== fresh.length) {
+            const TX = view.state.update({}).constructor;
+            view.dispatch({
+              changes: { from: a, to: old.length - b, insert: fresh.slice(a, fresh.length - b) },
+              annotations: TX.addToHistory.of(false),
+            });
+          }
+        } else if (view) {
           view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: fresh } });
         }
         setDirty(false);
@@ -2819,25 +2847,35 @@
     async function keepMine() {
       if (!view) return;
       const body = view.state.doc.toString();
-      try {
-        const st = await fused.writeFile(file, body);
-        mtime = st.mtime;
-        text = body;
-        hideConflict();
-        setDirty(false);
-        await refreshLinks();
-      } catch (err) {
-        saveStateEl.textContent = "Save failed: " + (err.message || "");
-        saveStateEl.classList.add("error");
-      }
+      // Marked as a save (`saving` + `savePromise`, which save() waits on) so
+      // the live refresh (D1829) holds off until `mtime` is ours: this write's
+      // own echo cannot raise the banner again.
+      saving = true;
+      savePromise = (async () => {
+        try {
+          const st = await fused.writeFile(file, body);
+          mtime = st.mtime;
+          text = body;
+          hideConflict();
+          setDirty(false);
+          await refreshLinks();
+        } catch (err) {
+          saveStateEl.textContent = "Save failed: " + (err.message || "");
+          saveStateEl.classList.add("error");
+        } finally {
+          saving = false;
+        }
+      })();
+      await savePromise;
     }
 
-    // External changes are noticed on focus and on becoming visible rather than
-    // by a stat ticker: a poll is wasted traffic on a file that rarely changes.
-    // Clean buffer -> silent reload, exactly as Obsidian does. Dirty buffer and
-    // the mtime moved -> the banner, which is the one deliberate deviation
-    // (MD-17): fused-render sits on shared paths where Obsidian's
-    // only-writer-in-the-vault assumption does not hold.
+    // External changes are noticed the moment the server's watcher sees them
+    // (fused.onFileChanged below, D1829), and again on focus and on becoming
+    // visible. Clean buffer -> silent reload, exactly as Obsidian does. Dirty
+    // buffer and the mtime moved -> the banner, which is the one deliberate
+    // deviation (MD-17): fused-render sits on shared paths where Obsidian's
+    // only-writer-in-the-vault assumption does not hold. Our own autosave
+    // already moved `mtime`, so its echo compares equal and does nothing.
     async function checkExternalChange() {
       if (!file || saving) return;
       let st;
@@ -2846,9 +2884,11 @@
       } catch (err) {
         return; // transient — the next focus or the next save will notice
       }
-      if (st.mtime === mtime) return;
+      // A save may have started and finished during the stat: `mtime` is then
+      // newer than `st`, and the mismatch would be our own write (D1829).
+      if (saving || st.mtime === mtime) return;
       if (!dirty) {
-        await reloadFromDisk();
+        await reloadFromDisk({ quiet: true });
         return;
       }
       showConflict("This note changed on disk while you were editing it.");
@@ -4797,6 +4837,25 @@
       }
     });
     window.addEventListener("focus", () => { void checkExternalChange(); });
+
+    // Live refresh (D1829): another writer's edit — Claude, a pull, the same
+    // note in another tab — arrives through fused.onFileChanged (the server's
+    // watcher; the socket stays up although auto-reload is off) and runs the
+    // same MD-17 rule, so an open note follows the disk without a click.
+    // Debounced, since one write is a burst of events; mid-save it waits for
+    // the save, whose new mtime then makes its own echo a no-op.
+    let syncTimer = null;
+    function syncFromDisk() {
+      clearTimeout(syncTimer);
+      if (saving) { syncTimer = setTimeout(syncFromDisk, 200); return; }
+      if (conflictEl.style.display === "flex") return; // already asking
+      void checkExternalChange();
+    }
+    fused.onFileChanged(({ path }) => {
+      if (!view || !file || path !== file) return;
+      clearTimeout(syncTimer);
+      syncTimer = setTimeout(syncFromDisk, 150);
+    });
 
     // Flush hook for the shell: anything that remounts this iframe (a mode
     // switch) would silently discard edits newer than the last autosave.

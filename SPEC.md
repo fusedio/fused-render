@@ -3481,10 +3481,14 @@ behaviour copied from Obsidian rather than invented. Design + rationale:
   never last-write-wins; autosave is suspended while the banner is up, and
   "keep my version" is the one write that goes without `expectedMtime`, because
   the user has been shown the conflict and chosen. External changes are noticed
-  **on focus and on becoming visible**, plus at the next save via the
-  `expectedMtime` lock — deliberately **not** by a stat ticker, because a poll
-  is traffic this template avoids. The cost is that an
-  external change is seen a moment later rather than instantly.
+  **as soon as the server's watcher reports them** (`fused.onFileChanged`,
+  debounced 150 ms, D1829), and again on focus, on becoming visible and at the
+  next save via the `expectedMtime` lock — still **no stat ticker in the page**.
+  So an edit by Claude or another tab shows up in both views without a click.
+  The quiet reload replaces only the changed span, outside undo history, so the
+  caret and scroll stay and Undo cannot restore the old text; typing that lands
+  while it reads the disk turns it into the banner. Our own autosave's echo is
+  a no-op: its write already moved the page's `mtime`.
 - **MD-18** **Editing behaviours.** Smart lists, list renumbering and blockquote
   continuation are `markdownKeymap` — the same code Obsidian's own editor runs —
   not a hand-rolled copy; auto-pairing comes from `basicSetup`'s
