@@ -4,19 +4,21 @@
 // folder as base64 (8 MB each) when you send, and the task names them.
 // Slash commands (lib/commands): a lone "/" word opens the command popup above the row (↑↓ move, Tab completes, Enter /
 // click runs, Esc closes); "/clear" runs Clear context instead of sending. Unknown "/foo" sends as plain text.
-// Dictation: push-to-talk, not live: record the mic (/api/capture), transcribe with the local speech model
-// (/api/ai/transcribe, a job), drop the text at the caret for review. Nothing is sent on its own.
+// Dictation is every composer's one flow (platform/lib/dictation): the text lands at the caret for review; a take whose
+// words never came says so above the row, with Retry (D1825).
 import { useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type RefObject } from "react";
 import { enterIsNewline } from "@platform/lib/host";
 import { screenContext } from "@platform/lib/screen-context";
-import { api, markBotSeen, rawFileUrl, request, type Bot } from "../lib/api";
+import { MIC_HINT, MIC_STOP_HINT, useCanDictate, useDictation } from "@platform/lib/dictation";
+import { notify } from "@platform/lib/notifications";
+import { api, markBotSeen, type Bot } from "../lib/api";
 import { canClear, commandFor, matchCommands, slashQuery, type Command } from "../lib/commands";
-import { jobNote } from "../lib/dictation";
 import { botStuck, IGNORE_NOT_LANDED, runningStatusText } from "../lib/derive";
-import { fmtBytes, fmtSecs } from "../lib/format";
+import { fmtBytes } from "../lib/format";
 import { isBotsPath } from "../routes";
 import { act, errMsg, eventsOf, markSeen, poll, setBase, setScrollToEnd, showBanner, useBotsSelector } from "../state/store";
 import { StuckBanner, StuckNotLanded, type StuckAction } from "@platform/ui/StuckBanner";
+import { VoiceFailedBanner } from "@platform/ui/VoiceFailedBanner";
 import { announceBotsChanged } from "@platform/lib/botsPulse";
 
 export interface ReplyTo { seq: number; text: string }
@@ -38,8 +40,6 @@ export const ATTACH_MAX = 8 * 1024 * 1024;
  *  whose `b` swaps, so without this the box carried one bot's half-written message into the next. Written when a bot
  *  leaves the box, read back when it is selected again; a send empties the box, so nothing stale is saved after it. */
 const drafts = new Map<string, { text: string; files: File[] }>();
-const MIC_MAX = 120;  // seconds; the recording stops itself here and is still transcribed
-const MIC_HINT = "Dictate: click to record, click again to stop. The text lands here for you to review before sending.";
 
 const b64 = (f: File) => new Promise<string>((ok, no) => {
   const r = new FileReader();
@@ -62,75 +62,6 @@ export function insertAtCaret(ta: HTMLTextAreaElement, text: string): void {
 export const pastedName = (f: { name: string; type: string }, now = new Date()): string =>
   f.name && f.name !== "image.png" ? f.name
     : `pasted-${now.toISOString().slice(0, 19).replace(/[T:]/g, "-")}.${(f.type.split("/")[1] || "png").replace("jpeg", "jpg")}`;
-
-// ---- dictation plumbing (fused.capture / fused.ai.transcribe / fused.watchJob, as fetches) ----
-interface CaptureRec { id: string; jobId: string; path: string | null; seconds?: number; error?: string }
-interface JobRow { id: string; state: string; message?: string; detail?: string; waiting_for?: string }
-type TypedError = Error & { type?: string; jobId?: string };
-const typed = (msg: string, type: string, jobId?: string): TypedError => Object.assign(new Error(msg), { type, jobId });
-/** Where the transcription's progress sentence goes (the mic title and the placeholder while busy). */
-type Note = (text: string) => void;
-
-/** Poll /api/jobs (every 700 ms) until the job leaves running/waiting; null when it vanished (5 misses after a sighting) or `stopped()` says so.
- *  `tick` sees every sighting while it runs, so a long first-run phase can be narrated. */
-async function watchJob(id: string, stopped: () => boolean = () => false, tick?: (rec: JobRow) => void): Promise<JobRow | null> {
-  let seen = false, missing = 0;
-  for (;;) {
-    if (stopped()) return null;
-    const rec = await request<{ jobs?: JobRow[] }>("GET", "/api/jobs", undefined, "jobs").then((d) => (d?.jobs || []).find((j) => j.id === id) || null, () => null);
-    if (rec) { seen = true; missing = 0; if (rec.state !== "running" && rec.state !== "waiting") return rec; tick?.(rec); }
-    else if (seen && ++missing >= 5) return null;
-    await new Promise((r) => setTimeout(r, 700));
-  }
-}
-
-// Who is asking: the Composer's own mic
-// button is a shell surface with a fixed identity, the same way
-// `playground/client.ts`'s `PLAYGROUND_REQUESTER` is — not the user settling
-// a conflict with their own hands, and not another bot's page, so two bots
-// dictating into their own composers at once are told apart from each other.
-const COMPOSER_REQUESTER = "shell:bots-composer";
-
-/**
- * POST /api/ai/transcribe, reading the error body itself: request() keeps only the message, and a `model_loading`
- * reply ({error: {type, message}, jobId}) names the download job to wait on. Transcribe's usual 409 is the plain
- * {error: "…"} (no model or no runner) and stays an error.
- */
-async function transcribeStart(path: string): Promise<{ jobId: string; output: string }> {
-  const r = await fetch("/api/ai/transcribe", { method: "POST", headers: { "X-Fused": "1", "X-Fused-Requester": COMPOSER_REQUESTER, "X-Fused-Requester-Label": COMPOSER_REQUESTER, "Content-Type": "application/json" }, body: JSON.stringify({ path }), cache: "no-store" });
-  const data = await r.json().catch(() => ({})) as { jobId?: string; output?: string; job_id?: string; error?: string | { type?: string; message?: string; jobId?: string } };
-  if (!r.ok) {
-    const e = data.error;
-    if (e && typeof e === "object") throw typed(e.message || r.statusText, e.type || "ai_error", e.jobId || data.jobId || data.job_id);
-    throw typed(String(e || r.statusText), r.status === 409 ? "unavailable" : "bad_request");
-  }
-  if (!data.jobId || !data.output) throw typed("/api/ai/transcribe replied with no jobId", "ai_error");
-  return { jobId: data.jobId, output: data.output };
-}
-
-async function transcribeOnce(path: string, note: Note): Promise<{ text: string }> {
-  const started = await transcribeStart(path);
-  const rec = await watchJob(started.jobId, undefined, (j) => note(jobNote(j)));
-  if (rec && rec.state !== "done") {
-    throw typed(rec.state === "cancelled" ? "the transcription was cancelled" : rec.message || "the transcription failed", rec.state === "cancelled" ? "cancelled" : "ai_error", started.jobId);
-  }
-  const written = await fetch(rawFileUrl(started.output), { cache: "no-store" }).then((r) => {
-    if (!r.ok) throw new Error(`${r.status} ${r.statusText}`);
-    return r.json() as Promise<{ text?: string }>;
-  }).catch((cause) => { throw typed("the transcript could not be read: " + errMsg(cause), "ai_error", started.jobId); });
-  return { text: written.text || "" };
-}
-
-async function micTranscribe(path: string, note: Note): Promise<{ text: string }> {
-  try { return await transcribeOnce(path, note); }
-  catch (e) {
-    const t = e as TypedError;
-    if (t?.type !== "model_loading" || !t.jobId) throw e;
-    showBanner("Downloading the speech model (first time only). Your recording is kept; the text follows.");
-    await watchJob(t.jobId, undefined, (j) => note(jobNote(j)));
-    return transcribeOnce(path, note);
-  }
-}
 
 /** YOUR OWN SEND SHOWS THE MESSAGE YOU JUST SENT — in THIS composer's thread (Thread reads the mark off its own
  *  element) — and the store flag only triggers the render. Two threads on one store (the page's and the rail's bot
@@ -159,11 +90,6 @@ export function Composer({ b, reply, setReply, threadRef, floating = false }: Co
   const cmdIdx = cmd ? Math.min(cmd.idx, Math.max(0, cmds.length - 1)) : 0;
   const lastVal = useRef("");  // the text the popup was last computed for (fitInput)
   const [drag, setDrag] = useState(false);
-  const [micAvail, setMicAvail] = useState(false);
-  // `note`: what the transcription is doing right now (jobNote), shown while busy so a first-run install is not a mute spinner.
-  const [mic, setMic] = useState<{ rec: boolean; busy: boolean; time: string; note: string }>({ rec: false, busy: false, time: "", note: "" });
-  const micRec = useRef<CaptureRec | null>(null), micTimer = useRef<ReturnType<typeof setInterval> | null>(null), micBusy = useRef(false);
-
   // Grow with the text (up to the CSS max), and reveal the send arrow when there is something to send.
   const fitInput = () => {
     const t = ta.current; if (!t) return;
@@ -243,56 +169,18 @@ export function Composer({ b, reply, setReply, threadRef, floating = false }: Co
   const onDrop = (e: DragEvent<HTMLDivElement>) => { e.preventDefault(); setDrag(false); addFiles(e.dataTransfer?.files || []); };
 
   // ---- dictation ----
-  useEffect(() => {
-    let dead = false;
-    request<{ sources?: { audio?: { available?: boolean } } }>("GET", "/api/capture", undefined, "capture")
-      .then((r) => { if (!dead && r?.sources?.audio?.available) setMicAvail(true); }, () => {});  // the button only exists when the machine can record
-    return () => { dead = true; };
-  }, []);
-  const micUi = () => setMic((m) => ({ rec: !!micRec.current, busy: micBusy.current, time: micRec.current ? m.time : "", note: micBusy.current ? m.note : "" }));
-  const micNote: Note = (text) => setMic((m) => (m.note === text ? m : { ...m, note: text }));
-  const micStop = async (discard?: boolean) => {
-    const rec = micRec.current; if (!rec) return;
-    micRec.current = null; if (micTimer.current) clearInterval(micTimer.current); micTimer.current = null;
-    if (discard) { micUi(); try { await request("POST", `/api/capture/${encodeURIComponent(rec.id)}/cancel`, {}, "capture"); } catch { /* gone */ } return; }
-    micBusy.current = true; micUi(); micNote(jobNote(null));
-    try {
-      const took = await request<CaptureRec>("POST", `/api/capture/${encodeURIComponent(rec.id)}/stop`, {}, "capture")
-        .catch((e) => { throw typed(errMsg(e), "capture_error"); });
-      if (!took?.path) throw typed("the recording was not saved", "capture_error");
-      if ((took.seconds ?? 1) < 0.5) return;  // a stray click, nothing worth transcribing
-      const r = await micTranscribe(took.path, micNote);
-      const text = (r?.text || "").replace(/\s+/g, " ").trim();
-      if (text && ta.current) insertAtCaret(ta.current, text); else showBanner("Didn't catch any speech in that recording.");
-    } catch (e) {
-      const t = e as TypedError;
-      if (t?.type === "cancelled") return;
-      showBanner(t?.type === "capture_error" ? "The recording failed to save; please try again." : `Transcription failed: ${errMsg(e)}`);
-    } finally {
-      micBusy.current = false; micUi();
-      if (ta.current && !ta.current.disabled) ta.current.focus();
-    }
-  };
-  const micStopRef = useRef(micStop); micStopRef.current = micStop;
-  const micStart = async () => {
-    if (micBusy.current || micRec.current) return;
-    let rec: CaptureRec;
-    try { rec = await request<CaptureRec>("POST", "/api/capture/start", { mode: "audio", source: "mic", maxSeconds: MIC_MAX, title: "Dictation" }, "capture"); }
-    catch (e) { showBanner((e as { status?: number })?.status === 409 ? errMsg(e) : `Could not start the microphone: ${errMsg(e)}`); return; }
-    micRec.current = rec;
-    const t0 = Date.now();
-    setMic({ rec: true, busy: false, time: fmtSecs(0), note: "" });
-    micTimer.current = setInterval(() => setMic((m) => ({ ...m, time: fmtSecs(Math.floor((Date.now() - t0) / 1000)) })), 500);
-    // Hitting maxSeconds (or ✕ on the job row) ends the take without a click: follow the job so the button catches up.
-    void watchJob(rec.jobId, () => micRec.current !== rec).then((j) => {
-      if (micRec.current === rec && j?.state) void micStopRef.current(j.state === "cancelled");
-    });
-  };
-  useEffect(() => {
-    const onKey = (e: globalThis.KeyboardEvent) => { if (e.key === "Escape" && micRec.current) void micStopRef.current(true); };
-    document.addEventListener("keydown", onKey);
-    return () => { document.removeEventListener("keydown", onKey); if (micTimer.current) clearInterval(micTimer.current); };
-  }, []);
+  const micAvail = useCanDictate();
+  const mic = useDictation({
+    requester: "shell:bots-composer",
+    onText: (text) => { if (ta.current) insertAtCaret(ta.current, text); },
+    // The page's banner is not drawn in the floating card: there, the shell's own message, as the chat's mic does.
+    onMessage: (message, tone) => { if (floating) notify({ title: message, tone }); else showBanner(message); },
+    onSettled: () => { if (ta.current && !ta.current.disabled) ta.current.focus(); },
+  });
+  // A take belongs to the bot it was started for: switching bots throws it away, running, transcribing or failed, as the
+  // chat's composer does. Its words would land in the other bot's box.
+  const micCancel = mic.cancel;
+  useLayoutEffect(() => micCancel, [b?.id, micCancel]);
 
   // ---- slash commands ----
   // Run a command: the box empties (the text never reaches the bot as a message), the popup closes, the route runs.
@@ -361,7 +249,7 @@ export function Composer({ b, reply, setReply, threadRef, floating = false }: Co
       if (e.key === "Tab") { e.preventDefault(); completeCommand(cmds[cmdIdx]); return; }
       if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void send(); return; }  // send() runs the highlighted row: one path
       // Esc while the mic records belongs to the recording (the document listener above discards it); the popup stays.
-      if (e.key === "Escape") { if (micRec.current) return; e.preventDefault(); setCmd(null); return; }
+      if (e.key === "Escape") { if (mic.rec) return; e.preventDefault(); setCmd(null); return; }
     }
     // On the phone Enter is a newline (`enterIsNewline`); the send button sends, and Cmd/Ctrl+Enter still does.
     if (e.key === "Enter" && !e.shiftKey && !(enterIsNewline() && !e.ctrlKey && !e.metaKey)) { e.preventDefault(); void send(); }
@@ -425,6 +313,7 @@ export function Composer({ b, reply, setReply, threadRef, floating = false }: Co
   return (
     <div className="composer">
       {stuck && b ? <StuckBanner key={b.id} line={stuck.line} actions={stuckActions} stamp={`${b.id}|${b.status}|${b.updated || 0}`} /> : null}
+      <VoiceFailedBanner failed={mic.failed} retry={mic.retry} dismiss={mic.dismiss} />
       <div className="ctl">
         {stat ? <span className="stat" title={b?.title ? `${stat}\n${b.title}` : stat}><span className={`dot ${b?.status}`} />{stat}</span> : null}
         <button id="pause" disabled={!on || b?.status !== "running"} onClick={ctl(api.pause)}
@@ -471,8 +360,8 @@ export function Composer({ b, reply, setReply, threadRef, floating = false }: Co
             onChange={(e) => { if (e.target.files) addFiles(e.target.files); e.target.value = ""; }} />
           <button id="micbtn" hidden={!micAvail} disabled={!on && !mic.rec /* a running take must stay stoppable */}
             className={`${mic.rec ? "rec" : ""}${mic.busy ? " busy" : ""}`.trim() || undefined}
-            title={mic.rec ? "Stop recording (Esc discards)" : mic.busy ? mic.note || "Transcribing…" : MIC_HINT}
-            onClick={() => void (micRec.current ? micStop() : micStart())}>
+            title={mic.rec ? MIC_STOP_HINT : mic.busy ? mic.note || "Transcribing…" : MIC_HINT}
+            onClick={mic.toggle}>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></svg>
             <span className="mictime" id="mictime">{mic.rec ? mic.time : ""}</span>
           </button>

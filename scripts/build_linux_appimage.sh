@@ -66,8 +66,13 @@ BUNDLE_PYTHON="$PYTHON_ROOT/bin/python3"
 rm -f "$PYTHON_ROOT/lib/python3.12/EXTERNALLY-MANAGED" 2>/dev/null || true
 
 # --- desktop extra + DuckDB extensions ---------------------------------------
-log "Installing wheel[bundled,fused,linux-desktop]"
-uv pip install --python "$BUNDLE_PYTHON" "${WHEEL}[bundled,fused,linux-desktop]"
+log "Installing wheel[bundled,fused,linux-desktop] at uv.lock's versions"
+# -c: every shipped distribution is the version in uv.lock, the one CI tested,
+# not whatever PyPI published since (the wheel's metadata carries only ranges).
+# --locked refuses a lock that no longer matches pyproject.toml.
+LOCK_CONSTRAINTS="$BUILD_DIR/locked-constraints.txt"
+(cd "$REPO_ROOT" && uv export --locked --no-hashes --all-extras --all-groups --no-emit-project --quiet -o "$LOCK_CONSTRAINTS")
+uv pip install --python "$BUNDLE_PYTHON" -c "$LOCK_CONSTRAINTS" "${WHEEL}[bundled,fused,linux-desktop]"
 
 log "Pre-installing DuckDB extensions"
 # Under bin/ (next to uv), because tools_dir — where the supervisor's

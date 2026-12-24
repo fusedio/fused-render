@@ -5,7 +5,7 @@ import { expect, test } from "bun:test";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 
 import type { AudioRecording, CaptureResult } from "./capture-audio";
-import { useDictation, type Dictation, type DictationDeps } from "./dictation";
+import { useDictation, VOICE_SETUP_FAILED, type Dictation, type DictationDeps } from "./dictation";
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -168,4 +168,69 @@ test("unmounting mid-recording cancels the take nobody could stop any more", asy
   m.unmount();
   await tick();
   expect(w.cancelled).toBe(1);
+});
+
+test("a failed transcription is said once, and Retry reads the same recording again (D1825)", async () => {
+  const w = world("the words");
+  w.release();
+  const real = w.deps.fetch!;
+  const asked: string[] = [];
+  let down = true;
+  const raw = "RuntimeError: Failed to build the environment for /app/mlx_whisper:\nerror: no wheel";
+  w.deps.fetch = (async (url: string, init?: RequestInit) => {
+    if (url === "/api/ai/transcribe") asked.push(JSON.parse(String(init?.body)).path);
+    if (url === "/api/jobs" && down) {
+      return json({ jobs: [{ id: "cap1", state: "running" }, { id: "t1", state: "error", message: raw }] });
+    }
+    return real(url, init);
+  }) as unknown as typeof fetch;
+  const m = mount(w);
+  await act(async () => m.mic().toggle());
+  await tick();
+  await act(async () => m.mic().toggle());
+  await tick();
+  expect(m.mic().busy).toBe(false);
+  expect(m.mic().failed).toEqual({ line: VOICE_SETUP_FAILED, detail: raw, path: "/r/a.m4a" });
+  expect(m.got.said).toEqual([]);
+
+  let again: unknown = null;
+  await act(async () => { again = await m.mic().retry().catch((e) => e); });
+  expect((again as Error).message).toBe(raw);
+  expect(m.mic().failed).not.toBeNull();
+
+  down = false;
+  // A second press while one is out waits on it, and reads nothing twice.
+  await act(async () => {
+    const first = m.mic().retry();
+    expect(m.mic().retry()).toBe(first);
+    await first;
+  });
+  await tick();
+  expect(m.got.text).toEqual(["the words"]);
+  expect(m.mic().failed).toBeNull();
+  expect(asked).toEqual(["/r/a.m4a", "/r/a.m4a", "/r/a.m4a"]);
+  m.unmount();
+});
+
+test("another take, or another chat, is past the last one's failure (D1825)", async () => {
+  const w = world("x");
+  w.deps.fetch = (async (url: string) =>
+    url === "/api/ai/transcribe" ? json({ error: "no speech engine here" }, 409) : json({ jobs: [] })) as unknown as typeof fetch;
+  const m = mount(w);
+  const fail = async () => {
+    await act(async () => m.mic().toggle());
+    await tick();
+    await act(async () => m.mic().toggle());
+    await tick();
+    expect(m.mic().failed?.detail).toBe("no speech engine here");
+  };
+  await fail();
+  await act(async () => m.mic().toggle());
+  await tick();
+  expect(m.mic().failed).toBeNull();
+  await act(async () => m.mic().toggle());
+  await tick();
+  await act(async () => m.mic().cancel());
+  expect(m.mic().failed).toBeNull();
+  m.unmount();
 });

@@ -175,6 +175,7 @@ function makeWorld(over: Partial<FakeCapture> = {}, transcript?: Transcript | Er
 
   return {
     rec: createRecorder(deps),
+    deps,
     notes,
     log,
     delivered,
@@ -535,6 +536,38 @@ describe("end() (T:8132)", () => {
     expect(w.isArmed()).toBe(false);
     // The marks survive the failure, stamped and editable by hand.
     expect(w.notes).toHaveLength(1);
+    expect(w.delivered).toEqual([]);
+  });
+
+  test("a failed transcription says so, and its retry lands the words (D1825)", async () => {
+    let down = true;
+    const said: Array<{ path: string; retry: (wanted: () => boolean) => Promise<void> }> = [];
+    const late: string[] = [];
+    const w = makeWorld({}, transcriptOf([[0.1, "look"], [1.2, "make"], [1.5, "blue"], [3.1, "typed over"]]));
+    const real = w.deps.transcribe;
+    w.deps.late = (intro) => late.push(intro);
+    w.deps.transcribe = (path) => (down ? Promise.reject(new Error("no environment")) : real(path));
+    w.deps.failed = (why) => said.push(why);
+    await record(w);
+    w.advance(1000);
+    w.rec.mark({ kind: "element" });
+    w.advance(2000);
+    w.rec.mark({ kind: "element" });
+    await w.rec.end();
+    expect(said.map((x) => x.path)).toEqual(["/rec/a.m4a"]);
+    expect(w.delivered).toEqual([]);
+    await expect(said[0].retry(() => true)).rejects.toThrow("no environment");
+    down = false;
+    // Another chat by the time the words are back: dropped whole.
+    await said[0].retry(() => false);
+    expect(w.notes.map((n) => n.spoken)).toEqual(["", ""]);
+    expect(late).toEqual([]);
+    // Still here: the empty mark is filled, the typed one is the reader's, the
+    // intro goes to the box, and nothing is sent for them.
+    w.notes[1].spoken = "by hand";
+    await said[0].retry(() => true);
+    expect(w.notes.map((n) => n.spoken)).toEqual(["make blue", "by hand"]);
+    expect(late).toEqual(["look"]);
     expect(w.delivered).toEqual([]);
   });
 

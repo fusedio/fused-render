@@ -83,6 +83,7 @@ import { scheduleMessage } from "@platform/lib/api";
 import { AttachButton } from "./AttachButton";
 import { MicButton } from "./MicButton";
 import { insertAt, useDictation } from "@platform/lib/dictation";
+import { VoiceFailedBanner, type VoiceFailedBannerProps } from "@platform/ui/VoiceFailedBanner";
 import { outboxHint } from "./outbox";
 import { registerDraftHold } from "@platform/lib/router";
 
@@ -661,6 +662,9 @@ export interface ComposerCardProps {
    * words back in the box instead of dropping them.
    */
   submitRef?: React.MutableRefObject<((seed?: string) => boolean) | null>;
+  /** Words for the box from outside it, put in as the mic's are: at the caret,
+   *  nothing sent. On the landing card too, where `restore` is not passed. */
+  insertRef?: React.MutableRefObject<((text: string) => void) | null>;
   /**
    * THE SEND WINDOW — READ FOR THE BUTTON'S TITLE ONLY. `submit` used to refuse
    * on it (a `busyRef` the parent set in the same tick), silently, and the
@@ -733,6 +737,9 @@ export interface ComposerCardProps {
    * paperclip and the camera seat follow).
    */
   dictate?: boolean;
+  /** A spoken walkthrough whose words never came (D1825), said in the seat the
+   *  mic's own failure uses. */
+  walkthroughFailed?: VoiceFailedBannerProps | null;
   /**
    * THE CAMERA'S OLD SEAT, immediately left of Schedule (T:4166-4171). The
    * screenshot button lived here as a pill and moved into the `#anncta` strip on
@@ -891,6 +898,7 @@ export function ComposerCard({
   restore,
   boxRef: hostBoxRef,
   submitRef,
+  insertRef,
   sendBusy,
   columnRef,
   chips,
@@ -900,6 +908,7 @@ export function ComposerCard({
   onPaste,
   onAttachFiles,
   dictate,
+  walkthroughFailed,
   camera,
   lead,
   fitRevision,
@@ -2292,6 +2301,13 @@ export function ComposerCard({
       /* a box that is not in a document refuses the call */
     }
   }, [shown, boxRef]);
+  useEffect(() => {
+    if (!insertRef) return;
+    insertRef.current = onDictated;
+    return () => {
+      if (insertRef.current === onDictated) insertRef.current = null;
+    };
+  }, [insertRef, onDictated]);
   const mic = useDictation({
     requester: "shell:chat-composer",
     onText: onDictated,
@@ -3039,6 +3055,8 @@ export function ComposerCard({
           the same y on both sides either way; what changes is which side of the
           border the chip is on. */}
       {chips}
+      <VoiceFailedBanner failed={mic.failed} retry={mic.retry} dismiss={mic.dismiss} />
+      {walkthroughFailed ? <VoiceFailedBanner {...walkthroughFailed} /> : null}
       {/* THE ONE LINE THE CLI PRINTS ABOVE ITS PROMPT (spec §4), in the same
           seat: directly over the box, outside the card, where the tray chips
           and the schedule block already say the things a reader needs BEFORE

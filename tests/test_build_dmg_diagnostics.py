@@ -10,6 +10,8 @@ nothing else can check it.
 import os
 import re
 
+import pytest
+
 _REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _SCRIPTS = os.path.join(_REPO, "scripts")
 _DMG = os.path.join(_SCRIPTS, "build_dmg.sh")
@@ -73,6 +75,31 @@ def test_a_captured_diagnostic_is_never_thrown_away_by_set_e():
     )
 
 
+_PAYLOAD_INSTALL = '"$BUILD_VENV/bin/pip" install --quiet -c "$LOCK_CONSTRAINTS" "${WHEEL_PATH}[bundled'
+
+
+@pytest.mark.parametrize("script,install", [
+    ("build_dmg.sh", _PAYLOAD_INSTALL),
+    ("build_linux_appimage.sh",
+     'uv pip install --python "$BUNDLE_PYTHON" -c "$LOCK_CONSTRAINTS" "${WHEEL}[bundled'),
+])
+def test_the_packaged_payload_installs_at_the_locked_versions(script, install):
+    """The wheel's metadata carries only pyproject's ranges, so a packaged build
+    that installs it unconstrained ships whatever PyPI published that day
+    (D1822). The payload install must be `-c` uv.lock's export, and the export
+    must be `--locked` so a lock that drifted from pyproject.toml fails the
+    build instead of quietly pinning the old ranges.
+    """
+    with open(os.path.join(_SCRIPTS, script), encoding="utf-8") as f:
+        src = f.read()
+    export = src.index('-o "$LOCK_CONSTRAINTS"')
+    line = src[src.rindex("\n", 0, export):export]
+    for flag in ("uv export --locked", "--all-extras", "--all-groups", "--no-emit-project"):
+        assert flag in line, line
+    assert install in src, f"{script}'s payload install is not constrained by uv.lock"
+    assert export < src.index(install)
+
+
 def test_the_force_list_reconciliation_does_not_repin_the_shipped_payload():
     """`$BUILD_VENV` IS the bundle's payload, so pip must not resolve into it.
 
@@ -91,10 +118,10 @@ def test_the_force_list_reconciliation_does_not_repin_the_shipped_payload():
     src = _script()
     assert "tests/test_bundle_contents.py" in src, "the reconciliation must stay"
     # The rule is positional, because that is exactly where it bites: the
-    # `[bundled,app,fused]` install IS the payload's dependency resolution and
-    # must stay free to resolve. Everything after it inherits that answer, so
+    # `[bundled,app,fused]` install IS the payload's dependency resolution
+    # (within uv.lock's pins). Everything after it inherits that answer, so
     # anything that could re-resolve it has to be pinned out with --no-deps.
-    resolution = src.index('"$BUILD_VENV/bin/pip" install --quiet "${WHEEL_PATH}[bundled')
+    resolution = src.index(_PAYLOAD_INSTALL)
     tail = src[src.index("\n", resolution):]
     later = re.findall(r'"\$BUILD_VENV/bin/pip" install ([^\n]*)', tail)
     assert later, "the build venv installs disappeared; this test is stale"

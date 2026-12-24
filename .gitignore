@@ -3,9 +3,12 @@ __pycache__/
 .venv
 .venv/
 venv/
-# pip-managed project (pip install -e ".[dev]"); a uv.lock is only ever a
-# stray artifact of running uv here, never committed.
+# A uv.lock below the root is a stray artifact of running uv in a subfolder.
 uv.lock
+# EXCEPT the repo's own lock: the versions CI and every packaged build install
+# (pip -c from `uv export`; CONTRIBUTING.md, "Dependencies"). Wheel metadata
+# keeps pyproject's ranges, so pip users never see it.
+!/uv.lock
 # EXCEPT a core template's own lock, which is project SOURCE (SPEC PY-16): each
 # template folder declares its environment in a pyproject.toml, and shipping the
 # resolved lock beside it is what stops a released build resolving against PyPI

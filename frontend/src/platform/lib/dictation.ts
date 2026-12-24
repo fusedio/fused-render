@@ -3,9 +3,9 @@
 // Push-to-talk, not live: record the mic to a file (`captureAudio`), transcribe
 // it with the local speech model (`POST /api/ai/transcribe`, a job), hand the
 // text to the composer to drop at the caret for review. Nothing is sent on its
-// own. The Bots composer wrote this flow first (apps/bots/components/Composer);
-// this is the same flow, sentence for sentence, for a composer in any app —
-// platform-layer because an app may only import platform + itself.
+// own. Every composer's mic runs this one flow (the chat's, the new-task card's,
+// the Bots composer's) — platform-layer because an app may only import platform
+// + itself.
 //
 // A transcription is a job, and the first one on a machine spends minutes
 // building the speech runner's venv and downloading the model before any audio
@@ -47,6 +47,33 @@ export function jobNote(rec: JobNoteSource | null | undefined): string {
 /** The take's clock: m:ss. */
 export const micClock = (seconds: number): string =>
   `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+
+// ---- a take whose words never came (D1825) ---------------------------------
+
+/** Failures of getting the speech model ready, not of reading this recording:
+ *  its environment did not build, or the model did not load. */
+const SETUP_FAILED = /build (the|an) environment|did not build|while loading|finish loading/i;
+
+export const VOICE_SETUP_FAILED = "Voice couldn't be set up, so this recording has no text yet.";
+export const VOICE_TAKE_FAILED = "This recording couldn't be turned into text.";
+
+/** The one plain line for a failed transcription; the raw error is the detail. */
+export const voiceFailedLine = (e: unknown): string => {
+  const err = e as { type?: string; message?: string } | null;
+  return err?.type === "unavailable" || SETUP_FAILED.test(err?.message || "")
+    ? VOICE_SETUP_FAILED
+    : VOICE_TAKE_FAILED;
+};
+
+/** What a composer shows until the words land or the reader dismisses it
+ *  (`platform/ui/VoiceFailedBanner`). */
+export interface VoiceFailure {
+  line: string;
+  /** The server's own error, whole. */
+  detail: string;
+  /** Which recording this is about: its file. */
+  path: string;
+}
 
 /** Put `text` at the caret (or over the selection) of `value`, with a space on
  *  either side when the neighbours need one. Pure: the caller owns the box. */
@@ -269,7 +296,8 @@ export interface DictationOptions {
   requester: string;
   /** The words, whitespace collapsed, never empty. */
   onText(text: string): void;
-  /** A sentence for the reader: a refusal, a failure, the first-run download. */
+  /** A sentence for the reader: a refusal, no speech heard, the first-run
+   *  download. A failed transcription is `Dictation.failed`, not a message. */
   onMessage(message: string, tone: DictationTone): void;
   /** After a take was transcribed (or failed to be): the composer takes the
    *  caret back. Not called for a discarded take. */
@@ -288,6 +316,12 @@ export interface Dictation {
   time: string;
   /** What the transcription is doing right now (`jobNote`), while busy. */
   note: string;
+  /** The last take's words never came: set until a retry lands them, another
+   *  take starts, or `dismiss()`. */
+  failed: VoiceFailure | null;
+  /** Read the failed take's recording again. Rejects when it fails again. */
+  retry(): Promise<void>;
+  dismiss(): void;
   /** The button's press: start a take, or stop the one running. */
   toggle(): void;
   /** Throw away whatever is in flight — a take being recorded, or one still
@@ -300,6 +334,7 @@ export function useDictation(opts: DictationOptions): Dictation {
   const o = useRef(opts);
   o.current = opts;
   const [ui, setUi] = useState({ rec: false, busy: false, time: "", note: "" });
+  const [failed, setFailed] = useState<VoiceFailure | null>(null);
   const take = useRef<AudioRecording | null>(null);
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
   const busy = useRef(false);
@@ -318,6 +353,57 @@ export function useDictation(opts: DictationOptions): Dictation {
     }));
   const note = (text: string) => setUi((m) => (m.note === text ? m : { ...m, note: text }));
 
+  /** Turn one recording into text. A failure is kept in `failed`, with the
+   *  recording it is about, and thrown for `retry`. */
+  const words = async (recording: () => Promise<string>): Promise<void> => {
+    const mine = gen.current;
+    const current = () => live.current && gen.current === mine;
+    busy.current = true;
+    sync();
+    note(jobNote(null));
+    let path = "";
+    try {
+      path = await recording();
+      if (!path) return;
+      const said = await transcribeTake(
+        path,
+        o.current.requester,
+        (text) => {
+          if (current()) note(text);
+        },
+        (message, tone) => {
+          if (current()) o.current.onMessage(message, tone);
+        },
+        o.current.deps,
+      );
+      if (!current()) return;
+      setFailed(null);
+      const text = said.replace(/\s+/g, " ").trim();
+      if (text) o.current.onText(text);
+      else o.current.onMessage("Didn't catch any speech in that recording.", "info");
+    } catch (e) {
+      const t = e as TypedError;
+      if (!current()) return;
+      if (t?.type === "cancelled") {
+        setFailed(null);
+        return;
+      }
+      if (path) setFailed({ line: voiceFailedLine(e), detail: errText(e), path });
+      else o.current.onMessage("The recording failed to save; please try again.", "error");
+      throw e;
+    } finally {
+      // A cancelled take's state is no longer this call's to settle: a newer
+      // take may already be recording.
+      if (gen.current === mine) {
+        busy.current = false;
+        if (live.current) {
+          sync();
+          o.current.onSettled?.();
+        }
+      }
+    }
+  };
+
   const stop = async (discard?: boolean): Promise<void> => {
     const rec = take.current;
     if (!rec) return;
@@ -333,58 +419,20 @@ export function useDictation(opts: DictationOptions): Dictation {
       }
       return;
     }
-    const mine = gen.current;
-    const current = () => live.current && gen.current === mine;
-    busy.current = true;
-    sync();
-    note(jobNote(null));
-    try {
+    await words(async () => {
       const took: CaptureResult = await rec.stop().catch((e) => {
         throw typed(errText(e), "capture_error");
       });
       if (!took?.path) throw typed("the recording was not saved", "capture_error");
-      if ((took.seconds ?? 1) < 0.5) return; // a stray click, nothing worth transcribing
-      const said = await transcribeTake(
-        took.path,
-        o.current.requester,
-        (text) => {
-          if (current()) note(text);
-        },
-        (message, tone) => {
-          if (current()) o.current.onMessage(message, tone);
-        },
-        o.current.deps,
-      );
-      if (!current()) return;
-      const text = said.replace(/\s+/g, " ").trim();
-      if (text) o.current.onText(text);
-      else o.current.onMessage("Didn't catch any speech in that recording.", "info");
-    } catch (e) {
-      const t = e as TypedError;
-      if (t?.type === "cancelled" || !current()) return;
-      o.current.onMessage(
-        t?.type === "capture_error"
-          ? "The recording failed to save; please try again."
-          : `Transcription failed: ${errText(e)}`,
-        "error",
-      );
-    } finally {
-      // A cancelled take's state is no longer this call's to settle: a newer
-      // take may already be recording.
-      if (gen.current === mine) {
-        busy.current = false;
-        if (live.current) {
-          sync();
-          o.current.onSettled?.();
-        }
-      }
-    }
+      return (took.seconds ?? 1) < 0.5 ? "" : took.path; // "": a stray click, nothing worth transcribing
+    }).catch(() => undefined);
   };
   const stopRef = useRef(stop);
   stopRef.current = stop;
 
   const start = async (): Promise<void> => {
     if (busy.current || take.current || starting.current) return;
+    setFailed(null);
     starting.current = true;
     // `cancel()` while the microphone is still opening has no handle to stop,
     // so the start itself checks whether it is still wanted when it lands.
@@ -461,12 +509,33 @@ export function useDictation(opts: DictationOptions): Dictation {
     void (take.current ? stopRef.current() : startRef.current());
   }, []);
 
+  const failedRef = useRef(failed);
+  failedRef.current = failed;
+  const wordsRef = useRef(words);
+  wordsRef.current = words;
+  /** The retry that is out. A second press (the strip's composer remounted)
+   *  waits on it: answering "done" would hide the strip with nothing landed. */
+  const retrying = useRef<Promise<void> | null>(null);
+  const retry = useCallback((): Promise<void> => {
+    if (retrying.current) return retrying.current;
+    const at = failedRef.current;
+    if (!at || busy.current || take.current || starting.current) return Promise.resolve();
+    const out = wordsRef.current(async () => at.path).finally(() => {
+      if (retrying.current === out) retrying.current = null;
+    });
+    retrying.current = out;
+    return out;
+  }, []);
+  const dismiss = useCallback(() => setFailed(null), []);
+
   const cancel = useCallback(() => {
     gen.current += 1;
     busy.current = false;
+    retrying.current = null;
+    if (live.current) setFailed(null);
     if (take.current) void stopRef.current(true);
     else if (live.current) setUi({ rec: false, busy: false, time: "", note: "" });
   }, []);
 
-  return { rec: ui.rec, busy: ui.busy, time: ui.time, note: ui.note, toggle, cancel };
+  return { rec: ui.rec, busy: ui.busy, time: ui.time, note: ui.note, failed, retry, dismiss, toggle, cancel };
 }

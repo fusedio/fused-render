@@ -1,0 +1,162 @@
+name: latest-deps
+
+# CI and the packaged builds install uv.lock's versions (test.yml's
+# locked-constraints, build_dmg.sh, build_linux_appimage.sh), so a new upstream
+# release cannot turn main red or ship in the app unannounced. It still reaches
+# every `pip install fused-render` user, whose wheel carries pyproject's ranges.
+# This run installs those ranges UNLOCKED, nightly, and runs the checks that
+# would have caught 2026-12-04 (opentelemetry-api 1.46 broke every FastAPI
+# request): the base install's import-weight guard, a booted wheel, and the
+# suite. On failure it opens, or comments on, the `upstream-deps` issue with the
+# packages whose versions differ from the lock: the suspects. The fix is a
+# ceiling in pyproject.toml (with a comment naming the break) or a code change,
+# then `uv lock`.
+
+on:
+  schedule:
+    - cron: "23 4 * * *"
+  workflow_dispatch: {}
+
+concurrency:
+  group: latest-deps
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  issues: write # open/comment the upstream-deps issue
+
+jobs:
+  latest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+
+      # No pip cache: the newest versions are the point.
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      # The wheel build's hatch hook and tests/test_server_env_install.py both
+      # need node; the engine tests build script venvs with uv. Same set-up as
+      # test.yml's fused-engine job.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: astral-sh/setup-uv@v9.0.0
+        with:
+          version: "0.14.0"
+          enable-cache: false
+
+      - name: Build the React shell
+        working-directory: frontend
+        run: |
+          npm install --no-audit --no-fund
+          npm run build
+
+      # Three installs, all WITHOUT constraints, mirroring test.yml's
+      # test-python/bundle-contents, minimal-install and wheel jobs.
+      - name: Install every extra, latest
+        id: install-dev
+        run: pip install -e ".[dev,bundled]"
+
+      - name: Install the base only, latest
+        id: install-base
+        if: ${{ !cancelled() }}
+        run: |
+          python -m venv "$RUNNER_TEMP/base"
+          "$RUNNER_TEMP/base/bin/pip" install -e . pytest
+
+      - name: Build the wheel and install it with [all], latest
+        id: install-wheel
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          python -m pip install build
+          python -m build --wheel
+          python -m venv "$RUNNER_TEMP/wheel"
+          "$RUNNER_TEMP/wheel/bin/pip" install "$(ls dist/*.whl)[all]"
+
+      - name: Import weight on the base install
+        id: import-weight
+        if: ${{ !cancelled() && steps.install-base.outcome == 'success' }}
+        run: |
+          "$RUNNER_TEMP/base/bin/python" -c "import fused_render.cli"
+          "$RUNNER_TEMP/base/bin/python" -m pytest -o addopts="" tests/test_import_weight.py -q
+
+      - name: Boot the installed wheel and hit it for real
+        id: wheel-boot
+        if: ${{ !cancelled() && steps.install-wheel.outcome == 'success' }}
+        # Outside the checkout, so fused_render resolves off the wheel only.
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          "$RUNNER_TEMP/wheel/bin/fused-render" serve --port 8782 --no-browser > serve.log 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          for i in $(seq 1 30); do
+            if curl -sf "http://127.0.0.1:8782/api/config" >/dev/null; then
+              echo "Installed wheel served a real request."
+              exit 0
+            fi
+            sleep 1
+          done
+          cat serve.log
+          echo "::error::server never answered /api/config from the installed wheel"
+          exit 1
+
+      - name: Full suite
+        id: suite
+        if: ${{ !cancelled() && steps.install-dev.outcome == 'success' }}
+        timeout-minutes: 30
+        run: python -m pytest tests/ -q
+
+      - name: Open or update the upstream-deps issue
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          OUTCOMES: |
+            install, every extra: ${{ steps.install-dev.outcome }}
+            install, base only: ${{ steps.install-base.outcome }}
+            install, wheel [all]: ${{ steps.install-wheel.outcome }}
+            import weight (base): ${{ steps.import-weight.outcome }}
+            wheel boot: ${{ steps.wheel-boot.outcome }}
+            full suite: ${{ steps.suite.outcome }}
+        run: |
+          set -euo pipefail
+          freezes=()
+          for venv in "" "$RUNNER_TEMP/base/bin/" "$RUNNER_TEMP/wheel/bin/"; do
+            [ -z "$venv" ] || [ -x "${venv}python" ] || continue
+            out="$RUNNER_TEMP/freeze-${#freezes[@]}.txt"
+            "${venv}python" -m pip list --format=freeze > "$out" 2>/dev/null || continue
+            freezes+=("$out")
+          done
+          body="$RUNNER_TEMP/issue.md"
+          {
+            echo "The nightly run against the newest versions pyproject.toml allows failed on \`$GITHUB_SHA\`: $RUN_URL"
+            echo
+            echo '```'
+            printf '%s' "$OUTCOMES" | grep -v ': success$' || true
+            echo '```'
+            echo
+            echo "Installed versions that differ from uv.lock (the suspects):"
+            echo
+            if [ ${#freezes[@]} -gt 0 ]; then
+              python scripts/lock_drift.py uv.lock "${freezes[@]}"
+            else
+              echo "_No environment got far enough to record its versions; see the install step's log._"
+            fi
+            echo
+            echo "CI and the packaged builds are unaffected: they install uv.lock. \`pip install fused-render\` users are not. Fix with a ceiling in pyproject.toml (comment naming the break) or a code change, then \`uv lock\`."
+          } > "$body"
+          gh label create upstream-deps --color B60205 \
+            --description "A new upstream release breaks fused-render (latest-deps.yml)" 2>/dev/null || true
+          num="$(gh issue list --label upstream-deps --state open --limit 1 --json number --jq '.[0].number // empty')"
+          if [ -n "$num" ]; then
+            gh issue comment "$num" --body-file "$body"
+          else
+            gh issue create --label upstream-deps \
+              --title "Upstream dependency release breaks fused-render" --body-file "$body"
+          fi

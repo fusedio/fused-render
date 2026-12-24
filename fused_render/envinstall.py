@@ -1002,6 +1002,101 @@ def is_installed(project_dir: str) -> bool:
     return False
 
 
+# How long a recorded failure answers for the next attempt (D1824). With the old
+# install still serving, an hour: long enough not to pay a failing `uv sync` on
+# every model load, short enough that a network failure heals the same day.
+# With nothing to fall back on, only a "no wheel for this Mac" verdict is
+# reused, and briefly: it cannot change until the declaration does.
+_KEPT_RETRY_S = 3600
+_NO_WHEEL_RETRY_S = 600
+
+
+def last_failure(project_dir: str) -> dict | None:
+    """The last failed sync, if it was for what this folder declares today.
+
+    None after a success, and as soon as `pyproject.toml` or `uv.lock` moves: an
+    app update that ships a corrected lock must be tried at once.
+    """
+    from fused_render import _env_install_worker as worker
+
+    if not script_python_ready():
+        return None
+    record = _failure_on_file(project_dir)
+    if record is None or record["age"] < 0 or record.get("wanted") != worker.wanted_digest(project_dir):
+        return None
+    return record
+
+
+def _failure_on_file(project_dir: str) -> dict | None:
+    """The last failed sync of this folder, whatever it was asked for."""
+    from fused_render import _env_install_worker as worker
+
+    path = os.path.join(progress_dir(venv_key_for(project_dir)), worker._FAILURE_NAME)
+    try:
+        with open(path, encoding="utf-8") as f:
+            record = json.load(f)
+        return {**record, "age": time.time() - float(record["ts"])}
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def kept_python(project_dir: str, *, any_age: bool = False) -> str | None:
+    """The interpreter of an install whose UPDATE failed, or None (D1824).
+
+    `is_installed` stays False for it: it does not match its declaration. This is
+    the separate, narrower question "may the app run on it anyway", and only a
+    folder that ships inside the app may ask. There nobody at the machine can
+    fix the declaration. In a user's own folder the failed install IS the answer
+    to the edit they just made, and running old packages would hide it.
+
+    Yes only when all of this holds: the failed sync proved it changed nothing
+    and nothing has started changing it since; the venv finished once and its
+    interpreter still runs; and every distribution declared today is there, at
+    whatever version. A missing one would be an ImportError in place of the real
+    reason.
+
+    `any_age` is for a caller that will not retry now whatever the clock says:
+    the retry has just failed (a permanent verdict is answered from its record,
+    which stays as old as the day it was reached), or a worker is running from
+    this very install.
+    """
+    from fused_render import _env_install_worker as worker, projectenv
+
+    failure = last_failure(project_dir)
+    if failure is None or not failure.get("kept") or (failure["age"] > _KEPT_RETRY_S and not any_age):
+        return None
+    venv_dir = venv_dir_for(project_dir)
+    if os.path.exists(os.path.join(venv_dir, worker._SYNCING_NAME)):
+        return None
+    if not os.path.exists(os.path.join(venv_dir, READY_MARKER)):
+        return None
+    site = worker.site_packages(venv_dir)
+    if site is None:
+        return None
+    from importlib import metadata
+
+    have = {projectenv._normalize_dist(d.metadata["Name"] or "")
+            for d in metadata.distributions(path=[site])}
+    wants = {projectenv._normalize_dist(re.split(r"[\s\[<>=!~;@(]", r.strip(), maxsplit=1)[0])
+             for r in projectenv.applicable_dependencies_of(project_dir)}
+    # None is a probe that timed out on a busy machine: `is_installed` runs that too.
+    if not wants <= have or _venv_runs(venv_dir) is False:
+        return None
+    return _venv_python(venv_dir)
+
+
+def recent_refusal(project_dir: str) -> str | None:
+    """The error of a sync that just failed for want of a wheel, or None.
+
+    For a caller about to retry on its own: nothing about this machine or the
+    declaration has changed, so the same `uv sync` can only fail again.
+    """
+    failure = last_failure(project_dir)
+    if failure and failure.get("no_wheel") and failure["age"] <= _NO_WHEEL_RETRY_S:
+        return str(failure.get("error") or "") or None
+    return None
+
+
 def valid_key(key) -> bool:
     """Is `key` shaped like a venv key this module could have produced?
 
@@ -1447,6 +1542,13 @@ def _permanent_failure(key: str, project_dir: str) -> dict | None:
     if not record or not record.get("done") or not record.get("platform_incompatible"):
         return None
     if record.get("manifest_digest") != projectenv.state_digest(project_dir):
+        return None
+    # A release can fix this with a corrected `uv.lock` alone (D1824). A verdict
+    # with no failure on file is an older app's: tried once more, which files one.
+    from fused_render import _env_install_worker as worker
+
+    failed = _failure_on_file(project_dir)
+    if failed is None or failed.get("wanted") != worker.wanted_digest(project_dir):
         return None
     return record
 
