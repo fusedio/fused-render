@@ -14,8 +14,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { getBrowserSiteFile } from "@platform/lib/api";
 import {
   browserProfileUi,
-  defaultProfileId,
-  noteProfileUsed,
+  preferredProfileId,
   profileById,
   profilesOn,
   whenProfilesKnown,
@@ -47,8 +46,7 @@ async function browserTabFor(fsPath: string): Promise<string | null> {
   const url = siteOpenUrl(data, siteLabel(basename(fsPath)));
   if (!url) return null;
   const own = data.profile?.id;
-  const profile = own && profileById(own) ? own : defaultProfileId();
-  noteProfileUsed(profile);
+  const profile = own && profileById(own) ? own : preferredProfileId();
   return ui.pageUrl(url, profile);
 }
 

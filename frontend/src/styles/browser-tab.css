@@ -229,6 +229,17 @@
   white-space: nowrap;
 }
 
+/* "Default", right after the name (as the + menu's `.ws-newtab-place`). */
+.browser-profile-name:has(+ .browser-profile-tag) {
+  flex: 0 1 auto;
+}
+
+.browser-profile-tag {
+  flex: 0 0 auto;
+  font-size: 12px;
+  color: var(--fg-muted);
+}
+
 .browser-profile-aside {
   margin-left: auto;
   padding-left: 12px;

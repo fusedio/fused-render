@@ -10,7 +10,7 @@ const WORK = "/ws/browser/Work";
 const data: BrowserProfiles = {
   supported: true,
   default: "bp_000000000001",
-  last_used: null,
+  preferred: null,
   profiles: [
     { id: "bp_000000000001", name: "Personal", colour: "blue", letter: "P", path: "/ws/browser/Personal", sites: [], site_count: 0, missing: false },
     { id: "bp_000000000002", name: "Work", colour: "green", letter: "W", path: WORK, sites: [], site_count: 0, missing: false },

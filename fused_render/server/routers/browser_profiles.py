@@ -89,7 +89,9 @@ def _session_arg(value) -> str | None:
 def api_browser_profiles():
     """`supported`: the page may use profiles in this run — the switch is
     on, this run's engine keeps them apart and started with them on.
-    `restart`: the switch is on but profiles wait for the next start."""
+    `restart`: the switch is on but profiles wait for the next start.
+    `default`: the first, which owns what names no profile; `preferred`: the
+    one the user made the default, for new tabs (D1830)."""
     on = profiles.enabled()
     restart = on and profiles.waiting_for_restart()
     if on and not restart:
@@ -99,14 +101,14 @@ def api_browser_profiles():
     return {"supported": on and not restart and _engine_supports_profiles(),
             "restart": restart,
             "default": default,
-            "last_used": profiles.last_used() if default else None,
+            "preferred": profiles.preferred() if on else None,
             "profiles": [_public(r) for r in rows]}
 
 
-@router.post("/api/browser/profiles/{profile_id}/used")
-def api_browser_profile_used(profile_id: str, x_fused: str | None = Header(default=None)):
-    """A browser tab of this profile was opened or shown: the last used one,
-    which the + menu's Browser row opens (one source of truth)."""
+@router.post("/api/browser/profiles/{profile_id}/default")
+def api_browser_profile_default(profile_id: str, x_fused: str | None = Header(default=None)):
+    """Manage profiles' "Make default" (D1830): new tabs naming no profile
+    open in this one."""
     guard = _require_fused(x_fused)
     if guard is not None:
         return guard
@@ -115,8 +117,8 @@ def api_browser_profile_used(profile_id: str, x_fused: str | None = Header(defau
         return off
     if profiles.get(profile_id) is None:
         return _error("No such profile.", 404)
-    profiles.set_last_used(profile_id)
-    return {"last_used": profile_id}
+    profiles.set_preferred(profile_id)
+    return {"preferred": profile_id}
 
 
 @router.post("/api/browser/profiles")
@@ -250,7 +252,6 @@ def api_browser_visit(body: dict = Body(...), x_fused: str | None = Header(defau
     result = sites.record_visit(row, body["url"], body.get("title"),
                                 typed=bool(body.get("typed")),
                                 bump=body.get("bump") is not False, chat=chat or None)
-    profiles.set_last_used(row["id"])
     if result is None:
         return {"site": None}
     if "chat" in result:

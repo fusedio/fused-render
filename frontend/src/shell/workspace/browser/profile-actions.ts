@@ -2,7 +2,6 @@
 // document draws it: a browser tab's page, the window's own (the + menu), or
 // Settings. Every tab change goes through the window's host.
 import { workspaceHost, type WorkspaceHostApi } from "@platform/lib/workspace-bridge";
-import { noteProfileUsed } from "@platform/lib/browser-profiles";
 import { spaLinkProps } from "@platform/lib/router";
 import { BROWSER_PAGE, browserPageUrl, isWebUrl, keptOf, startPageUrl, tabProfile, webUrlOf } from "./browser-lib";
 import { historyPageUrl } from "./history-lib";
@@ -22,14 +21,12 @@ export function profileHost(): WorkspaceHostApi | null {
 /** A new browser tab in `profile` on the start page (D1740), at the end of
  *  the strip. */
 export function openNewTabIn(profile: string): void {
-  noteProfileUsed(profile);
   profileHost()?.openPage(startPageUrl(profile), { newTab: true });
 }
 
 /** `url` in `profile`: the tab already on it there, else a new one. */
 export function openPageIn(url: string, profile: string): void {
   if (!isWebUrl(url)) return openNewTabIn(profile);
-  noteProfileUsed(profile);
   profileHost()?.browser?.open(url, { profile });
 }
 
@@ -37,7 +34,6 @@ export function openPageIn(url: string, profile: string): void {
  *  D1741 default D2): a view's profile is fixed at its making, so the page
  *  loads again on its address with the new profile; its chat stays. */
 export function switchThisTab(profile: string): void {
-  noteProfileUsed(profile);
   const href = location.href;
   history.replaceState(history.state, "", browserPageUrl(webUrlOf(href), { ...keptOf(href), profile }));
   location.reload();

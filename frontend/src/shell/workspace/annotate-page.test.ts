@@ -304,7 +304,7 @@ describe("annotatePageKey — browser profiles (D1741)", () => {
   const P2 = "bp_000000000002";
   test("the default profile adds nothing (old notes keep matching); another profile is its own page", () => {
     const row = (id: string, name: string) => ({ id, name, colour: "blue", letter: name[0], path: "/f/" + name, sites: [], site_count: 0, missing: false });
-    setProfilesStateForTests({ status: "ready", data: { supported: true, default: P1, last_used: null, profiles: [row(P1, "Personal"), row(P2, "Work")] } });
+    setProfilesStateForTests({ status: "ready", data: { supported: true, default: P1, preferred: null, profiles: [row(P1, "Personal"), row(P2, "Work")] } });
     try {
       const plain = annotatePageKey(browserPageUrl("https://a.example/x"));
       expect(annotatePageKey(browserPageUrl("https://a.example/x", { profile: P1 }))).toBe(plain);

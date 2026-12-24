@@ -63,16 +63,16 @@ afterEach(() => {
 const P1 = "bp_000000000001";
 const P2 = "bp_000000000002";
 /** The store as a server with two profiles lists it (D1741). */
-function twoProfiles(lastUsed: string | null = null) {
+function twoProfiles(preferred: string | null = null) {
   const row = (id: string, name: string) => ({ id, name, colour: "blue", letter: name[0], path: "/f/browser/" + name, sites: [], site_count: 0, missing: false });
   setProfilesStateForTests({
     status: "ready",
-    data: { supported: true, default: P1, last_used: lastUsed, profiles: [row(P1, "Personal"), row(P2, "Work")] },
+    data: { supported: true, default: P1, preferred, profiles: [row(P1, "Personal"), row(P2, "Work")] },
   });
 }
 
 describe("profiles (D1741)", () => {
-  test("a link opens in the last-used profile and reuses a tab only in that profile", () => {
+  test("a link opens in the user's default profile and reuses a tab only in that profile", () => {
     twoProfiles(P2);
     const { ctl, calls } = harness([
       // The same page, in the default profile (named, and by omission).

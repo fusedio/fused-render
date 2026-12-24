@@ -4,8 +4,9 @@
 //
 // Its menu (the circle, or ⌘⇧M — also while the web page has the keyboard:
 // native hands the key back and the host asks the shown page, browser-host):
-// this profile and Edit; the other profiles; Add profile; History (⌘Y, the
-// profile's History page, D1743); Show profile folder; Manage profiles. Picking another profile: a BLANK tab
+// this profile and Edit; the other profiles; Add profile; Manage profiles (the
+// + menu's Browser list has the same rows in the same order, D1830); History
+// (⌘Y, the profile's History page, D1743); Show profile folder. Picking another profile: a BLANK tab
 // switches in place, a loaded one opens the same page in a new tab in that
 // profile (D1741 default D2, as Chrome).
 //
@@ -16,7 +17,7 @@
 import { useEffect, useRef, useState } from "react";
 import { FolderOpen, History, Plus, Settings2 } from "lucide-react";
 import { isMac, isMod } from "@platform/lib/platform";
-import { defaultProfileId, profileById, profileList, useBrowserProfiles } from "@platform/lib/browser-profiles";
+import { preferredProfileId, profileById, profileList, useBrowserProfiles } from "@platform/lib/browser-profiles";
 import type { WorkspaceBrowserApi } from "@platform/lib/workspace-bridge";
 import {
   DropdownMenu,
@@ -62,6 +63,8 @@ export function ProfileButton({
   const current = profileById(profile, store);
   const others = profileList(store).filter((p) => p.id !== current?.id);
   const shown = !!api && on && !!current;
+  // The default says so once there is another to tell it from.
+  const def = others.length > 0 ? preferredProfileId(store) : null;
 
   // ⌘⇧M in this page (the bar, a field of the page's own): the menu.
   const openRef = useRef(() => {});
@@ -132,9 +135,10 @@ export function ProfileButton({
         }
       />
       <DropdownMenuContent align="end" sideOffset={6} className="browser-profile-menu w-auto min-w-60 max-w-80" aria-label="Profiles">
-        <DropdownMenuItem className="browser-profile-row" aria-label={`Edit profile ${current.name}`} onClick={() => openProfileDialog({ kind: "edit", id: current.id })}>
+        <DropdownMenuItem className="browser-profile-row" aria-label={`Edit profile ${current.name}${current.id === def ? ", default" : ""}`} onClick={() => openProfileDialog({ kind: "edit", id: current.id })}>
           <ProfileAvatar name={current.name} colour={current.colour} size={28} />
           <span className="browser-profile-name">{current.name}</span>
+          {current.id === def && <span className="browser-profile-tag">Default</span>}
           <span className="browser-profile-aside">Edit</span>
         </DropdownMenuItem>
         <DropdownMenuSeparator />
@@ -145,6 +149,7 @@ export function ProfileButton({
               <DropdownMenuItem key={p.id} className="browser-profile-row" onClick={() => pick(p.id)}>
                 <ProfileAvatar name={p.name} colour={p.colour} />
                 <span className="browser-profile-name">{p.name}</span>
+                {p.id === def && <span className="browser-profile-tag">Default</span>}
               </DropdownMenuItem>
             ))}
           </DropdownMenuGroup>
@@ -152,6 +157,10 @@ export function ProfileButton({
         <DropdownMenuItem onClick={add}>
           <Plus {...ICON} />
           Add profile
+        </DropdownMenuItem>
+        <DropdownMenuItem onClick={() => openProfileDialog({ kind: "manage" })}>
+          <Settings2 {...ICON} />
+          Manage profiles
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem onClick={() => openHistoryPage(current.id)}>
@@ -163,10 +172,6 @@ export function ProfileButton({
           <FolderOpen {...ICON} />
           Show profile folder
         </DropdownMenuItem>
-        <DropdownMenuItem onClick={() => openProfileDialog({ kind: "manage" })}>
-          <Settings2 {...ICON} />
-          Manage profiles
-        </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -176,7 +181,7 @@ export function ProfileButton({
  *  load, and offers the default profile or the default browser instead. */
 export function ProfileGone({ api, url }: { api: WorkspaceBrowserApi | null; url: string | null }) {
   const store = useBrowserProfiles();
-  const def = profileById(defaultProfileId(store), store);
+  const def = profileById(preferredProfileId(store), store);
   return (
     <div className="browser-note" role="status">
       <div className="browser-note-title">This profile was deleted</div>

@@ -43,7 +43,8 @@ COLOURS = ("green", "blue", "orange", "purple", "red", "teal", "pink", "grey")
 DEFAULT_NAME = "Personal"
 DEFAULT_COLOUR = "blue"
 MAX_NAME = 40
-LAST_USED_PREF = "browser_last_profile"
+#: The profile picked in Manage profiles (D1830); none picked, the first.
+PREFERRED_PREF = "browser_default_profile"
 #: A profile folder gone from disk keeps its sign-ins this long (scope D10).
 GONE_KEEP_S = 30 * 24 * 3600
 RECONCILE_EVERY_S = 2.0
@@ -511,7 +512,7 @@ def _row(pid: str, folder: str, colour: str, created: int = 0, missing: bool = F
 
 
 def list_profiles(include_missing: bool = False) -> list[dict]:
-    """The live profiles, oldest first (the first is the DEFAULT one); with
+    """The live profiles, oldest first (the first owns what names none); with
     `include_missing`, then the ones whose folder is gone (kept 30 days)."""
     reconcile()
     rows = _live_rows()
@@ -569,13 +570,15 @@ def last_known_name(profile_id) -> str | None:
 
 
 def default_profile() -> dict | None:
+    """The FIRST profile: what a tab, a chat or old history naming none is in.
+    Never the user's pick (`preferred`): moving it would move those too."""
     rows = list_profiles()
     return rows[0] if rows else None
 
 
 def resolve(profile_id) -> dict | None:
     """The profile a tab URL means: this id when it is live, else the
-    default one (contract §2: a missing or unknown profile is the default)."""
+    first one (contract §2: a missing or unknown profile is the first)."""
     return get(profile_id) or default_profile()
 
 
@@ -632,7 +635,7 @@ def _make(name: str, colour: str) -> dict:
 
 
 def ensure_default() -> dict | None:
-    """The default profile, making `browser/` and "Personal" (blue, with an
+    """The first profile, making `browser/` and "Personal" (blue, with an
     empty `google.com` site) the first time a profile is needed — only with
     the Browser tabs switch on; None while it is off."""
     if not enabled():
@@ -899,20 +902,21 @@ def _sweep_reset_stores(root_cache_path: str) -> None:
         _write_registry(reg)
 
 
-# ---- last used ------------------------------------------------------------------
+# ---- the default for new tabs (D1830) ---------------------------------------------
 
 
-def last_used() -> str | None:
-    value = prefs.read_prefs().get(LAST_USED_PREF)
-    if valid_id(value) and get(value) is not None:
-        return value
-    row = default_profile()
-    return row["id"] if row else None
+def preferred() -> str | None:
+    """The profile a new tab naming none opens in: the user's pick while it is
+    live, else the first. Read only (no reconcile): also asked while profiles
+    wait for the restart."""
+    value = prefs.read_prefs().get(PREFERRED_PREF)
+    ids = [r["id"] for r in _live_rows()]
+    return value if value in ids else (ids[0] if ids else None)
 
 
-def set_last_used(profile_id: str) -> None:
-    if valid_id(profile_id) and prefs.read_prefs().get(LAST_USED_PREF) != profile_id:
-        prefs.write_pref(LAST_USED_PREF, profile_id)
+def set_preferred(profile_id: str) -> None:
+    if valid_id(profile_id) and prefs.read_prefs().get(PREFERRED_PREF) != profile_id:
+        prefs.write_pref(PREFERRED_PREF, profile_id)
 
 
 # ---- moves done elsewhere -------------------------------------------------------

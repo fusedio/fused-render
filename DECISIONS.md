@@ -6331,6 +6331,7 @@ Amends D1661.
 
 ## D1741: Browser profiles as in Chrome: each profile is a folder with its own sign-ins (2026-12-21)
 Amends D1578.
+Amended by D1830.
 - **Decision.** A profile is a folder in `<workspace>/browser/` holding a marker (`.fused/profile.json`: its id and colour); the folder's name is the profile's name, so a rename in Finder keeps it and its sign-ins. Each profile has its own engine store under the app home (`chromium/profile/tab-<id>`), never in the workspace; the app's own pages stay alone on the shared store. A browser tab shows a Chrome-style profile circle (letter and colour) with Chrome's add, rename and delete dialogs. The first profile, "Personal", gets a one-time copy of today's cookies, so nobody is signed out.
 - **Why.** Owner, 2026-12-20: "profiles similar to Chrome inside browsers, same UI", to keep work and personal sign-ins apart. A folder is a place he can see, rename and start a chat in.
 
@@ -6609,3 +6610,8 @@ Follows D1821.
 Extends D3.
 - **Decision.** `LoopbackHostOnly` wraps the app at every loopback listener: a request or socket whose `Host` is not `127.0.0.1`, `localhost`, `::1` or `*.localhost` gets 421 before any route. `/v1` is exempt (bearer key), and so is a request with no `Host`. The phone listener runs the unwrapped app under its own names.
 - **Why.** DNS rebinding (#3102): a website that re-resolves its name to 127.0.0.1 is same-origin, so it can set `X-Fused` and type into a terminal. Its `Host` still names the website.
+
+## D1830: The default browser profile is picked in Manage profiles, and both profile menus list the same rows (2026-12-24)
+Amends D1741.
+- **Decision.** The + menu's Browser list and the profile circle's menu both read: profiles, Add profile, Manage profiles. The + menu's "+ Browser" row is gone, and "Default" marks the default in both. Manage profiles has "Make default" on each card. New tabs that name no profile open in the default, no longer in the last used one, which is not kept any more. The pick is its own pref (`browser_default_profile`, `preferred` in the API); a tab, chat or history row that names no profile stays with the first profile (`default`).
+- **Why.** Akshil, 2026-12-24: "make these two menu consistent" and "have default change option in manage profile". A "Default" mark beside a profile that links do not open in would be wrong, so the last-used rule went. Rejected: moving `default` itself, which would move old tabs that name no profile, and their sign-ins, to another profile; a Settings row in the menu.

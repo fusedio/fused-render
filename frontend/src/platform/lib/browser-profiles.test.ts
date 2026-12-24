@@ -1,10 +1,9 @@
-// The browser profiles' client store (D1741): which profile is the default and
-// the last used, and that it stays off unless the server lists profiles.
+// The browser profiles' client store (D1741): which profile is the first and
+// which the user's default, and that it stays off unless the server lists profiles.
 import { afterEach, describe, expect, test } from "bun:test";
 import {
   defaultProfileId,
-  lastUsedProfileId,
-  noteProfileUsed,
+  preferredProfileId,
   profileById,
   profileErrorText,
   profileList,
@@ -18,7 +17,7 @@ const row = (id: string, name: string) => ({ id, name, colour: "blue", letter: n
 const data = (over: Partial<BrowserProfiles> = {}): BrowserProfiles => ({
   supported: true,
   default: "bp_000000000001",
-  last_used: null,
+  preferred: null,
   profiles: [row("bp_000000000001", "Personal"), row("bp_000000000002", "Work")],
   ...over,
 });
@@ -30,7 +29,7 @@ describe("browser profiles store", () => {
     setProfilesStateForTests({ status: "off" });
     expect(profilesOn()).toBe(false);
     expect(defaultProfileId()).toBeNull();
-    expect(lastUsedProfileId()).toBeNull();
+    expect(preferredProfileId()).toBeNull();
     expect(profileList()).toEqual([]);
     setProfilesStateForTests({ status: "ready", data: data({ supported: false }) });
     expect(profilesOn()).toBe(false);
@@ -46,13 +45,12 @@ describe("browser profiles store", () => {
     expect(defaultProfileId()).toBe("bp_000000000001");
   });
 
-  test("the last used: the server's (noted here at once), else the default — only a profile that exists", () => {
-    setProfilesStateForTests({ status: "ready", data: data({ last_used: "bp_000000000002" }) });
-    expect(lastUsedProfileId()).toBe("bp_000000000002");
-    noteProfileUsed("bp_000000000001");
-    expect(lastUsedProfileId()).toBe("bp_000000000001");
-    setProfilesStateForTests({ status: "ready", data: data({ last_used: "bp_00000000dead" }) });
-    expect(lastUsedProfileId()).toBe("bp_000000000001");
+  test("the user's default: the server's, else the first — only a profile that exists; the first stays the owner of unnamed tabs (D1830)", () => {
+    setProfilesStateForTests({ status: "ready", data: data({ preferred: "bp_000000000002" }) });
+    expect(preferredProfileId()).toBe("bp_000000000002");
+    expect(defaultProfileId()).toBe("bp_000000000001");
+    setProfilesStateForTests({ status: "ready", data: data({ preferred: "bp_00000000dead" }) });
+    expect(preferredProfileId()).toBe("bp_000000000001");
   });
 
   test("a profile whose folder is gone is never offered", () => {

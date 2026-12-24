@@ -24,6 +24,8 @@ import {
   copySignins,
   defaultProfileId,
   editProfile,
+  makeDefaultProfile,
+  preferredProfileId,
   profileById,
   profileErrorText,
   profileList,
@@ -386,6 +388,7 @@ function CopySigninsDialog({
 function ProfileCard({
   p,
   last,
+  isDefault,
   sources,
   copied,
   onEdit,
@@ -394,6 +397,8 @@ function ProfileCard({
 }: {
   p: BrowserProfile;
   last: boolean;
+  /** The one new tabs open in (D1830). */
+  isDefault: boolean;
   /** Where sign-ins can be copied from; null while they are read. */
   sources: SigninSource[] | null;
   /** The last copy into this profile, while the dialog is up. */
@@ -409,6 +414,19 @@ function ProfileCard({
   // `sites` = the signed-in labels; `site_count` = site files (another count).
   const more = Math.max(0, signedIn.length - sites.length);
   const selectId = useId();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const makeDefault = async () => {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await makeDefaultProfile(p.id);
+    } catch (err) {
+      setError(profileErrorText(err, "Couldn't change the default profile."));
+    }
+    setBusy(false);
+  };
   const counts = [plural(p.site_count, "site"), ...(typeof p.chat_count === "number" ? [plural(p.chat_count, "chat")] : [])].join(" · ");
   return (
     <section className={CARD_CLASS} data-profile={p.id} aria-label={p.name}>
@@ -418,7 +436,23 @@ function ProfileCard({
           <span className="truncate text-[15px] font-medium text-foreground">{p.name}</span>
           <span className="text-[13px] text-muted-foreground">{p.missing ? "Folder not found" : counts}</span>
         </div>
+        {/* Nothing to choose between with one profile. */}
+        {!last &&
+          (isDefault ? (
+            <Badge variant="secondary" title="New tabs open in this profile">
+              Default
+            </Badge>
+          ) : (
+            <Button variant="outline" size="sm" onClick={() => void makeDefault()} aria-busy={busy || undefined} title="New tabs open in this profile" aria-label={`Make ${p.name} the default`}>
+              Make default
+            </Button>
+          ))}
       </div>
+      {error && (
+        <p role="alert" className="m-0 text-[13px] text-destructive">
+          {error}
+        </p>
+      )}
       <div className="flex flex-col gap-1.5">
         <span className="text-[13px] text-muted-foreground">Signed in to</span>
         <div className="flex flex-wrap items-center gap-1.5">
@@ -531,6 +565,7 @@ export function ManageProfilesDialog({ onClose }: { onClose: () => void }) {
                   key={p.id}
                   p={p}
                   last={list.length <= 1}
+                  isDefault={p.id === preferredProfileId(store)}
                   sources={sources}
                   copied={copied[p.id]}
                   onEdit={() => setOver({ kind: "edit", id: p.id })}

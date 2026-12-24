@@ -7917,8 +7917,10 @@ export interface BrowserProfiles {
   /** The switch was turned on after this run's engine started: profiles
    *  wait for the next start (Settings says so). */
   restart?: boolean;
+  /** The first: what a tab naming no profile is in. */
   default: string | null;
-  last_used: string | null;
+  /** The one the user made the default: what new tabs open in (D1830). */
+  preferred: string | null;
   profiles: BrowserProfile[];
 }
 
@@ -7940,10 +7942,9 @@ export function deleteBrowserProfile(id: string): Promise<{ deleted: string; sto
   return mutateJson<{ deleted: string; store: "removed" | "pending"; trashed_to?: string }>("DELETE", "/api/browser/profiles/" + encodeURIComponent(id));
 }
 
-/** A browser tab of `id` was opened or shown: the server's last used (the
- *  one the + menu's Browser row opens). */
-export function markBrowserProfileUsed(id: string): Promise<{ last_used: string }> {
-  return postJson<{ last_used: string }>("/api/browser/profiles/" + encodeURIComponent(id) + "/used", {});
+/** Make `id` the default: the profile new tabs open in (D1830). */
+export function setDefaultBrowserProfile(id: string): Promise<{ preferred: string }> {
+  return postJson<{ preferred: string }>("/api/browser/profiles/" + encodeURIComponent(id) + "/default", {});
 }
 
 /** Where sign-ins can be copied from into a profile (D1744, SPEC BT-18): one
