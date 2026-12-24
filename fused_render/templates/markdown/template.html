@@ -2793,7 +2793,7 @@
         const st = await fused.stat(file);
         const fresh = await fused.readFile(file);
         if (quiet && (saving || mtime !== startMtime)) return;
-        if (quiet && dirty) {
+        if (quiet && (dirty || cellTyping())) {
           showConflict("This note changed on disk while you were editing it.");
           return;
         }
@@ -2803,17 +2803,20 @@
         writable = st.writable !== false;
         hideConflict();
         if (view && quiet) {
+          // CodeMirror holds "\n" line breaks; diffing against raw CRLF text
+          // could split a "\r\n" across the span and add blank lines.
+          const next = fresh.replace(/\r\n?/g, "\n");
           const old = view.state.doc.toString();
           let a = 0;
-          const max = Math.min(old.length, fresh.length);
-          while (a < max && old.charCodeAt(a) === fresh.charCodeAt(a)) a++;
+          const max = Math.min(old.length, next.length);
+          while (a < max && old.charCodeAt(a) === next.charCodeAt(a)) a++;
           let b = 0;
           while (b < max - a
-            && old.charCodeAt(old.length - 1 - b) === fresh.charCodeAt(fresh.length - 1 - b)) b++;
-          if (a !== old.length || a !== fresh.length) {
+            && old.charCodeAt(old.length - 1 - b) === next.charCodeAt(next.length - 1 - b)) b++;
+          if (a !== old.length || a !== next.length) {
             const TX = view.state.update({}).constructor;
             view.dispatch({
-              changes: { from: a, to: old.length - b, insert: fresh.slice(a, fresh.length - b) },
+              changes: { from: a, to: old.length - b, insert: next.slice(a, next.length - b) },
               annotations: TX.addToHistory.of(false),
             });
           }
@@ -2876,7 +2879,31 @@
     // deviation (MD-17): fused-render sits on shared paths where Obsidian's
     // only-writer-in-the-vault assumption does not hold. Our own autosave
     // already moved `mtime`, so its echo compares equal and does nothing.
+    // An open table cell's typing lives in the cell until it commits, so it
+    // is unsaved typing too: an outside edit must ask, not swap (D1829).
+    function cellTyping() {
+      const td = document.querySelector(".lp-cell-edit");
+      return !!td && td.isContentEditable
+        && td.innerText.replace(/\s+/g, " ").trim() !== td.dataset.cellRaw;
+    }
+
+    // One check at a time (D1829): a slower earlier read must not make a
+    // later one look stale and drop newer disk text. A call that arrives
+    // mid-check runs once more after it.
+    let checking = null;
+    let recheck = false;
     async function checkExternalChange() {
+      if (checking) { recheck = true; return checking; }
+      checking = (async () => {
+        do {
+          recheck = false;
+          await checkExternalChangeOnce();
+        } while (recheck);
+      })();
+      try { await checking; } finally { checking = null; }
+    }
+
+    async function checkExternalChangeOnce() {
       if (!file || saving) return;
       let st;
       try {
@@ -2887,7 +2914,7 @@
       // A save may have started and finished during the stat: `mtime` is then
       // newer than `st`, and the mismatch would be our own write (D1829).
       if (saving || st.mtime === mtime) return;
-      if (!dirty) {
+      if (!dirty && !cellTyping()) {
         await reloadFromDisk({ quiet: true });
         return;
       }
