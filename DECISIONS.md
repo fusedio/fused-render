@@ -6609,3 +6609,7 @@ Follows D1821.
 Extends D3.
 - **Decision.** `LoopbackHostOnly` wraps the app at every loopback listener: a request or socket whose `Host` is not `127.0.0.1`, `localhost`, `::1` or `*.localhost` gets 421 before any route. `/v1` is exempt (bearer key), and so is a request with no `Host`. The phone listener runs the unwrapped app under its own names.
 - **Why.** DNS rebinding (#3102): a website that re-resolves its name to 127.0.0.1 is same-origin, so it can set `X-Fused` and type into a terminal. Its `Host` still names the website.
+
+## D1829: An open markdown note follows the disk without a click (2026-12-24)
+- **Decision.** The markdown template listens to `fused.onFileChanged`, as the code editor does, and runs its existing MD-17 rule on each change: no unsaved typing → the new text swaps in quietly, only the changed span, outside undo history, so the caret and scroll stay; unsaved typing → the reload-or-keep banner. Its own autosave and "Keep my version" are not changes: the page holds off until its write's `mtime` is known. Editing and reading views both follow. Notebook and LaTeX still wait for a reload.
+- **Why.** A note Claude edited stayed stale until a click, or a reload when the caret was already inside or in reading view. The server watcher already sends the event; MD-17's avoided poll costs nothing here.
