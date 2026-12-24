@@ -77,7 +77,7 @@ def test_list_makes_personal_and_reads_signed_in_sites(client, tmp_path):
     body = client.get("/api/browser/profiles").json()
     assert body["supported"] is True
     (row,) = body["profiles"]
-    assert body["default"] == row["id"] and body["last_used"] == row["id"]
+    assert body["default"] == row["id"] and body["preferred"] == row["id"]
     assert row["name"] == "Personal" and row["letter"] == "P" and row["colour"] == "blue"
     assert row["path"] == str(tmp_path / "Fused" / "browser" / "Personal")
     assert row["site_count"] == 0 and row["sites"] == [] and row["missing"] is False
@@ -210,7 +210,8 @@ def test_chat_attach_visit_and_record(client, tmp_path):
                        json={"session": "", "url": ""}).status_code == 400
     assert client.post("/api/browser/chat/attach", headers=H,
                        json={"session": "s", "profile": "bad", "url": ""}).status_code == 400
-    assert prefs.read_prefs()[bp.LAST_USED_PREF] == pid
+    # A visit never moves the default (D1830).
+    assert bp.PREFERRED_PREF not in prefs.read_prefs()
 
 
 def test_switched_on_mid_run_waits_for_the_restart(client, tmp_path):
@@ -228,13 +229,15 @@ def test_switched_on_mid_run_waits_for_the_restart(client, tmp_path):
     assert r["supported"] is True and r["restart"] is False and r["profiles"][0]["name"] == "Personal"
 
 
-def test_last_used_is_set_by_the_used_route(client):
+def test_make_default(client):
     prefs.write_pref("browser_enabled", True)
     first = client.get("/api/browser/profiles").json()
     work = client.post("/api/browser/profiles", json={"name": "Work"}, headers=H).json()
-    assert first["last_used"] == first["default"]
-    assert client.post(f"/api/browser/profiles/{work['id']}/used").status_code == 403
-    r = client.post(f"/api/browser/profiles/{work['id']}/used", headers=H)
-    assert r.status_code == 200 and r.json() == {"last_used": work["id"]}
-    assert client.get("/api/browser/profiles").json()["last_used"] == work["id"]
-    assert client.post("/api/browser/profiles/bp_000000000000/used", headers=H).status_code == 404
+    assert first["preferred"] == first["default"]
+    assert client.post(f"/api/browser/profiles/{work['id']}/default").status_code == 403
+    r = client.post(f"/api/browser/profiles/{work['id']}/default", headers=H)
+    assert r.status_code == 200 and r.json() == {"preferred": work["id"]}
+    now = client.get("/api/browser/profiles").json()
+    # Tabs naming no profile stay where they were: `default` does not move.
+    assert now["preferred"] == work["id"] and now["default"] == first["default"]
+    assert client.post("/api/browser/profiles/bp_000000000000/default", headers=H).status_code == 404

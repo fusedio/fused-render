@@ -15317,12 +15317,16 @@ nothing of this section is drawn.
   Finder it keeps its id, its sign-ins and its chats. Each profile has its
   own engine store, `<app home>/chromium/profile/tab-<id>`, never inside the
   workspace; the app's own pages stay alone on the app's store. The tab URL
-  carries `profile=<id>`; none or an unknown id is the default profile (the
-  first one); a malformed id gets no view at all, never another store. A
+  carries `profile=<id>`; none or an unknown id is the first profile, whichever
+  is the default; a malformed id gets no view at all, never another store. A
   link or popup from a web page opens in that page's profile, and a site's
-  camera or microphone answer belongs to one profile. The + menu's Browser
-  row opens the last used profile: the one whose tab was last opened or
-  shown (kept by the server). The bar shows the
+  camera or microphone answer belongs to one profile. The default
+  profile is the one picked in Manage profiles ("Make default"), the first
+  until then or when the picked one is gone: a new tab that names no profile
+  opens in it. With two or more profiles both menus mark it "Default" and
+  list the profiles, Add profile and Manage profiles in that order: the
+  + menu's Browser list, and the circle's menu, which has History and Show
+  profile folder after them (D1830). The bar shows the
   profile circle (its letter in its colour; no colour on the tab) with
   Chrome's add, rename and delete dialogs; the last profile cannot be
   deleted. Nothing is made while the switch is off, and profiles are live
@@ -15373,7 +15377,7 @@ nothing of this section is drawn.
   profile. A chat in a site's or the profile's folder with no record of a tab
   (started from "New task here", or the task form) is that profile's web chat
   too: its last page is the site's, if any. A web link pressed in the right panel's chat opens in
-  that chat's profile, elsewhere in the last used. Starting a chat on a site
+  that chat's profile, elsewhere in the default. Starting a chat on a site
   and opening a chat for its site put the site in Recents (the site as title,
   the profile as folder); a plain page visit never does. A chat's first note
   names the profile and the site, never the address or the page's text.

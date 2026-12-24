@@ -27,7 +27,7 @@ import { isAppPath, VIEW_PARAM, viewSurvivesSwitch } from "@apps/explorer/lib/fr
 import { blankLike, browserPageUrl, chatOf, hostOf, profileOf, sameBrowserPage, startPageUrl, tabProfile, webUrlOf } from "./browser/browser-lib";
 import { HISTORY_PAGE, historyProfileOf } from "./browser/history-lib";
 import { browserFeatureOn } from "@platform/lib/browser-flag";
-import { defaultProfileId } from "@platform/lib/browser-profiles";
+import { defaultProfileId, preferredProfileId } from "@platform/lib/browser-profiles";
 
 export const HOME_URL = "/home";
 /** A NEW TAB's page (SPEC §56 WS-44): a search, until something is picked in
@@ -978,7 +978,7 @@ export function parseHostUrl(url: string): ParsedHost {
 export function hostUrlWithWebTab(hostUrl: string, pins: readonly string[] = []): string | null {
   const p = parseHostUrl(hostUrl);
   if ([...p.tabs, ...pins].some(isBrowserUrl)) return null;
-  return buildHostUrl([...p.tabs, startPageUrl()], p.tabs.length, p.right, p.pinned);
+  return buildHostUrl([...p.tabs, startPageUrl(preferredProfileId())], p.tabs.length, p.right, p.pinned);
 }
 
 /** …and the entry's state for it (WorkspaceHost `HistoryWsState`): each tab's

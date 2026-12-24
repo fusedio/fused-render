@@ -7833,7 +7833,7 @@ describe("a web site's folder in the Project filter (D1816)", () => {
   it("is named with its profile, so one site in two profiles reads as two, and answers a search by either", () => {
     setProfilesStateForTests({
       status: "ready",
-      data: { supported: true, default: "bp_1", last_used: null, profiles: [profile("Personal", "bp_1"), profile("Work", "bp_2")] },
+      data: { supported: true, default: "bp_1", preferred: null, profiles: [profile("Personal", "bp_1"), profile("Work", "bp_2")] },
     });
     expect([site("Personal"), site("Work"), "/me/code"].map(projectName)).toEqual(["Personal / reddit.com", "Work / reddit.com", "code"]);
     expect(projectMatches(site("Work"), "work")).toBe(true);

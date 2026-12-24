@@ -15,7 +15,7 @@ import {
   createBrowserProfile,
   deleteBrowserProfile,
   getBrowserProfiles,
-  markBrowserProfileUsed,
+  setDefaultBrowserProfile,
   updateBrowserProfile,
   type BrowserProfile,
   type BrowserProfiles,
@@ -172,7 +172,9 @@ export function knownProfiles(s: ProfilesState = state): BrowserProfile[] {
   return s.status === "ready" ? (s.data?.profiles ?? []) : [];
 }
 
-/** The default profile (the first; "Personal"), or null. */
+/** The FIRST profile, or null: what a tab, chat or history row naming none is
+ *  in. Not the user's pick — for a new tab or the "Default" mark, use
+ *  `preferredProfileId`. */
 export function defaultProfileId(s: ProfilesState = state): string | null {
   if (!profilesOn(s)) return null;
   const list = liveRows(s);
@@ -185,29 +187,12 @@ export function profileById(id: string | null | undefined, s: ProfilesState = st
   return profileList(s).find((p) => p.id === id) ?? null;
 }
 
-/** The profile a new browser tab opens in: the server's last used (ONE
- *  source of truth, `POST …/{id}/used`), else the default. */
-export function lastUsedProfileId(s: ProfilesState = state): string | null {
+/** The profile the user made the default (Manage profiles, D1830), which a new
+ *  browser tab opens in; none picked, or it is gone, the first. */
+export function preferredProfileId(s: ProfilesState = state): string | null {
   if (!profilesOn(s)) return null;
-  const id = s.data!.last_used;
+  const id = s.data!.preferred;
   return id && profileById(id, s) ? id : defaultProfileId(s);
-}
-
-/** A browser tab of `id` was opened or shown: the server records it as the
- *  last used (this document at once; the others when it answered). */
-export function noteProfileUsed(id: string | null): void {
-  if (!id || !profilesOn() || !profileById(id) || state.data?.last_used === id) return;
-  set({ data: { ...state.data!, last_used: id } });
-  void markBrowserProfileUsed(id).then(
-    () => {
-      try {
-        channel?.postMessage("changed");
-      } catch {
-        /* no channel: their focus reads it */
-      }
-    },
-    () => void refreshProfiles(),
-  );
 }
 
 /** A plain sentence from a failed call: the server's own, else a fallback. */
@@ -229,6 +214,8 @@ export async function profilesChanged(): Promise<void> {
 
 /** After a change: this document reads again, and every other is told. */
 async function changed(): Promise<void> {
+  // A read already out may have left before the change: not that one's answer.
+  if (inFlight) await inFlight;
   await refreshProfiles();
   try {
     channel?.postMessage("changed");
@@ -247,6 +234,12 @@ export async function editProfile(id: string, body: { name?: string; colour?: st
   const row = await updateBrowserProfile(id, body);
   await changed();
   return row;
+}
+
+/** Make `id` the default for new tabs (D1830); every document reads again. */
+export async function makeDefaultProfile(id: string): Promise<void> {
+  await setDefaultBrowserProfile(id);
+  await changed();
 }
 
 export async function removeProfile(id: string): Promise<void> {

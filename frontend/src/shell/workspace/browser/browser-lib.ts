@@ -15,7 +15,7 @@ export const BROWSER_PAGE = "/browser";
 /** The page's query param naming the web page. */
 export const WEB_URL_PARAM = "url";
 /** …the one naming the browser profile the tab belongs to (D1741, BT-15):
- *  missing or unknown = the default profile. */
+ *  missing or unknown = the first profile. */
 export const PROFILE_PARAM = "profile";
 /** …the chat the tab is attached to (D1742, BT-16). */
 export const CHAT_PARAM = "chat";
@@ -144,7 +144,7 @@ export function adoptIdOf(tabUrl: string): string | null {
 export const WEB_SEARCH_PREFIX = "https://www.google.com/search?q=";
 
 /** The profile a `/browser` tab url names (D1741), or null: none, or not a
- *  well-formed id (either reads as the default profile). */
+ *  well-formed id (either reads as the first profile). */
 export function profileOf(tabUrl: string): string | null {
   const query = browserQuery(tabUrl);
   if (query === null) return null;
@@ -180,7 +180,7 @@ export function isStartPage(tabUrl: string): boolean {
 }
 
 /** A NEW BROWSER TAB, as every door makes one (D1740): the start page in
- *  `profile` (none: the default one), marked so its first load is no visit. */
+ *  `profile` (none: the first one), marked so its first load is no visit. */
 export function startPageUrl(profile?: string | null): string {
   return browserPageUrl(START_PAGE_URL, { profile, start: true });
 }

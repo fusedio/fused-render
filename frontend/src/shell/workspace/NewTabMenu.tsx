@@ -112,7 +112,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { spaLinkProps } from "@platform/lib/router";
 import { REMOTE_HOME } from "@platform/lib/remote";
-import { Clock, FolderOpen, Globe, Plus, Search, Star, Store } from "lucide-react";
+import { Clock, FolderOpen, Globe, Plus, Search, Settings2, Star, Store } from "lucide-react";
 import { LEFT_BAR_GAP, railOnLeft, railOpensTo } from "@platform/lib/rail-side";
 import { useTasksLeft } from "@platform/lib/tasks-left-flag";
 import { marketplacePulseTitle, useMarketplacePulse } from "@platform/lib/marketplacePulse";
@@ -134,7 +134,7 @@ import { TabIcon } from "./TabStrip";
 import { startPageUrl } from "./browser/browser-lib";
 import { ProfileAvatar } from "./browser/ProfileAvatar";
 import { openProfileDialog } from "./browser/ProfileDialogs";
-import { lastUsedProfileId, noteProfileUsed, profileById, profileList, profilesOn, useBrowserProfilesWhile } from "@platform/lib/browser-profiles";
+import { preferredProfileId, profileList, profilesOn, useBrowserProfilesWhile } from "@platform/lib/browser-profiles";
 import { workspaceHost } from "@platform/lib/workspace-bridge";
 import {
   filterNewTabRows,
@@ -459,7 +459,8 @@ function NestMenu({
 }: {
   label: string;
   glyph: ReactNode;
-  head: ReactNode;
+  /** None (Browser): the rows alone, no hairline. */
+  head?: ReactNode;
   children: ReactNode;
   /** How many rows `children` holds. */
   rows: number;
@@ -502,8 +503,12 @@ function NestMenu({
           }
         }}
       >
-        {head}
-        <DropdownMenuSeparator className="ws-newmenu-sep" />
+        {head && (
+          <>
+            {head}
+            <DropdownMenuSeparator className="ws-newmenu-sep" />
+          </>
+        )}
         {rows > 0 ? (
           <div className={"ws-newmenu-list" + (listClass ? " " + listClass : "")}>{children}</div>
         ) : (
@@ -985,17 +990,16 @@ export default function NewTabMenu({
       })}
     </>
   );
-  // BROWSER PROFILES (D1741): the + menu's Browser opens the last-used one;
+  // BROWSER PROFILES (D1741): the + menu's Browser opens the default one;
   // off (no route, an engine without them), the default store as before.
   // Either way on the start page (D1740).
   // Read only with the tabs on (`browser`): off, the menu never asks.
   const webStore = useBrowserProfilesWhile(browser);
   const webOn = !!webStore && profilesOn(webStore) && workspaceHost()?.browser?.profilesNative?.() !== false;
   const webProfiles = webStore && webOn ? profileList(webStore) : [];
-  const lastWeb = webStore && webOn ? profileById(lastUsedProfileId(webStore), webStore) : null;
+  const webDefault = webStore && webOn ? preferredProfileId(webStore) : null;
   const openBrowserIn = (profile: string | null) => {
     picked.current = "page";
-    noteProfileUsed(profile);
     onOpenPage(startPageUrl(profile));
   };
 
@@ -1304,8 +1308,8 @@ export default function NewTabMenu({
             {browser &&
               (webProfiles.length >= 2 ? (
                 // BROWSER PROFILES (D1741, BT-15): with two or more, Browser is a
-                // list — its head the last-used profile's new tab, then each
-                // profile, then Add profile.
+                // list, in the profile circle's order (ProfileButton, D1830):
+                // each profile, Add profile, Manage profiles.
                 <NestMenu
                   bound={bound}
                   label="Browser"
@@ -1313,19 +1317,8 @@ export default function NewTabMenu({
                   className={subClass("browser")}
                   onLive={onLive("browser")}
                   finalFocus={subFinalFocus}
-                  rows={webProfiles.length + 1}
+                  rows={webProfiles.length + 2}
                   empty=""
-                  head={
-                    <DropdownMenuItem
-                      className={ITEM + " ws-newmenu-add"}
-                      title={lastWeb ? `Browser — ${lastWeb.name}` : "Browser"}
-                      onClick={() => openBrowserIn(lastWeb?.id ?? null)}
-                    >
-                      {plusIco}
-                      <span className="ws-newmenu-name">Browser</span>
-                      {lastWeb && <span className="ws-newtab-place">{lastWeb.name}</span>}
-                    </DropdownMenuItem>
-                  }
                 >
                   {webProfiles.map((p) => (
                     <DropdownMenuItem key={p.id} className={ITEM} title={p.name} onClick={() => openBrowserIn(p.id)}>
@@ -1333,6 +1326,7 @@ export default function NewTabMenu({
                         <ProfileAvatar name={p.name} colour={p.colour} size={16} />
                       </span>
                       <span className="ws-newmenu-name">{p.name}</span>
+                      {p.id === webDefault && <span className="ws-newtab-place">Default</span>}
                     </DropdownMenuItem>
                   ))}
                   <DropdownMenuItem
@@ -1348,9 +1342,21 @@ export default function NewTabMenu({
                     </span>
                     <span className="ws-newmenu-name">Add profile</span>
                   </DropdownMenuItem>
+                  <DropdownMenuItem
+                    className={ITEM}
+                    onClick={() => {
+                      picked.current = "own";
+                      openProfileDialog({ kind: "manage" });
+                    }}
+                  >
+                    <span className="ws-newtab-ico" aria-hidden="true">
+                      <Settings2 {...LUCIDE} />
+                    </span>
+                    <span className="ws-newmenu-name">Manage profiles</span>
+                  </DropdownMenuItem>
                 </NestMenu>
               ) : (
-                <DropdownMenuItem className={ITEM} onClick={() => openBrowserIn(lastWeb?.id ?? null)}>
+                <DropdownMenuItem className={ITEM} onClick={() => openBrowserIn(webDefault)}>
                   <span className="ws-newtab-ico" aria-hidden="true">
                     <Globe {...LUCIDE} />
                   </span>

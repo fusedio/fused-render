@@ -26,7 +26,7 @@ import {
 } from "@platform/lib/browser-native";
 import { BROWSER_PROFILES_NATIVE_EVENT, type BrowserPort, type WorkspaceBrowserApi } from "@platform/lib/workspace-bridge";
 import { isMod } from "@platform/lib/platform";
-import { defaultProfileId, lastUsedProfileId, noteProfileUsed, removeProfile } from "@platform/lib/browser-profiles";
+import { defaultProfileId, preferredProfileId, removeProfile } from "@platform/lib/browser-profiles";
 import { adoptIdOf, BROWSER_PAGE, browserPageUrl, chatOf, driveShown, holeTuple, isProfileMenuKey, isWebUrl, rectTuple, sameBrowserPage, slotInHost, tabProfile, type CaptureMark, type DriveMark, type ListenMark, type Rect } from "./browser-lib";
 import { ScanScheduler, scanOcclusion } from "./occluders";
 import { clearListenLive, setCallNotes, setListenLive } from "./listen-live";
@@ -460,21 +460,20 @@ export class BrowserHostController implements WorkspaceBrowserApi {
 
   /** A web page as a tab: the tab already on exactly that url IN THAT
    *  PROFILE is shown, else a new one opens at the end (D1741). `profile`:
-   *  the one asked for (a web page's link: its own); none, the last used. */
+   *  the one asked for (a web page's link: its own); none, the user's default (D1830). */
   open(url: string, opts?: { profile?: string | null; fresh?: boolean }): void {
     if (this.disposed || !isWebUrl(String(url))) return;
     // Canonical, as a tab's own address reads back (`webUrlOf`): the same
     // link pressed twice finds the tab it opened.
     const u = new URL(String(url)).href;
     const asked = opts?.profile;
-    const profile = isProfileId(asked) ? asked : lastUsedProfileId();
+    const profile = isProfileId(asked) ? asked : preferredProfileId();
     const page = browserPageUrl(u, { profile });
     const def = defaultProfileId();
     // `fresh` (the chat's own tab, D1745): never a tab already on that page.
     const hit = opts?.fresh ? undefined : this.host.tabs().find((t) => sameBrowserPage(t.url, page, def));
     if (hit) this.host.showTab(hit.id);
     else this.host.appendTab(page);
-    noteProfileUsed(profile);
   }
 
   profilesNative(): boolean | null {
@@ -786,9 +785,6 @@ export class BrowserHostController implements WorkspaceBrowserApi {
         browserShown = true;
         front = id;
         this.scans.watch(frameDocOf(f.iframe));
-        // The browser tab on screen: its profile is the last used (D1741;
-        // a no-op while it already is).
-        if (at.profile) noteProfileUsed(at.profile);
       }
       const rect = f.tab === active && this.host.frameShown(f.iframe) && slot ? this.hostRect(f.iframe, slot) : null;
       if (rect) {

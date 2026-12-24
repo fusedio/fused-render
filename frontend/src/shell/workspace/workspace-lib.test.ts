@@ -1755,7 +1755,7 @@ describe("browser tabs (SPEC §58)", () => {
     const P1 = "bp_000000000001";
     const P2 = "bp_000000000002";
     const row = (id: string, name: string) => ({ id, name, colour: "blue", letter: name[0], path: "/f/" + name, sites: [], site_count: 0, missing: false });
-    setProfilesStateForTests({ status: "ready", data: { supported: true, default: P1, last_used: null, profiles: [row(P1, "Personal"), row(P2, "Work")] } });
+    setProfilesStateForTests({ status: "ready", data: { supported: true, default: P1, preferred: null, profiles: [row(P1, "Personal"), row(P2, "Work")] } });
     try {
       const inWork = browserPageUrl("https://a.com/x", { profile: P2 });
       expect(samePath(A, inWork)).toBe(false);
@@ -1779,7 +1779,7 @@ describe("browser tabs (SPEC §58)", () => {
     const P1 = "bp_000000000001";
     const P2 = "bp_000000000002";
     const row = (id: string, name: string) => ({ id, name, colour: "blue", letter: name[0], path: "/f/" + name, sites: [], site_count: 0, missing: false });
-    setProfilesStateForTests({ status: "ready", data: { supported: true, default: P1, last_used: null, profiles: [row(P1, "Personal"), row(P2, "Work")] } });
+    setProfilesStateForTests({ status: "ready", data: { supported: true, default: P1, preferred: null, profiles: [row(P1, "Personal"), row(P2, "Work")] } });
     try {
       const door = browserPageUrl("https://b.com/last", { profile: P2, chat: "s1" });
       const attached = browserPageUrl("https://c.com/moved", { profile: P2, chat: "s1" });
@@ -2029,7 +2029,7 @@ describe("a web link in the right panel's chat (D1742)", () => {
     expect(panelWebLinkUrl(click({ href: "mailto:a@b.c", resolved: "mailto:a@b.c" }))).toBeNull();
     expect(panelWebLinkUrl(click({ type: "auxclick", button: 2 }))).toBeNull();
   });
-  test("its profile: the panel's web chat's from the host's own document, else none (the last used)", () => {
+  test("its profile: the panel's web chat's from the host's own document, else none (the default)", () => {
     expect(webLinkProfile(true, "bp_000000000002")).toBe("bp_000000000002");
     expect(webLinkProfile(true, null)).toBeNull();
     expect(webLinkProfile(false, "bp_000000000002")).toBeNull();

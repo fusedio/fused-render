@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { browserRelaunchHref, restartForProfiles, runningChatsLine, shouldAskRestart, type ProfilesState } from "./browser-profiles";
 
-const waiting = { status: "ready", data: { supported: false, restart: true, default: null, last_used: null, profiles: [] } } as unknown as ProfilesState;
-const live = { status: "ready", data: { supported: true, restart: false, default: "bp_1", last_used: null, profiles: [] } } as unknown as ProfilesState;
+const waiting = { status: "ready", data: { supported: false, restart: true, default: null, preferred: null, profiles: [] } } as unknown as ProfilesState;
+const live = { status: "ready", data: { supported: true, restart: false, default: "bp_1", preferred: null, profiles: [] } } as unknown as ProfilesState;
 
 describe("restart to finish turning on Browser tabs (D1749)", () => {
   test("ask only when switched on and profiles wait for a restart", () => {

@@ -559,18 +559,20 @@ def test_a_move_with_no_registry_creates_nothing(tmp_path):
     assert not _browser(tmp_path).exists()
 
 
-# ---- last used ----------------------------------------------------------------
+# ---- the default for new tabs (D1830) ---------------------------------------------
 
 
-def test_last_used(tmp_path):
+def test_preferred(tmp_path):
     _on()
     row = bp.ensure_default()
     work, _ = bp.create("Work")
-    assert bp.last_used() == row["id"]
-    bp.set_last_used(work["id"])
-    assert bp.last_used() == work["id"]
-    prefs.write_pref(bp.LAST_USED_PREF, "bp_000000000000")
-    assert bp.last_used() == row["id"]
+    assert bp.preferred() == row["id"]
+    bp.set_preferred(work["id"])
+    assert bp.preferred() == work["id"]
+    # What names no profile stays the first one's, whatever the pick.
+    assert bp.default_profile()["id"] == row["id"] == bp.resolve(None)["id"]
+    prefs.write_pref(bp.PREFERRED_PREF, "bp_000000000000")
+    assert bp.preferred() == row["id"]
 
 
 # ---- the engine's lookup is cheap (D1741: AppKit's main thread) -------------------

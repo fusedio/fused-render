@@ -7,7 +7,7 @@
 // What opening does lives here too, so the card's buttons (SiteCard) and the
 // menu rows act the same way.
 import { getBrowserSiteFile, type BrowserProfile } from "@platform/lib/api";
-import { browserProfileUi, defaultProfileId, noteProfileUsed, profilesChanged } from "@platform/lib/browser-profiles";
+import { browserProfileUi, preferredProfileId, profilesChanged } from "@platform/lib/browser-profiles";
 import { copyToClipboard } from "@platform/lib/clipboard";
 import { browserTabsLive, maybeSiteDir, siteDoor } from "@platform/lib/web-chat";
 import { basename } from "@platform/lib/format";
@@ -38,8 +38,7 @@ export function openInDefaultBrowser(url: string): void {
  *  browser folder, which opens in the default profile) — the tab already on
  *  it there, else a new one. */
 export function openSiteInTab(url: string, profileId: string | null): void {
-  const profile = profileId ?? defaultProfileId();
-  noteProfileUsed(profile);
+  const profile = profileId ?? preferredProfileId();
   host()?.browser?.open(url, { profile });
 }
 
@@ -169,7 +168,6 @@ export interface ProfileRowsOpts {
 export function newBrowserTabIn(profileId: string): void {
   const ui = browserProfileUi();
   if (!ui) return;
-  noteProfileUsed(profileId);
   host()?.openPage(ui.startUrl(profileId), { newTab: true });
 }
 
