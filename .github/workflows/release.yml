@@ -145,6 +145,8 @@ jobs:
           node-version: "22"
 
       - uses: astral-sh/setup-uv@v9.0.0
+        with:
+          version: "0.14.0"
 
       - name: Build wheel
         env:
@@ -248,6 +250,8 @@ jobs:
       # script already requires uv on the host the same way; macOS runners
       # do not have it preinstalled, so the build fails loudly without this.
       - uses: astral-sh/setup-uv@v9.0.0
+        with:
+          version: "0.14.0"
 
       # The Chromium engine is built into the bundle (build_dmg.sh 4e-bis,
       # D1415) from the ~130-200 MB CEF distribution the manifest pins (the
@@ -517,6 +521,8 @@ jobs:
       # build_dmg.sh copies the host's uv INTO the bundle (D176); on this Intel
       # runner setup-uv installs an x86_64 uv, which step 4d-bis checks.
       - uses: astral-sh/setup-uv@v9.0.0
+        with:
+          version: "0.14.0"
 
       - name: Import signing cert + notary credentials into ephemeral keychain
         env:
@@ -698,6 +704,8 @@ jobs:
           python-version: "3.12"
 
       - uses: astral-sh/setup-uv@v9.0.0
+        with:
+          version: "0.14.0"
 
       # desktop-file-utils provides desktop-file-validate, which appimagetool
       # runs against the bundled .desktop file — same prerequisite the CI smoke

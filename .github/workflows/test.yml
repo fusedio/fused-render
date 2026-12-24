@@ -201,6 +201,7 @@ jobs:
       - uses: actions/checkout@v5
       - uses: astral-sh/setup-uv@v9.0.0
         with:
+          version: "0.14.0"
           enable-cache: false
       - name: uv.lock is in sync with pyproject.toml
         run: |
@@ -583,6 +584,8 @@ jobs:
       # when uv is on PATH (it falls back to `python -m venv` + pip otherwise,
       # which works but is markedly slower). Same action the desktop jobs use.
       - uses: astral-sh/setup-uv@v9.0.0
+        with:
+          version: "0.14.0"
 
       # tests/test_server_env_install.py runs the install loader's own JS under
       # node (the only way to assert which key gets polled and when the overlay
@@ -995,6 +998,8 @@ jobs:
             uv.lock
 
       - uses: astral-sh/setup-uv@v9.0.0
+        with:
+          version: "0.14.0"
 
       # desktop-file-utils provides desktop-file-validate, which appimagetool
       # runs against the bundled .desktop file during the AppImage build smoke.
@@ -1095,6 +1100,8 @@ jobs:
       # script already requires uv on the host the same way; macOS runners
       # do not have it preinstalled, so the build fails loudly without this.
       - uses: astral-sh/setup-uv@v9.0.0
+        with:
+          version: "0.14.0"
 
       # On macOS arm64 this is also a python.org-style FRAMEWORK build under
       # /Library/Frameworks — the interpreter build_dmg.sh step 1 bundles.
