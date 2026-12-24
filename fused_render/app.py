@@ -274,6 +274,7 @@ def _start_server_thread(port: int) -> "tuple[uvicorn.Server, threading.Thread]"
     the only observable "it has stopped serving")."""
     import uvicorn
 
+    from fused_render.server.common import LoopbackHostOnly
     from fused_render.server import (
         create_app, export_app_env, set_server_origin_env, write_server_json,
     )
@@ -339,7 +340,7 @@ def _start_server_thread(port: int) -> "tuple[uvicorn.Server, threading.Thread]"
     # Loopback WebSockets carry runPython results (/api/run/ws): uvicorn's default
     # permessage-deflate would compress multi-MB replies ON the event loop for
     # zero gain over loopback, so it is off.
-    config = uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning",
+    config = uvicorn.Config(LoopbackHostOnly(app), host="127.0.0.1", port=port, log_level="warning",
                             log_config=uvicorn_log_config(), ws_per_message_deflate=False,
                             **uvicorn_fast_kwargs())
     server = uvicorn.Server(config)

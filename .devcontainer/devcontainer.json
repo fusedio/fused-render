@@ -1,10 +1,8 @@
 {
   // A Linux dev box for fused-render (GitHub Codespaces or any devcontainer host).
   // Open the app through a localhost forward, not the *.app.github.dev URL:
-  // the server only accepts WebSockets whose Host is a loopback name
-  // (ws_origin_ok in fused_render/server/common.py), so the terminal, chat
-  // and live updates fail on the public forwarding domain. See
-  // .devcontainer/README.md.
+  // the server refuses any Host that is not a loopback name (LoopbackHostOnly
+  // in fused_render/server/common.py). See .devcontainer/README.md.
   "name": "fused-render",
   // Python 3.12 is pinned, not a default (D214): dev.sh rebuilds .venv on anything else.
   "image": "mcr.microsoft.com/devcontainers/python:3.12",
