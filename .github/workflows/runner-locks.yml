@@ -2,15 +2,14 @@ name: runner-locks
 
 # The AI runners' uv.lock files are what a user's Mac installs on first use of
 # an engine (D1821), and test.yml only reads them. This workflow installs them
-# for real (D1823): on every PR that touches a runner's manifest or lock, and
-# once a week on refreshed locks, which it then proposes as one PR.
+# for real (D1823): on every PR that touches a runner's manifest or lock, and,
+# when someone presses "Run workflow", on refreshed locks, which it then
+# proposes as one PR. Nothing here runs on a schedule: versions move when we
+# decide to move them.
 #
 # macos-15 and macos-26 are the arm64 images GitHub offers; the macos-14 one is
 # gone, so macOS 14 is checked by resolving for it (scripts/runner_locks.py).
 #
-# Dependabot does not cover these locks (.github/dependabot.yml watches the root
-# one): it cannot ask whether a version still runs on macOS 14.
-
 on:
   pull_request:
     paths:
@@ -18,8 +17,6 @@ on:
       - 'fused_render/ai/runners/*/uv.lock'
       - 'scripts/runner_locks.py'
       - '.github/workflows/runner-locks.yml'
-  schedule:
-    - cron: "17 5 * * 1"
   workflow_dispatch: {}
 
 concurrency:
@@ -169,7 +166,7 @@ jobs:
           git push --force origin "$BRANCH"
           body="$RUNNER_TEMP/body.md"
           {
-            echo "Weekly refresh of the AI runners' \`uv.lock\` files (D1823). Merge it only if we want these versions: existing installs do not move, new ones do."
+            echo "Refresh of the AI runners' \`uv.lock\` files (D1823). Merge it only if we want these versions: existing installs do not move, new ones do."
             echo
             echo "- Every Mac runner still resolves on macOS 14."
             echo "- Installs, imports and a Whisper transcription on macOS 15 and 26: **$MAC** ([run]($RUN_URL))."
@@ -182,7 +179,7 @@ jobs:
           num=$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number // empty')
           if [ -n "$num" ]; then
             gh pr edit "$num" --body-file "$body"
-            # The open PR keeps last week's state otherwise.
+            # The open PR keeps the last run's state otherwise.
             if [ "$MAC" = success ]; then gh pr ready "$num"; else gh pr ready "$num" --undo; fi
           else
             gh pr create --base main --head "$BRANCH" --title "AI runners: refresh the locks" --body-file "$body" "${draft[@]}" || {
