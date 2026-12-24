@@ -26,10 +26,9 @@ the same server through the forward below.
 
 ## Open it in your browser — via localhost
 
-The server only accepts WebSockets whose Host is `127.0.0.1`/`localhost`, so
-the codespace's `https://…-8777.app.github.dev` URL loads pages but breaks the
-terminal, chat and live updates. Forward the port to your own machine instead,
-either way:
+The server answers only to `127.0.0.1` and `localhost` (D1827), so do not use
+the codespace's `https://…-8777.app.github.dev` URL. Forward the port to your
+own machine instead, either way:
 
 - **gh CLI** (no editor needed), on your laptop:
 
