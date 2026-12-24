@@ -23,11 +23,14 @@ APPIMAGETOOL_VERSION="1.9.0"
 APPIMAGETOOL_URL="https://github.com/AppImage/appimagetool/releases/download/${APPIMAGETOOL_VERSION}/appimagetool-${ARCH}.AppImage"
 # Static type-2 runtime so the produced AppImage runs WITHOUT libfuse2 on the
 # host (gate (f): no FUSE2 assumption on Ubuntu 22.04 / Debian 12).
-# A dated tag, not `continuous`: that one is rebuilt in place.
-RUNTIME_VERSION="20251108"
-RUNTIME_URL="https://github.com/AppImage/type2-runtime/releases/download/${RUNTIME_VERSION}/runtime-${ARCH}"
+# Kept in the repo, not downloaded: upstream's only current build is
+# `continuous`, which is rebuilt in place on every upstream commit, and its one
+# dated tag (20251108) is an older build than the one we ship. This file is
+# AppImage/type2-runtime `continuous` at fedfad51a (built 2026-10-19), the
+# runtime inside v0.9.61 and v0.9.62. Moving it = replace the file + the SHA256.
+RUNTIME_FILE="$REPO_ROOT/scripts/linux/appimage-runtime-${ARCH}"
 APPIMAGETOOL_SHA256="46fdd785094c7f6e545b61afcfb0f3d98d8eab243f644b4b17698c01d06083d1"
-RUNTIME_SHA256="2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d"
+RUNTIME_SHA256="617aa77314d57c8b8e4fae9c3f0b35af7b30d5529cb69e98f64f92510ed98a46"
 
 log() { printf '\n=== %s ===\n' "$*"; }
 
@@ -192,9 +195,7 @@ log "Packaging AppImage"
 TOOLS_DIR="$BUILD_DIR/tools"
 mkdir -p "$TOOLS_DIR"
 APPIMAGETOOL="$TOOLS_DIR/appimagetool-${APPIMAGETOOL_VERSION}-${ARCH}.AppImage"
-RUNTIME_FILE="$TOOLS_DIR/runtime-${RUNTIME_VERSION}-${ARCH}"
 [ -f "$APPIMAGETOOL" ] || curl -fsSL "$APPIMAGETOOL_URL" -o "$APPIMAGETOOL"
-[ -f "$RUNTIME_FILE" ] || curl -fsSL "$RUNTIME_URL" -o "$RUNTIME_FILE"
 printf '%s  %s\n' "$APPIMAGETOOL_SHA256" "$APPIMAGETOOL" "$RUNTIME_SHA256" "$RUNTIME_FILE" | sha256sum -c -
 chmod +x "$APPIMAGETOOL"
 
