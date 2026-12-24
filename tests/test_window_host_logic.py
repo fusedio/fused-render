@@ -949,6 +949,31 @@ def test_ctrl_w_an_app_page_did_not_use_closes_one_tab_however_long_held(keyval)
     assert log == ["asked", "window closed"]
 
 
+def test_a_quick_ctrl_w_the_page_hands_back_late_leaves_the_next_one_alone():
+    shell, win, log = _ctrl_w_win(STRIP)
+    shell._on_key(win, _ctrl_w(10))
+    shell._on_key_up(win, _ctrl_w(60))
+    # Handed back only now, after the key went up.
+    shell._on_key(win, _ctrl_w(10))
+    shell._on_key_after(win, _ctrl_w(10))
+    assert log == ["asked"]
+    _unused_press(shell, win, _ctrl_w(400))
+    assert log == ["asked", "asked"]
+
+
+def test_a_repeat_the_page_hands_back_late_is_still_a_repeat():
+    shell, win, log = _ctrl_w_win(STRIP)
+    shell._on_key(win, _ctrl_w(10))
+    shell._on_key(win, _ctrl_w(500))
+    shell._on_key_up(win, _ctrl_w(520))
+    for time in (10, 500):  # both handed back only after the key went up
+        shell._on_key(win, _ctrl_w(time))
+        shell._on_key_after(win, _ctrl_w(time))
+    assert log == ["asked"]
+    _unused_press(shell, win, _ctrl_w(900))
+    assert log == ["asked", "asked"]
+
+
 def test_ctrl_w_goes_to_the_page_of_a_strip_first():
     shell, win, log = _ctrl_w_win(STRIP)
     assert shell._on_key(win, _ctrl_w(10)) is False and log == []

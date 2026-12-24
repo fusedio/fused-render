@@ -590,6 +590,28 @@ def test_close_tab_never_closes_a_strip_still_booting(monkeypatch):
     assert w.closed == 0
 
 
+def test_close_tab_never_closes_a_host_whose_address_is_unreadable_or_a_popup():
+    mw = _mw()
+    for w in (_keyed_win(None, host=True),
+              _keyed_win(APP + "/home?_tabs=%2Fhome,.", host=True, popup=True)):
+        _close_manager(mw, w, w).close_shown_tab()
+        assert len(w.scripts) == 1 and w.closed == 0
+
+
+def test_a_popup_that_got_a_tab_meanwhile_is_not_closed(monkeypatch):
+    mw = _mw()
+    from PyObjCTools import AppHelper
+
+    monkeypatch.setattr(AppHelper, "callAfter", lambda fn, *a: fn(*a))
+    w = _keyed_win(APP + "/home?_tabs=%2Fhome,.", host=True, popup=True)
+    m = _close_manager(mw, w, w)
+    m.workspace_message(w, "close")
+    assert w.closed == 0
+    w.current_url = lambda: APP + "/home"
+    m.workspace_message(w, "close")
+    assert w.closed == 1
+
+
 def test_close_tab_closes_a_window_with_no_strip():
     mw = _mw()
     for w in (_keyed_win(APP + "/explorer/embed/Users/me/a.html"),  # an app's own window
