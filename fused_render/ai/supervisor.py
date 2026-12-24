@@ -1416,7 +1416,7 @@ def _ensure_venv(runner: registry.Runner, worker: Worker, job: str) -> str:
     # nor one that has picked the old install and is about to start.
     in_use = any(w is not worker and w.runner_code == runner.code
                  and (_alive(w) or (w.proc is None and w.kept_install_error))
-                 for w in list(_workers.values()))
+                 for w in [*_workers.values(), *_fetch_workers.values()])
     kept = _kept_install(runner, worker, any_age=in_use)
     if kept is not None:
         return kept
