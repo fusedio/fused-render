@@ -6576,9 +6576,14 @@ Amends D1559, D1575.
 - **Decision.** The File menu's ⌘W is Close Tab, sent to the key window's host page (`window_policy.host_close_script`), which presses its own ⌘W; Close Window moves to ⌘⇧W. The page hands the press back only on Home alone, and never while the address lists more than one tab. Repeats of a held ⌘W do nothing. Windows with no strip (an app's run window, a popup, a panel) close as before.
 - **Why.** Owner: "cmd+w should never close a multi tab render app similar to chrome". Only the shell's own documents heard ⌘W; with the keyboard in an app's page nested in a tab, or on a repeat, it fell to the menu's Close Window and took every tab. Rejected: a key hook in `runtime.js`, which misses plain HTML pages and a window with nothing focused.
 ## D1821: AI runners ship a `uv.lock`; versions move only in a PR (2026-12-23)
-Amended by D1823.
+Amended by D1826, D1823.
 - **Decision.** Every `fused_render/ai/runners/*/` commits its `uv.lock`, shipped in the wheel. Tests check offline that each lock matches its manifest and that no locked package needs a macOS newer than 14. `mlx` is held at 0.32.5 and `mlx_embed`'s `transformers` at 5.24.0 by the locks, not the manifests: a manifest's bytes key the venv, so an edit rebuilds that engine for everyone. To move a version, `uv lock --python 3.12 --upgrade-package '<name><=<version>'` in the folder, install from it, run the engine, commit. `mlx_audio_tts` accepts `mlx` from 0.32.5 for the same macOS.
 - **Why.** Engines install on first use, and uv took PyPI's newest that day. `mlx` 0.33.0 dropped macOS 14, so voice input stopped there with no change of ours; `transformers` 5.26 broke fresh EmbeddingGemma installs. Version caps cover only the packages someone thought to name. Rejected: `--frozen`, which turns a user's manifest edit into an error.
+
+## D1826: MLX Whisper takes `mlx` 0.33 on macOS 15 and later, 0.32 on macOS 14 (2026-12-23)
+Amends D1821.
+- **Decision.** `mlx_whisper` names `mlx` twice, split on `platform_release` (the Darwin kernel: 23 is macOS 14, 24 is macOS 15), and its `uv.lock` holds both versions. The macOS check in `tests/test_ai_runner_deps.py` reads the split: each macOS must be able to install the version its markers pick. The other MLX runners stay on 0.32.5 everywhere. The manifest changed, so every MLX Whisper install rebuilds once.
+- **Why.** Akshil, 2026-12-23: "can we have that it supports based on os?" One version for every Mac holds all of them at what macOS 14 can run. Markers compare as strings, which orders Darwin 23 to 99 correctly. macOS 14 installs are tested by simulation only: GitHub has no such image.
 
 ## D1823: Runner locks refresh in one weekly PR, and any runner lock change installs on real Macs (2026-12-23)
 Amends D1821.
