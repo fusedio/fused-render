@@ -944,15 +944,16 @@ def test_mlx_whisper_keeps_torch_out_of_its_venv():
 _MACOS_BY_DARWIN = {"23.0.0": 14, "24.0.0": 15, "25.0.0": 26}
 
 
-def _applies(marker, darwin):
-    """Whether a marker holds on that Mac, in the Python 3.12 the runners use."""
+def _applies(marker, darwin, **machine):
+    """Whether a marker holds on that Mac (or on `machine`), in the Python 3.12 the
+    runners use."""
     from packaging.markers import Marker
 
     return not marker or Marker(str(marker)).evaluate({
         "platform_release": darwin, "sys_platform": "darwin", "platform_system": "Darwin",
         "platform_machine": "arm64", "os_name": "posix", "python_version": "3.12",
         "python_full_version": "3.12.10", "implementation_name": "cpython",
-        "platform_python_implementation": "CPython"})
+        "platform_python_implementation": "CPython", **machine})
 
 
 def _lock(folder):
@@ -1001,7 +1002,11 @@ def test_a_runner_ships_a_lock_that_matches_its_manifest(folder):
         manifest = tomllib.load(handle)
 
     def where(marker):
-        return tuple(_applies(marker, darwin) for darwin in _MACOS_BY_DARWIN)
+        return (*(_applies(marker, darwin) for darwin in _MACOS_BY_DARWIN),
+                _applies(marker, "6.8.0", sys_platform="linux", platform_system="Linux",
+                         platform_machine="x86_64"),
+                _applies(marker, "11", sys_platform="win32", platform_system="Windows",
+                         platform_machine="AMD64", os_name="nt"))
 
     declared = {(r.name.replace("_", "-").lower(), r.specifier, where(r.marker))
                 for r in map(Requirement, manifest["project"]["dependencies"])}
