@@ -49,9 +49,10 @@ jobs:
 
       # A runner that cannot be refreshed keeps its lock and says so in the PR.
       - name: Refresh the locks
+        id: refresh
         if: github.event_name != 'pull_request'
         run: |
-          python scripts/runner_locks.py refresh > refresh.md || true
+          python scripts/runner_locks.py refresh > refresh.md || echo "failed=true" >> "$GITHUB_OUTPUT"
           cat refresh.md
           cat refresh.md >> "$GITHUB_STEP_SUMMARY"
           git diff --binary -- 'fused_render/ai/runners/*/uv.lock' > refresh.patch
@@ -75,6 +76,14 @@ jobs:
             names=$(git diff --name-only -- 'fused_render/ai/runners/*/uv.lock' | cut -d/ -f4)
           fi
           echo "runners=$(echo $names)" >> "$GITHUB_OUTPUT"
+
+      # A failed runner is named in the PR. With no lock moved there is no PR.
+      - name: A refresh that failed and moved nothing is red
+        if: steps.refresh.outputs.failed == 'true' && steps.pick.outputs.runners == ''
+        run: |
+          cat refresh.md
+          echo "::error::No lock was refreshed; see the errors above."
+          exit 1
 
       - name: Every Mac runner resolves on macOS 14
         run: python scripts/runner_locks.py macos14
@@ -124,10 +133,11 @@ jobs:
 
   # One PR for every moved lock, on one branch this job owns; a draft when a Mac
   # failed. A person merges it. GitHub starts no workflow for a PR opened with
-  # this token, so the body says how to run the rest of CI.
+  # this token, so the body says how to run the rest of CI. Only from main: a
+  # manual run on another branch refreshed and installed that branch's locks.
   propose:
     needs: [locks, mac]
-    if: ${{ !cancelled() && github.event_name != 'pull_request' && needs.locks.result == 'success' && needs.locks.outputs.runners != '' }}
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && needs.locks.result == 'success' && needs.locks.outputs.runners != '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -170,6 +180,8 @@ jobs:
           num=$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number // empty')
           if [ -n "$num" ]; then
             gh pr edit "$num" --body-file "$body"
+            # The open PR keeps last week's state otherwise.
+            if [ "$MAC" = success ]; then gh pr ready "$num"; else gh pr ready "$num" --undo; fi
           else
             gh pr create --base main --head "$BRANCH" --title "AI runners: refresh the locks" --body-file "$body" "${draft[@]}" || {
               echo "::error::The branch $BRANCH is pushed but no PR was opened. 'Allow GitHub Actions to create and approve pull requests' must be on in the repository's Actions settings; until then, open it by hand."
