@@ -82,6 +82,7 @@ Stdlib only: no `fused_render` import, and (since the switch to `uv sync`) no
 `fused` import either. It runs on whatever `sys.executable` the server used.
 """
 import collections
+import glob
 import hashlib
 import json
 import os
@@ -138,6 +139,15 @@ _HEARTBEAT_JOIN_S = 5
 # are: this file must stay importable-free of the package (D152).
 _READY_MARKER = ".openfused-ready"
 _SIDECAR_NAME = ".fused-source.json"
+
+# A failed update keeps the old install (D1824). `_SYNCING_NAME` stands in a
+# ready venv while uv may change it and holds the fingerprint it had before, so
+# a killed sync can be told from one that never touched the packages.
+# `_FAILURE_NAME`, beside progress.json, is the last failed sync and is what
+# `envinstall.last_failure` reads. progress.json cannot carry it: the next
+# `start()` unlinks that.
+_SYNCING_NAME = ".fused-syncing"
+_FAILURE_NAME = "last-failure.json"
 
 # NOT a fallback interpreter — deliberately not used as one, and kept only to
 # document why.
@@ -1230,6 +1240,102 @@ def _state_digest(project_dir):
         return ""
 
 
+def wanted_digest(project_dir):
+    """What a sync of this folder would install from: manifest plus `uv.lock`.
+
+    Says whether a recorded failure is still about today's declaration, nothing
+    else. Staleness stays `_state_digest`'s, manifest only: a lock change must
+    not rebuild a working install, but it must retry a failed one (a release
+    whose only fix is a corrected lock).
+    """
+    digest = hashlib.sha256()
+    for name in ("pyproject.toml", "uv.lock"):
+        try:
+            with open(os.path.join(project_dir, name), "rb") as f:
+                digest.update(f.read())
+        except OSError:
+            pass
+        digest.update(b"\0")
+    return digest.hexdigest()
+
+
+def site_packages(venv_dir):
+    """The venv's own site-packages, or None."""
+    found = (glob.glob(os.path.join(glob.escape(venv_dir), "lib", "python3.*", "site-packages"))
+             or glob.glob(os.path.join(glob.escape(venv_dir), "Lib", "site-packages")))
+    return found[0] if found else None
+
+
+def fingerprint(venv_dir):
+    """Every installed file's path and size, hashed; None when unreadable.
+
+    Bytecode is left out: a worker importing from this venv writes it while a
+    sync runs, and that is not a change to what is installed.
+    """
+    site = site_packages(venv_dir)
+    if site is None:
+        return None
+    rows = []
+
+    def refuse(e):
+        raise e
+
+    try:
+        for root, dirs, files in os.walk(site, onerror=refuse):
+            dirs[:] = [d for d in dirs if d != "__pycache__"]
+            for name in files:
+                if not name.endswith(".pyc"):
+                    path = os.path.join(root, name)
+                    rows.append("%s %d" % (os.path.relpath(path, site), os.lstat(path).st_size))
+        with open(os.path.join(venv_dir, "pyvenv.cfg"), encoding="utf-8", errors="replace") as f:
+            rows.append(f.read())
+    except OSError:
+        return None
+    return hashlib.sha256("\n".join(sorted(rows)).encode("utf-8", "surrogateescape")).hexdigest()
+
+
+def _open_sync(venv_dir):
+    """Mark a ready venv as being synced; returns its fingerprint.
+
+    None when there is no whole install here to go back to: never finished, or
+    an earlier sync died part way through changing it.
+    """
+    if not all(os.path.exists(os.path.join(venv_dir, n)) for n in (_READY_MARKER, _SIDECAR_NAME)):
+        return None
+    before = fingerprint(venv_dir)
+    path = os.path.join(venv_dir, _SYNCING_NAME)
+    try:
+        with open(path, encoding="utf-8") as f:
+            return before if before and f.read() == before else None
+    except FileNotFoundError:
+        pass
+    except OSError:
+        return None
+    if before is None:
+        return None
+    try:
+        with open(path + ".tmp", "w", encoding="utf-8") as f:
+            f.write(before)
+        os.replace(path + ".tmp", path)
+    except OSError:
+        return None  # unmarked, a kill could not be told from a clean failure
+    return before
+
+
+def _unlink_failure(progress_dir):
+    _unlink_quietly(os.path.join(progress_dir, _FAILURE_NAME))
+
+
+def _write_failure(progress_dir, record):
+    path = os.path.join(progress_dir, _FAILURE_NAME)
+    try:
+        with open(path + ".tmp", "w", encoding="utf-8") as f:
+            json.dump(record, f)
+        os.replace(path + ".tmp", path)
+    except OSError as e:
+        print("install worker: could not record the failure: %s" % e, file=sys.stderr)
+
+
 #: The `fused_render` package directory. This file LIVES in the package — it is
 #: `fused_render/_env_install_worker.py`, spawned by path — so its own dirname is
 #: that directory, with no import and no argv slot needed to learn it. (D152 is
@@ -1962,6 +2068,7 @@ def install(key, progress_dir, project_dir, venv_dir, uv_cache_dir,
     # reasoning as D181: an ordering that matters is enforced, not asserted.)
     write_lock = threading.Lock()
     finished = []
+    wanted = manifest = before = None  # set once a sync, not an interpreter download, starts
 
     def write(stage, pct, detail="", done=False, error=None,
               activity=None, bytes_done=None, bytes_total=None, needs_build=None,
@@ -2074,6 +2181,8 @@ def install(key, progress_dir, project_dir, venv_dir, uv_cache_dir,
         # over rather than re-decided: the backend runs the code, so a different
         # interpreter here builds an environment the run cannot use.
         tracker = _UvProgress()
+        wanted, manifest = wanted_digest(project_dir), _state_digest(project_dir)
+        before = _open_sync(venv_dir)
         venv_python = with_heartbeat(
             "install", _INSTALL_PCT,
             f"resolving and installing the dependencies of {summary}",
@@ -2081,6 +2190,8 @@ def install(key, progress_dir, project_dir, venv_dir, uv_cache_dir,
                            allow_build=allow_build),
             progress=tracker,
         )
+        _unlink_quietly(os.path.join(venv_dir, _SYNCING_NAME))
+        _unlink_failure(progress_dir)
         write("done", 100, f"installed into {os.path.dirname(os.path.dirname(venv_python))}",
               done=True)
     except BaseException as e:  # noqa: BLE001
@@ -2124,6 +2235,22 @@ def install(key, progress_dir, project_dir, venv_dir, uv_cache_dir,
         # is the sole reader, and it only ever looks at this field once
         # `platform_incompatible` is already set (see its own comment).
         manifest_digest = _state_digest(project_dir) if platform_incompatible else None
+        if wanted is not None:
+            # uv downloads and unpacks everything before it changes the venv, so
+            # most failures leave the old packages exactly as they were. Proven,
+            # not assumed: a disk that filled mid-install changes the
+            # fingerprint, and `_SYNCING_NAME` then stays as the record of it.
+            # Written before the terminal record: that is what readers wait for.
+            kept = before is not None and fingerprint(venv_dir) == before
+            if kept:
+                _unlink_quietly(os.path.join(venv_dir, _SYNCING_NAME))
+            # uv may have re-locked the folder before it failed; that is still
+            # this declaration. A manifest that moved meanwhile is not.
+            if _state_digest(project_dir) == manifest:
+                wanted = wanted_digest(project_dir)
+            _write_failure(progress_dir, {
+                "wanted": wanted, "kept": kept, "error": message, "ts": time.time(),
+                "no_wheel": bool(needs_build or platform_incompatible)})
         write("error", 100, "", done=True, error=message, needs_build=needs_build,
               platform_incompatible=platform_incompatible,
               manifest_digest=manifest_digest)

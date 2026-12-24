@@ -1,0 +1,34 @@
+name: Locked constraints
+description: >
+  Export uv.lock as a pip constraints file, so a job's `pip install -c <it>`
+  gets the locked, tested version of every package it installs (and nothing it
+  did not ask for: a constraint pins, it never adds). pyproject.toml carries
+  only ranges, so without this every run took whatever PyPI published that
+  morning — which is how opentelemetry-api 1.46 broke every FastAPI request on
+  2026-12-04 (PR #2700).
+outputs:
+  constraints:
+    description: Path of the constraints file.
+    value: ${{ steps.export.outputs.constraints }}
+runs:
+  using: composite
+  steps:
+    # Its own uv, whatever the job has: `uv export` must read the lock's
+    # format revision. No cache: this uv only reads one file.
+    - uses: astral-sh/setup-uv@v9.0.0
+      with:
+        version: "0.14.0"
+        enable-cache: false
+
+    # --frozen: read the lock as-is. Whether it still matches pyproject.toml is
+    # the `lock` job's question, answered once there rather than in every job.
+    # --all-extras --all-groups: one file serves every job; a pin for a package a job does
+    # not install is inert. --no-emit-project: the project itself is the
+    # editable/wheel install, never a constraint. Markers are kept, so the one
+    # file is right on Linux, macOS (either arch) and Windows.
+    - id: export
+      shell: bash
+      run: |
+        out="$RUNNER_TEMP/locked-constraints.txt"
+        uv export --frozen --no-hashes --all-extras --all-groups --no-emit-project --quiet -o "$out"
+        echo "constraints=$out" >> "$GITHUB_OUTPUT"

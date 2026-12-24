@@ -1,0 +1,190 @@
+name: runner-locks
+
+# The AI runners' uv.lock files are what a user's Mac installs on first use of
+# an engine (D1821), and test.yml only reads them. This workflow installs them
+# for real (D1823): on every PR that touches a runner's manifest or lock, and
+# once a week on refreshed locks, which it then proposes as one PR.
+#
+# macos-15 and macos-26 are the arm64 images GitHub offers; the macos-14 one is
+# gone, so macOS 14 is checked by resolving for it (scripts/runner_locks.py).
+#
+# Dependabot does not cover these locks (.github/dependabot.yml watches the root
+# one): it cannot ask whether a version still runs on macOS 14.
+
+on:
+  pull_request:
+    paths:
+      - 'fused_render/ai/runners/*/pyproject.toml'
+      - 'fused_render/ai/runners/*/uv.lock'
+      - 'scripts/runner_locks.py'
+      - '.github/workflows/runner-locks.yml'
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch: {}
+
+concurrency:
+  group: runner-locks-${{ github.event.pull_request.number || 'refresh' }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  # Which runners to install: what the PR changed, or what the refresh moved.
+  locks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      runners: ${{ steps.pick.outputs.runners }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@v9.0.0
+        with:
+          enable-cache: false
+
+      # A runner that cannot be refreshed keeps its lock and says so in the PR.
+      - name: Refresh the locks
+        id: refresh
+        if: github.event_name != 'pull_request'
+        run: |
+          python scripts/runner_locks.py refresh > refresh.md || echo "failed=true" >> "$GITHUB_OUTPUT"
+          cat refresh.md
+          cat refresh.md >> "$GITHUB_STEP_SUMMARY"
+          git diff --binary -- 'fused_render/ai/runners/*/uv.lock' > refresh.patch
+
+      - uses: actions/upload-artifact@v4
+        if: github.event_name != 'pull_request'
+        with:
+          name: refresh
+          path: |
+            refresh.md
+            refresh.patch
+
+      - name: Pick the runners
+        id: pick
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ -n "$BASE" ]; then
+            names=$(python scripts/runner_locks.py changed "$BASE")
+          else
+            names=$(git diff --name-only -- 'fused_render/ai/runners/*/uv.lock' | cut -d/ -f4)
+          fi
+          echo "runners=$(echo $names)" >> "$GITHUB_OUTPUT"
+
+      # A failed runner is named in the PR. With no lock moved there is no PR.
+      - name: A refresh that failed and moved nothing is red
+        if: steps.refresh.outputs.failed == 'true' && steps.pick.outputs.runners == ''
+        run: |
+          cat refresh.md
+          echo "::error::No lock was refreshed; see the errors above."
+          exit 1
+
+      - name: Every Mac runner resolves on macOS 14
+        run: python scripts/runner_locks.py macos14
+
+      # uv resolves for macOS 14 with an empty `platform_release`, so it skips a
+      # package a manifest splits on it. These tests read those too, and
+      # test.yml does not run on the PR the refresh opens.
+      - name: Every locked wheel fits macOS 14, 15 and 26
+        run: |
+          pip install pytest packaging
+          python -m pytest --noconftest -o addopts= tests/test_ai_runner_deps.py -k macos
+
+  mac:
+    name: install (${{ matrix.os }})
+    needs: locks
+    if: needs.locks.outputs.runners != ''
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    env:
+      RUNNERS: ${{ needs.locks.outputs.runners }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@v9.0.0
+        with:
+          enable-cache: false
+      - uses: actions/download-artifact@v4
+        if: github.event_name != 'pull_request'
+        with:
+          name: refresh
+          path: ${{ runner.temp }}/refresh
+      - if: github.event_name != 'pull_request'
+        run: git apply "$RUNNER_TEMP/refresh/refresh.patch"
+
+      - name: Install and import each runner from its lock
+        run: python scripts/runner_locks.py install $RUNNERS
+
+      - name: MLX Whisper writes down a spoken clip
+        if: ${{ !cancelled() && contains(needs.locks.outputs.runners, 'mlx_whisper') }}
+        run: python scripts/runner_locks.py whisper
+
+  # One PR for every moved lock, on one branch this job owns; a draft when a Mac
+  # failed. A person merges it. GitHub starts no workflow for a PR opened with
+  # this token, so the body says how to run the rest of CI. Only from main: a
+  # manual run on another branch refreshed and installed that branch's locks.
+  propose:
+    needs: [locks, mac]
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && needs.locks.result == 'success' && needs.locks.outputs.runners != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # push the refresh branch
+      pull-requests: write # open or update its PR
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BRANCH: bot/runner-locks
+      MAC: ${{ needs.mac.result }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+      - uses: actions/download-artifact@v4
+        with:
+          name: refresh
+          path: ${{ runner.temp }}/refresh
+      - name: Open or update the PR
+        run: |
+          set -euo pipefail
+          git apply --index "$RUNNER_TEMP/refresh/refresh.patch"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$BRANCH"
+          git commit -m "AI runners: refresh the locks"
+          git push --force origin "$BRANCH"
+          body="$RUNNER_TEMP/body.md"
+          {
+            echo "Weekly refresh of the AI runners' \`uv.lock\` files (D1823). Merge it only if we want these versions: existing installs do not move, new ones do."
+            echo
+            echo "- Every Mac runner still resolves on macOS 14."
+            echo "- Installs, imports and a Whisper transcription on macOS 15 and 26: **$MAC** ([run]($RUN_URL))."
+            echo "- Close and reopen this PR to start the main CI; GitHub does not start it for a PR a workflow opened."
+            echo
+            cat "$RUNNER_TEMP/refresh/refresh.md"
+          } > "$body"
+          draft=()
+          [ "$MAC" = success ] || draft=(--draft)
+          num=$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number // empty')
+          if [ -n "$num" ]; then
+            gh pr edit "$num" --body-file "$body"
+            # The open PR keeps last week's state otherwise.
+            if [ "$MAC" = success ]; then gh pr ready "$num"; else gh pr ready "$num" --undo; fi
+          else
+            gh pr create --base main --head "$BRANCH" --title "AI runners: refresh the locks" --body-file "$body" "${draft[@]}" || {
+              echo "::error::The branch $BRANCH is pushed but no PR was opened. 'Allow GitHub Actions to create and approve pull requests' must be on in the repository's Actions settings; until then, open it by hand."
+              exit 1
+            }
+          fi

@@ -422,7 +422,8 @@ def _plan_envinstall(plan: _Plan) -> None:
     for e in plan.listdir(root, "env installs"):
         if not e.is_dir() or not plan.in_window(e):
             continue
-        for name, tail in (("worker.log", TAIL_CAP), ("progress.json", None)):
+        for name, tail in (("worker.log", TAIL_CAP), ("progress.json", None),
+                           ("last-failure.json", None)):
             p = os.path.join(e.path, name)
             if os.path.isfile(p):
                 plan.add(f"envinstall/{e.name}/{name}", p, tail=tail)
