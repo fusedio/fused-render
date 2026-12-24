@@ -246,8 +246,8 @@ def test_a_corrected_lock_is_tried_even_after_a_permanent_verdict(tmp_path, monk
     assert envinstall._permanent_failure(key, folder) is None
 
 
-@pytest.mark.parametrize("proc", [None, "running"])
-def test_no_retry_under_a_worker_on_the_old_install(tmp_path, monkeypatch, proc):
+@pytest.mark.parametrize("proc,error", [(None, "no network"), ("running", "no network"), ("running", "")])
+def test_no_retry_under_a_worker_on_the_old_install(tmp_path, monkeypatch, proc, error):
     folder = _declare(tmp_path / "engine", "a")
     _fake_install(folder, "a")
     _declare(tmp_path / "engine", "a>=2")
@@ -255,7 +255,7 @@ def test_no_retry_under_a_worker_on_the_old_install(tmp_path, monkeypatch, proc)
         _sync(folder, monkeypatch, _fail())
     monkeypatch.setattr(envinstall, "_KEPT_RETRY_S", -1)
     live = supervisor.Worker(model="m0", capability="c0", runner_code="test-engine")
-    live.kept_install_error, live.proc = "no network", proc
+    live.kept_install_error, live.proc = error, proc
     monkeypatch.setitem(supervisor._workers, "c0", live)
     monkeypatch.setattr(supervisor, "_alive", lambda w: w.proc is not None)
     monkeypatch.setattr(envinstall, "start", lambda *a, **k: pytest.fail("synced under a live worker"))
