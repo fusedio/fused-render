@@ -4717,7 +4717,8 @@ export type TaskPulseTask = Pick<
 > &
   // Optional: a pulse row from a server that predates it carries none.
   // `web` (D1742): a web chat's profile and site ride the pulse too.
-  Partial<Pick<Task, "title_source" | "web">>;
+  // `queue_position`: a queued task's place in its folder's line (D1831).
+  Partial<Pick<Task, "title_source" | "web" | "queue_position">>;
 
 /** The model / thinking a NEW task opens on: the global Claude preference
  *  (`~/.claude/settings.json` `model` / `effortLevel`, the pair the Claude

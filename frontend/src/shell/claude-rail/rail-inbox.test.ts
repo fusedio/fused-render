@@ -142,6 +142,15 @@ describe("the inbox's list (inboxSeatOrder, inboxItems)", () => {
     expect(order).toEqual(["run-new", "run-old", "done-new"]);
   });
 
+  test("many queued tasks never push a running one off the bar (D1831)", () => {
+    const seats = inboxSeatOrder([
+      ...[6, 5, 4, 3, 2, 1].map((n) => seat("q" + n, { status: "queued", queue_position: n, last_active: 100 + n })),
+      seat("run", { status: "in_progress", last_active: 1 }),
+      seat("blocked", { status: "blocked", last_active: 200 }),
+    ]);
+    expect(kinds(inboxItems(seats, [], 12))).toEqual(["run", "q1", "q2", "q3", "q4", "+3"]);
+  });
+
   test("the tasks' order is the same with a bot in the list", () => {
     const seats = inboxSeatOrder([
       seat("a", { status: "done", unread: 1, last_active: 30 }),

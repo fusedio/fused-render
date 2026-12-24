@@ -14626,6 +14626,9 @@ off side.
   stays. Listed bots stay as tasks do: while a Bots tab is open, read or
   not, and the Bots tab's bot is listed; read ones go once none is open.
   A listed bot's click opens its Bots tab (no card).
+  AS OF D1831, over the inbox above: a queued task with no chat yet is
+  listed too, from any place. The order is the Tasks list's: running,
+  queued (next in its folder's line first), needs attention, blocked, done.
   AS OF D1692, over the inbox above: a New task draft's ring and its row in
   the count item's list open as a task's do: its folder in the left tab and
   its new chat in the right panel, its words and settings in the composer;
@@ -14715,7 +14718,8 @@ off side.
   (the Bots page in a tab), a hairline, then ONE list of tasks and bots:
   status first (the Tasks list's rank; a bot running is In progress, waiting
   is Blocked, in error is Needs attention, else Done), newest first within a
-  status. A bot's row: face, name, "Bot" tag, last message, message count,
+  status; queued tasks come under the running ones, in their folder's line
+  (D1831). A bot's row: face, name, "Bot" tag, last message, message count,
   time; a press opens the bot in a tab. Hidden bots and experts are not rows.
   AS OF D1629, over what follows: the two + menus hold different rows. The
   left bar's + is Search, then the Tasks list at the menu's root — "+ New

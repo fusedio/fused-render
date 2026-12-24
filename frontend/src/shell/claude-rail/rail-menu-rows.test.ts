@@ -1,16 +1,41 @@
 import { describe, expect, test } from "bun:test";
-import { botColumn, menuRank, mixMenuRows } from "./rail-menu-rows";
+import type { TaskPulseTask } from "@platform/lib/api";
+import { botColumn, menuRank, mixMenuRows, taskPlace } from "./rail-menu-rows";
 
 describe("the left +'s list order (D1630): status first, recency second", () => {
-  test("the Tasks list's rank: Upcoming, Queued, In progress, Needs attention, Blocked, Done", () => {
+  test("the Tasks list's rank: Upcoming, In progress, Queued (D1831), Needs attention, Blocked, Done", () => {
     const lanes = ["done", "blocked", "needs_attention", "in_progress", "queued", "upcoming"];
     expect([...lanes].sort((a, b) => menuRank(a) - menuRank(b))).toEqual([
       "upcoming",
-      "queued",
       "in_progress",
+      "queued",
       "needs_attention",
       "blocked",
       "done",
+    ]);
+  });
+
+  test("queued tasks stand in their line, next up first; a tie and a missing place fall back on recency", () => {
+    const row = (key: string, status: string, queue_position: number | undefined, last_active: number) =>
+      ({ key, ...taskPlace({ key, status, queue_position, last_active } as TaskPulseTask) });
+    const rows = [
+      row("none", "queued", undefined, 900),
+      row("second", "queued", 2, 800),
+      row("first-old", "queued", 1, 100),
+      row("first-new", "queued", 1, 200),
+      // A place left on a row that is no longer queued seats nothing.
+      row("run-old", "in_progress", 1, 10),
+      row("run-new", "in_progress", 0, 20),
+      row("blocked", "blocked", 0, 999),
+    ];
+    expect(mixMenuRows(rows).map((r) => r.key)).toEqual([
+      "run-new",
+      "run-old",
+      "first-new",
+      "first-old",
+      "second",
+      "none",
+      "blocked",
     ]);
   });
 

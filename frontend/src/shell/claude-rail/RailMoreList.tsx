@@ -79,8 +79,10 @@ export interface MoreListItem {
   /** Its status ring, as its rail ring draws it (ClaudeRail `ringFacts`). */
   ring: RingFacts;
   /** Where the left +'s list seats it among the bots (rail-menu-rows;
-   *  D1630): its status's rank, and when it last moved. */
+   *  D1630): its status's rank, its place in a folder's line when it is
+   *  queued (D1831), and when it last moved. */
   rank?: number;
+  line?: number;
   at?: number;
 }
 
@@ -231,9 +233,10 @@ export default function RailMoreList({
   const rowsSig = items
     .map((i) => `${i.key}\u0000${i.title}\u0000${i.place}\u0000${i.count}\u0000${i.when}\u0000${i.unread ? 1 : 0}${i.current ? 1 : 0}`)
     .join("\u0001");
-  // Tasks and bots in the one order: status first, newest first.
-  const rows = mixMenuRows<{ rank: number; at: number; task?: MoreListItem; bot?: BotPulseRow }>([
-    ...items.map((task) => ({ task, rank: task.rank ?? 0, at: task.at ?? 0 })),
+  // Tasks and bots in the one order: status first, newest first (queued tasks
+  // in their line).
+  const rows = mixMenuRows<{ rank: number; line?: number; at: number; task?: MoreListItem; bot?: BotPulseRow }>([
+    ...items.map((task) => ({ task, rank: task.rank ?? 0, line: task.line, at: task.at ?? 0 })),
     ...bots.map((bot) => ({ bot, rank: menuRank(botColumn(bot.status)), at: bot.last_ts || bot.last_user_ts || bot.created || 0 })),
   ]);
 

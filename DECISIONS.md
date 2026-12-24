@@ -5956,7 +5956,7 @@ Amended by D1630, D1631, D1634, D1636.
 
 ## D1630: Bots are rows of the left +'s list, among the tasks; the bar has no Bots door (2026-12-13)
 Amends D1619, D1624, D1629.
-Amended by D1631, D1632, D1638 (experts are listed), D1639 (the status dot).
+Amended by D1631, D1632, D1638 (experts are listed), D1639 (the status dot), D1831 (queued under running).
 - **Decision.** With "Tasks on the left" on: the Bots door leaves the bar's foot. The left +'s menu gains "Open bots" (the Bots page in a tab) under "Open all tasks". Under the hairline, tasks and bots are one list, ordered by status first and recency second (`rail-menu-rows`): the Tasks list's rank, newest first within a rank. A bot's status reads as a lane: running is In progress, waiting is Blocked, error is Needs attention, anything else Done. A bot's row is its face, its name, a "Bot" tag, its last message, its message count and how long ago; a press opens the bot in a tab. `/api/bots/pulse` carries `msgs`, `last_text` and `last_ts` for it (`Bot.last_message`: thoughts, actions and system notes are not messages). Hidden bots and experts are not listed.
 - **Why.** Akshil, 2026-12-13: "remove bots icon from bottom … we add below open tasks open bots with icon"; "task items and bots items … intermixed … status as 1st priority and recency as 2nd priority"; "[bot icon] bot name bot tag last message msg count time ago". The pulse carries the fields so the menu fetches no bot's events.
 
@@ -6617,7 +6617,7 @@ Amends D1741.
 - **Decision.** The + menu's Browser list and the profile circle's menu both read: profiles, Add profile, Manage profiles. The + menu's "+ Browser" row is gone, and "Default" marks the default in both. Manage profiles has "Make default" on each card. New tabs that name no profile open in the default, no longer in the last used one, which is not kept any more. The pick is its own pref (`browser_default_profile`, `preferred` in the API); a tab, chat or history row that names no profile stays with the first profile (`default`).
 - **Why.** Akshil, 2026-12-24: "make these two menu consistent" and "have default change option in manage profile". A "Default" mark beside a profile that links do not open in would be wrong, so the last-used rule went. Rejected: moving `default` itself, which would move old tabs that name no profile, and their sign-ins, to another profile; a Settings row in the menu.
 
-## D1831: A new task waiting in a folder's line is on the left bar too (2026-12-25)
-Amends D1734.
-- **Decision.** The left bar lists a queued task that has no chat yet, from any place, as it lists a queued chat. Its ring and its row in the count item's list open what they open for such a task of an open tab. It is listed once the task listing names its waiting message, so a seat with nothing to open never takes one of the five rings. Order, the cap and the week's rule are unchanged; a scheduled task or a draft from outside the open tabs is still not listed.
-- **Why.** A request to show the queued task in the left bar as well. D1734 said "every running or queued task", but the list dropped every row with no session, and a new task has none until its turn comes.
+## D1831: New queued tasks are on the left bar, and queued sorts under running (2026-12-25)
+Amends D1630, D1734.
+- **Decision.** The left bar lists a queued task with no chat yet, from any place, once the listing gives it something to open. The bar, its count item's list and the left + order tasks as the Tasks list and Recent chats do: running, queued (next in its folder's line first), needs attention, blocked, done. "Archive all" takes queued tasks, as the app row's own does.
+- **Why.** D1734 said "every running or queued task", but the list dropped rows with no session, and a new task has none until its turn. Queued came above running there, so five of them hid the running one. Akshil, 2026-12-25: match the Tasks list and Recent chats.

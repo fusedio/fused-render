@@ -25,9 +25,8 @@
 // Pure: the rail (ClaudeRail) feeds it the pulse rows and what is open.
 import { botHasUnread, type BotPulseRow } from "@platform/lib/botsPulse";
 import type { TaskPulseTask } from "@platform/lib/api";
-import { taskColumn } from "@shell/tasks-lib";
 import { SECTION_SLOTS, type RailItem, type RailRow } from "./claude-rail-lib";
-import { botColumn, menuRank, mixMenuRows } from "./rail-menu-rows";
+import { botColumn, menuRank, mixMenuRows, taskPlace, type MenuPlace } from "./rail-menu-rows";
 import { isBlockedChat } from "./rail-peek-lib";
 
 const taskAt = (t: TaskPulseTask): number => t.happened_at || t.last_active || 0;
@@ -184,13 +183,11 @@ export function inboxListBots<B extends Pick<BotPulseRow, "hidden">>(rows: reado
 }
 
 /** The inbox's tasks in ITS order — the left +'s (rail-menu-rows): status
- *  first, newest first within it. One order with or without a bot in the
+ *  first, newest first within it (queued ones in their line). One order with or without a bot in the
  *  list, so a bot arriving never reshuffles the tasks, and the tasks behind
  *  the count item are that order's tail (Bugbot on #2902). */
 export function inboxSeatOrder(seats: readonly RailRow[]): RailRow[] {
-  return mixMenuRows(seats.map((seat) => ({ seat, rank: menuRank(taskColumn(seat.pulse)), at: taskAt(seat.pulse) }))).map(
-    (x) => x.seat,
-  );
+  return mixMenuRows(seats.map((seat) => ({ seat, ...taskPlace(seat.pulse) }))).map((x) => x.seat);
 }
 
 /** How many rings the inbox draws at most, tasks and bots together (D1640;
@@ -203,11 +200,10 @@ export const INBOX_MAX = 5;
  *  in all, `capList`'s floor). The order's tail, tasks and bots alike, goes
  *  behind ONE count item at the list's foot. */
 export function inboxItems(seats: readonly RailRow[], bots: readonly BotPulseRow[], slots: number): InboxItem[] {
-  const mixed = mixMenuRows<{ rank: number; at: number; item: InboxItem }>([
+  const mixed = mixMenuRows<MenuPlace & { item: InboxItem }>([
     ...seats.map((seat) => ({
       item: { kind: "seat" as const, seat },
-      rank: menuRank(taskColumn(seat.pulse)),
-      at: taskAt(seat.pulse),
+      ...taskPlace(seat.pulse),
     })),
     ...bots.map((bot) => ({ item: { kind: "bot" as const, bot }, rank: menuRank(botColumn(bot.status)), at: botAt(bot) })),
   ]).map((x) => x.item);

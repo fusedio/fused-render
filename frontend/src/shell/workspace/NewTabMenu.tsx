@@ -683,10 +683,10 @@ export default function NewTabMenu({
   const botsOffered = useBotsAvailable(!!nest && rail);
   const botsMissing = useBotsMissing(!!nest && rail);
   const botRows = useBotsRows(!!nest && rail && (botsOffered || botsMissing));
-  type MenuRow = { rank: number; at: number } & ({ task: MoreListItem } | { bot: BotPulseRow });
+  type MenuRow = { rank: number; line?: number; at: number } & ({ task: MoreListItem } | { bot: BotPulseRow });
   const listRows: MenuRow[] = rail_
     ? mixMenuRows<MenuRow>([
-        ...taskRows.map((it) => ({ task: it, rank: it.rank ?? menuRank("done"), at: it.at ?? 0 })),
+        ...taskRows.map((it) => ({ task: it, rank: it.rank ?? menuRank("done"), line: it.line, at: it.at ?? 0 })),
         ...botRows
           .filter((b) => !b.hidden && (botsOffered || b.expert === true))
           .map((b) => ({ bot: b, rank: menuRank(botColumn(b.status)), at: b.last_ts || b.last_user_ts || b.created || 0 })),

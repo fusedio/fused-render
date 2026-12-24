@@ -408,7 +408,7 @@ import { RailPanelTab } from "./RailPanelTab";
 import RailMoreList, { CountIcon, type MoreListItem, type RingFacts } from "./RailMoreList";
 import { setRailWindowOpen, usePlusMenuHeld } from "./plus-menu-store";
 import { offerRailMenuTasks } from "./rail-menu-tasks";
-import { menuRank } from "./rail-menu-rows";
+import { mixMenuRows, taskPlace } from "./rail-menu-rows";
 import { inboxBotKeep, inboxItems, inboxListBots, inboxKeep, inboxSeatOrder, inboxWantsBot, NO_BOTS_TABS, tabsAndUnread, unreadAnywhere, type BotsTabs, type InboxItem } from "./rail-inbox";
 import { useTasksInbox } from "@platform/lib/tasks-inbox-flag";
 import { railTaskMenu, readFromMenu, starFromMenu } from "./rail-task-menu";
@@ -671,8 +671,7 @@ function moreItem(seat: RailRow, shows: RailPanelShows, read: (t: TaskPulseTask)
     current: panelShowsTask(shows, t),
     off: !!off,
     ring: ringFacts(seat, unread),
-    rank: menuRank(taskColumn(t)),
-    at: t.happened_at || t.last_active || 0,
+    ...taskPlace(t),
   };
 }
 
@@ -3592,15 +3591,13 @@ export function ClaudeRail({
   // them. ARCHIVED TASKS ARE NOT LISTED, as the rail seats none (they would
   // also take live tasks' places in the fifty).
   const menuSeats = (): RailRow[] =>
-    rows
-      .filter((t) => taskColumn(t) !== "archived")
-      .sort(
-        (a, b) =>
-          menuRank(taskColumn(a)) - menuRank(taskColumn(b)) ||
-          (b.happened_at || b.last_active || 0) - (a.happened_at || a.last_active || 0),
-      )
+    mixMenuRows(
+      rows
+        .filter((t) => taskColumn(t) !== "archived")
+        .map((t) => ({ t, ...taskPlace(t) })),
+    )
       .slice(0, MENU_TASKS_MAX)
-      .map((t) => ({ pulse: t, row: full.get(t.key) ?? null }));
+      .map(({ t }) => ({ pulse: t, row: full.get(t.key) ?? null }));
   const menuTasks = useRef({ items: (): MoreListItem[] => [], pick: (_key: string) => {} });
   menuTasks.current = {
     items: () => menuSeats().map((st) => moreItem(st, panel.shows, (t) => dotCleared(marks.get(t.key), t))),
