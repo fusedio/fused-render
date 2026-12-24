@@ -1081,19 +1081,26 @@ export function ClaudeRail({
   // read one whose CARD is still open (task-open-read's card-held keys), and
   // a pinned window's. Not one whose chat sits in the right panel (D1648):
   // the panel stays open for hours, and a read item kept for it never left.
+  // A queued task with no chat yet is listed once the listing gives it a door
+  // (`seatHref`): a ring is drawn by its door, and a seat with none would
+  // still take one of the list's places (D1831).
   const heldOpenTasks = useCardHeldTasks();
   const inboxWas = useRef<ReadonlySet<string>>(new Set());
   const inboxTasks = useMemo(
     () =>
       inbox
         ? inboxKeep(
-            rows.filter((t) => t.status !== "archived" && !!t.session_id),
+            rows.filter(
+              (t) =>
+                t.status !== "archived" &&
+                (!!t.session_id || (t.status === "queued" && !!seatHref({ pulse: t, row: full.get(t.key) ?? null }))),
+            ),
             (t) => t.key,
             unreadAnywhere,
             { was: inboxWas.current, open: new Set(heldOpenTasks), pinned: new Set(aPinTasks(aWords)) },
           )
         : null,
-    [inbox, rows, heldOpenTasks, aWords],
+    [inbox, rows, full, heldOpenTasks, aWords],
   );
   useEffect(() => {
     inboxWas.current = new Set((inboxTasks ?? []).map((t) => t.key));

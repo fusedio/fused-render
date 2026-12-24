@@ -6326,6 +6326,7 @@ Amended by D1743.
 
 ## D1734: The left bar lists every task in progress, from anywhere (2026-12-21)
 Amends D1661.
+Amended by D1831.
 - **Decision.** The left bar's list under the + takes every running or queued task from any place, starred or not, read or not, beside the open tabs' tasks and the unread or blocked from anywhere. An in-progress task has no week's limit. It leaves when it stops running, unless it is then unread, blocked or one of an open tab's. Order, the five rings, the count item and the favourites are unchanged; a starred running task shows in both the list and the favourites.
 - **Why.** Akshil, 2026-12-21: "in progress app does not show up in the left rails on the top left. only if I fav it, i can track. all the in progress should always be visible (fav or no fav)". D1661 listed a task from outside the open tabs only once it was unread or blocked.
 
@@ -6615,3 +6616,8 @@ Extends D3.
 Amends D1741.
 - **Decision.** The + menu's Browser list and the profile circle's menu both read: profiles, Add profile, Manage profiles. The + menu's "+ Browser" row is gone, and "Default" marks the default in both. Manage profiles has "Make default" on each card. New tabs that name no profile open in the default, no longer in the last used one, which is not kept any more. The pick is its own pref (`browser_default_profile`, `preferred` in the API); a tab, chat or history row that names no profile stays with the first profile (`default`).
 - **Why.** Akshil, 2026-12-24: "make these two menu consistent" and "have default change option in manage profile". A "Default" mark beside a profile that links do not open in would be wrong, so the last-used rule went. Rejected: moving `default` itself, which would move old tabs that name no profile, and their sign-ins, to another profile; a Settings row in the menu.
+
+## D1831: A new task waiting in a folder's line is on the left bar too (2026-12-25)
+Amends D1734.
+- **Decision.** The left bar lists a queued task that has no chat yet, from any place, as it lists a queued chat. Its ring and its row in the count item's list open what they open for such a task of an open tab. It is listed once the task listing names its waiting message, so a seat with nothing to open never takes one of the five rings. Order, the cap and the week's rule are unchanged; a scheduled task or a draft from outside the open tabs is still not listed.
+- **Why.** A request to show the queued task in the left bar as well. D1734 said "every running or queued task", but the list dropped every row with no session, and a new task has none until its turn comes.

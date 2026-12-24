@@ -33,6 +33,9 @@ describe("unreadAnywhere: in progress from anywhere (D1734)", () => {
     expect(unreadAnywhere(task({ status: "in_progress", starred: false }))).toBe(true);
     expect(unreadAnywhere(task({ status: "in_progress", happened_at: longAgo }), now)).toBe(true);
   });
+  test("a queued task with no chat yet joins too (D1831)", () => {
+    expect(unreadAnywhere(task({ status: "queued", session_id: "" }))).toBe(true);
+  });
   test("a running row with no chat yet does not", () => {
     expect(unreadAnywhere(task({ status: "in_progress", session_id: "" }))).toBe(false);
   });
