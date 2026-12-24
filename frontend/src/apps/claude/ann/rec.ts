@@ -134,8 +134,12 @@ export interface RecorderDeps {
    *  composer decides whether a live run makes it a follow-up. */
   deliver(intro: string, spoke: boolean): void;
   /** The words never came (D1825): the marks stay, empty, and `retry` reads the
-   *  same recording again, landing its words as `end()` would have. */
-  failed?(why: { error: unknown; path: string; retry: () => Promise<void> }): void;
+   *  same recording again. It fills the marks that are still empty and hands the
+   *  intro to `late`: the reader has moved on since the take, so nothing is sent
+   *  for them. `wanted` false when the words come back drops them. */
+  failed?(why: { error: unknown; path: string; retry: (wanted: () => boolean) => Promise<void> }): void;
+  /** A retry's intro, for the box and not for the agent. */
+  late?(intro: string): void;
   /** `crypto.randomUUID()` (T:7954). */
   newId?(): string;
   /** `performance.now()` for the clock, `Date.now()` for `createdAt` — two
@@ -691,7 +695,7 @@ export function createRecorder(deps: RecorderDeps): Recorder {
       paint();
     }
     const { path } = out;
-    const land = async (): Promise<void> => {
+    const land = async (wanted?: () => boolean): Promise<void> => {
       // Already on disk, written by the app — no upload leg, and no temp dir of
       // ours to prune (T:8245-8248).
       const transcript = await deps.transcribe(path);
@@ -701,7 +705,7 @@ export function createRecorder(deps: RecorderDeps): Recorder {
       // delivered, which is what auto-sent a message into a conversation that
       // no longer existed. `finally` below still runs, and returns the state to
       // `off` if this ender is the one that owns the seat.
-      if (dropped()) return;
+      if (dropped() || (wanted && !wanted())) return;
       // Everything said BEFORE the first click is the main prompt, not a note:
       // it seeds the composer as the message's own words, so the send reads as
       // "here is the task, and here are the spots" rather than a first comment
@@ -729,10 +733,17 @@ export function createRecorder(deps: RecorderDeps): Recorder {
       let intro: string;
       if (found.length) {
         const assigned = assignWords(found, transcript.words);
-        deps.notes.assign(assigned.texts);
+        // A retry leaves what the reader typed into a mark meanwhile.
+        deps.notes.assign(
+          wanted ? assigned.texts.filter((t) => t.text && !deps.notes.get(t.id)?.spoken) : assigned.texts,
+        );
         intro = assigned.intro;
       } else {
         intro = collapse(transcript.segments.map((s) => s.text).join(" "));
+      }
+      if (wanted) {
+        if (intro) deps.late?.(intro);
+        return;
       }
       // Auto-send, the same way a typed note sends itself: the walkthrough is
       // finished the moment its words land, and "record, talk, stop" should

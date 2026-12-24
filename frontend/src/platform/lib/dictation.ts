@@ -513,16 +513,25 @@ export function useDictation(opts: DictationOptions): Dictation {
   failedRef.current = failed;
   const wordsRef = useRef(words);
   wordsRef.current = words;
-  const retry = useCallback(async () => {
+  /** The retry that is out. A second press (the strip's composer remounted)
+   *  waits on it: answering "done" would hide the strip with nothing landed. */
+  const retrying = useRef<Promise<void> | null>(null);
+  const retry = useCallback((): Promise<void> => {
+    if (retrying.current) return retrying.current;
     const at = failedRef.current;
-    if (!at || busy.current || take.current || starting.current) return;
-    await wordsRef.current(async () => at.path);
+    if (!at || busy.current || take.current || starting.current) return Promise.resolve();
+    const out = wordsRef.current(async () => at.path).finally(() => {
+      if (retrying.current === out) retrying.current = null;
+    });
+    retrying.current = out;
+    return out;
   }, []);
   const dismiss = useCallback(() => setFailed(null), []);
 
   const cancel = useCallback(() => {
     gen.current += 1;
     busy.current = false;
+    retrying.current = null;
     if (live.current) setFailed(null);
     if (take.current) void stopRef.current(true);
     else if (live.current) setUi({ rec: false, busy: false, time: "", note: "" });

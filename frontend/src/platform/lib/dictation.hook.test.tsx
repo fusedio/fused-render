@@ -199,7 +199,12 @@ test("a failed transcription is said once, and Retry reads the same recording ag
   expect(m.mic().failed).not.toBeNull();
 
   down = false;
-  await act(async () => { await m.mic().retry(); });
+  // A second press while one is out waits on it, and reads nothing twice.
+  await act(async () => {
+    const first = m.mic().retry();
+    expect(m.mic().retry()).toBe(first);
+    await first;
+  });
   await tick();
   expect(m.got.text).toEqual(["the words"]);
   expect(m.mic().failed).toBeNull();

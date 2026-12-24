@@ -2427,6 +2427,7 @@ function ChatBody(props: ChatBodyProps) {
   /** T:8505 `annAutoSubmit` — the composer that is actually mounted (home or
    *  chat, never both) hands its own send in here. */
   const submitBox = useRef<((seed?: string) => boolean) | null>(null);
+  const insertBox = useRef<((text: string) => void) | null>(null);
   /** `.c-leftview`, from the pane. The pins, the ring and every popover
    *  coordinate are measured against this box and not against `.c-left`
    *  (T:6888). */
@@ -2444,19 +2445,37 @@ function ChatBody(props: ChatBodyProps) {
    * is NOT that field and rides through in `rest`: two facts, two names.
    */
   const [walkFailed, setWalkFailed] = useState<(VoiceFailure & { retry: () => Promise<void> }) | null>(null);
+  /** Moves with every walkthrough and every switch of conversation; `took` is
+   *  its value at the last walkthrough. Words, or a failure, that come back to
+   *  another value belong to a chat that is no longer here. */
+  const walkGen = useRef({ now: 0, took: 0 });
   const [recorder] = useState<Recorder>(() =>
     createRecorder({
       failed: ({ error, path, retry }) => {
         if ((error as { type?: string } | null)?.type === "cancelled") return;
+        const mine = walkGen.current.took;
+        const wanted = () => walkGen.current.now === mine;
+        if (!wanted()) return;
+        let out: Promise<void> | null = null;
         setWalkFailed({
           line: voiceFailedLine(error),
           detail: (error as Error | null)?.message || String(error),
           path,
-          retry: async () => {
-            await retry();
-            setWalkFailed(null);
-          },
+          // One at a time: a composer that remounts mid-retry has a fresh button.
+          retry: () =>
+            (out ??= retry(wanted)
+              .then(() => {
+                if (wanted()) setWalkFailed(null);
+              })
+              .finally(() => {
+                out = null;
+              })),
         });
+      },
+      late: (intro) => {
+        if (insertBox.current) return insertBox.current(intro);
+        strandSeq.current += 1;
+        setStranded({ text: intro, seq: strandSeq.current });
       },
       capture: (o) => captureAudio(o),
       // Fire-and-forget by contract: the model load overlaps the recording, so
@@ -2551,11 +2570,18 @@ function ChatBody(props: ChatBodyProps) {
   const walkLive = recSnap.state !== "off";
   // Another walkthrough, or another conversation, is past the last one's
   // failure. ("" → id is this conversation getting its id, not a switch.)
-  const walkChat = useRef({ sid: state.sessionId, file });
-  useEffect(() => {
+  const walkChat = useRef({ sid: state.sessionId, file, live: false });
+  useLayoutEffect(() => {
     const was = walkChat.current;
-    walkChat.current = { sid: state.sessionId, file };
-    if (walkLive || was.file !== file || (!!was.sid && was.sid !== state.sessionId)) setWalkFailed(null);
+    walkChat.current = { sid: state.sessionId, file, live: walkLive };
+    // Layout, as the composer's own mic: no words land between the commit that
+    // re-points this chat and the drop.
+    const switched = was.file !== file || (!!was.sid && was.sid !== state.sessionId);
+    const began = walkLive && !was.live;
+    if (!switched && !began) return;
+    walkGen.current.now += 1;
+    if (began) walkGen.current.took = walkGen.current.now;
+    setWalkFailed(null);
   }, [walkLive, state.sessionId, file]);
   const walkthroughFailed = useMemo(
     () => walkFailed && { failed: walkFailed, retry: walkFailed.retry, dismiss: () => setWalkFailed(null) },
@@ -7263,6 +7289,7 @@ function ChatBody(props: ChatBodyProps) {
       // T:8505 — whichever composer is mounted hands its send in, for the
       // walkthrough's auto-submit and for ✓ Done.
       submitRef: submitBox,
+      insertRef: insertBox,
       // THE SEND WINDOW, for the button's title only: a line that arrives while
       // it is shut is PARKED by `dispatchSend`, never refused.
       sendBusy: sendLocked,

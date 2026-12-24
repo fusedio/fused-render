@@ -177,8 +177,10 @@ export function Composer({ b, reply, setReply, threadRef, floating = false }: Co
     onMessage: (message, tone) => { if (floating) notify({ title: message, tone }); else showBanner(message); },
     onSettled: () => { if (ta.current && !ta.current.disabled) ta.current.focus(); },
   });
-  // A failed take was meant for the bot the box held then.
-  useEffect(() => mic.dismiss(), [b?.id, mic.dismiss]);
+  // A take belongs to the bot it was started for: switching bots throws it away, running, transcribing or failed, as the
+  // chat's composer does. Its words would land in the other bot's box.
+  const micCancel = mic.cancel;
+  useLayoutEffect(() => micCancel, [b?.id, micCancel]);
 
   // ---- slash commands ----
   // Run a command: the box empties (the text never reaches the bot as a message), the popup closes, the route runs.

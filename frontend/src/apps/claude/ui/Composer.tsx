@@ -662,6 +662,9 @@ export interface ComposerCardProps {
    * words back in the box instead of dropping them.
    */
   submitRef?: React.MutableRefObject<((seed?: string) => boolean) | null>;
+  /** Words for the box from outside it, put in as the mic's are: at the caret,
+   *  nothing sent. On the landing card too, where `restore` is not passed. */
+  insertRef?: React.MutableRefObject<((text: string) => void) | null>;
   /**
    * THE SEND WINDOW — READ FOR THE BUTTON'S TITLE ONLY. `submit` used to refuse
    * on it (a `busyRef` the parent set in the same tick), silently, and the
@@ -895,6 +898,7 @@ export function ComposerCard({
   restore,
   boxRef: hostBoxRef,
   submitRef,
+  insertRef,
   sendBusy,
   columnRef,
   chips,
@@ -2297,6 +2301,13 @@ export function ComposerCard({
       /* a box that is not in a document refuses the call */
     }
   }, [shown, boxRef]);
+  useEffect(() => {
+    if (!insertRef) return;
+    insertRef.current = onDictated;
+    return () => {
+      if (insertRef.current === onDictated) insertRef.current = null;
+    };
+  }, [insertRef, onDictated]);
   const mic = useDictation({
     requester: "shell:chat-composer",
     onText: onDictated,
