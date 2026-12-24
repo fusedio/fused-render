@@ -27,9 +27,10 @@ uv lock                      # or: uv lock --upgrade-package <name>
 git add pyproject.toml uv.lock
 ```
 
-CI fails when the two disagree (`uv lock --check`). Dependabot proposes lock
-bumps weekly, and `latest-deps.yml` tests the newest versions the ranges allow
-every night, filing an `upstream-deps` issue when one breaks.
+CI fails when the two disagree (`uv lock --check`). Versions move only when
+someone moves them: `uv lock --upgrade` takes the newest of everything, in a PR
+of its own. `latest-deps.yml` tests the newest versions the ranges allow every
+night, filing an `upstream-deps` issue when one breaks.
 
 ## Tests that don't flake
 
