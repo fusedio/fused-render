@@ -109,7 +109,13 @@ jobs:
         id: suite
         if: ${{ !cancelled() && steps.install-dev.outcome == 'success' }}
         timeout-minutes: 30
-        run: python -m pytest tests/ -q
+        # The wheel build above leaves its copy of skills/ in fused_render/skills
+        # (gitignored, hatch_build.py). test.yml's runs never have that copy, and
+        # tests/test_git_posix_spawn.py sweeps the package, so it would fail on
+        # a build leftover: a false upstream-deps issue.
+        run: |
+          rm -rf fused_render/skills
+          python -m pytest tests/ -q
 
       - name: Open or update the upstream-deps issue
         if: failure() && github.ref == 'refs/heads/main'
@@ -164,9 +170,15 @@ jobs:
   # The install Windows users are told to run, and Mac users may: the wheel with
   # [cli] at the newest versions, booted. A break that only a Windows or Mac
   # wheel has passes the Linux job above.
+  # One job at a time, after `latest`: each reporting step looks for the open
+  # upstream-deps issue before creating one, so running them in parallel could
+  # open up to three duplicates on a night when everything breaks.
   user-install:
+    needs: latest
+    if: ${{ !cancelled() }}
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix:
         os: [windows-latest, macos-15]
     runs-on: ${{ matrix.os }}
