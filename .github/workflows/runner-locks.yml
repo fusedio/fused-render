@@ -79,6 +79,14 @@ jobs:
       - name: Every Mac runner resolves on macOS 14
         run: python scripts/runner_locks.py macos14
 
+      # uv resolves for macOS 14 with an empty `platform_release`, so it skips a
+      # package a manifest splits on it. These tests read those too, and
+      # test.yml does not run on the PR the refresh opens.
+      - name: Every locked wheel fits macOS 14, 15 and 26
+        run: |
+          pip install pytest packaging
+          python -m pytest --noconftest -o addopts= tests/test_ai_runner_deps.py -k macos
+
   mac:
     name: install (${{ matrix.os }})
     needs: locks
