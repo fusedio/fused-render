@@ -408,7 +408,7 @@ import { RailPanelTab } from "./RailPanelTab";
 import RailMoreList, { CountIcon, type MoreListItem, type RingFacts } from "./RailMoreList";
 import { setRailWindowOpen, usePlusMenuHeld } from "./plus-menu-store";
 import { offerRailMenuTasks } from "./rail-menu-tasks";
-import { menuRank } from "./rail-menu-rows";
+import { mixMenuRows, taskPlace } from "./rail-menu-rows";
 import { inboxBotKeep, inboxItems, inboxListBots, inboxKeep, inboxSeatOrder, inboxWantsBot, NO_BOTS_TABS, tabsAndUnread, unreadAnywhere, type BotsTabs, type InboxItem } from "./rail-inbox";
 import { useTasksInbox } from "@platform/lib/tasks-inbox-flag";
 import { railTaskMenu, readFromMenu, starFromMenu } from "./rail-task-menu";
@@ -671,8 +671,7 @@ function moreItem(seat: RailRow, shows: RailPanelShows, read: (t: TaskPulseTask)
     current: panelShowsTask(shows, t),
     off: !!off,
     ring: ringFacts(seat, unread),
-    rank: menuRank(taskColumn(t)),
-    at: t.happened_at || t.last_active || 0,
+    ...taskPlace(t),
   };
 }
 
@@ -1081,19 +1080,26 @@ export function ClaudeRail({
   // read one whose CARD is still open (task-open-read's card-held keys), and
   // a pinned window's. Not one whose chat sits in the right panel (D1648):
   // the panel stays open for hours, and a read item kept for it never left.
+  // A queued task with no chat yet is listed once the listing gives it a door
+  // (`seatHref`): a ring is drawn by its door, and a seat with none would
+  // still take one of the list's places (D1831).
   const heldOpenTasks = useCardHeldTasks();
   const inboxWas = useRef<ReadonlySet<string>>(new Set());
   const inboxTasks = useMemo(
     () =>
       inbox
         ? inboxKeep(
-            rows.filter((t) => t.status !== "archived" && !!t.session_id),
+            rows.filter(
+              (t) =>
+                t.status !== "archived" &&
+                (!!t.session_id || (t.status === "queued" && !!seatHref({ pulse: t, row: full.get(t.key) ?? null }))),
+            ),
             (t) => t.key,
             unreadAnywhere,
             { was: inboxWas.current, open: new Set(heldOpenTasks), pinned: new Set(aPinTasks(aWords)) },
           )
         : null,
-    [inbox, rows, heldOpenTasks, aWords],
+    [inbox, rows, full, heldOpenTasks, aWords],
   );
   useEffect(() => {
     inboxWas.current = new Set((inboxTasks ?? []).map((t) => t.key));
@@ -3585,15 +3591,13 @@ export function ClaudeRail({
   // them. ARCHIVED TASKS ARE NOT LISTED, as the rail seats none (they would
   // also take live tasks' places in the fifty).
   const menuSeats = (): RailRow[] =>
-    rows
-      .filter((t) => taskColumn(t) !== "archived")
-      .sort(
-        (a, b) =>
-          menuRank(taskColumn(a)) - menuRank(taskColumn(b)) ||
-          (b.happened_at || b.last_active || 0) - (a.happened_at || a.last_active || 0),
-      )
+    mixMenuRows(
+      rows
+        .filter((t) => taskColumn(t) !== "archived")
+        .map((t) => ({ t, ...taskPlace(t) })),
+    )
       .slice(0, MENU_TASKS_MAX)
-      .map((t) => ({ pulse: t, row: full.get(t.key) ?? null }));
+      .map(({ t }) => ({ pulse: t, row: full.get(t.key) ?? null }));
   const menuTasks = useRef({ items: (): MoreListItem[] => [], pick: (_key: string) => {} });
   menuTasks.current = {
     items: () => menuSeats().map((st) => moreItem(st, panel.shows, (t) => dotCleared(marks.get(t.key), t))),

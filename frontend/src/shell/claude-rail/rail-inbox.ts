@@ -25,9 +25,8 @@
 // Pure: the rail (ClaudeRail) feeds it the pulse rows and what is open.
 import { botHasUnread, type BotPulseRow } from "@platform/lib/botsPulse";
 import type { TaskPulseTask } from "@platform/lib/api";
-import { taskColumn } from "@shell/tasks-lib";
 import { SECTION_SLOTS, type RailItem, type RailRow } from "./claude-rail-lib";
-import { botColumn, menuRank, mixMenuRows } from "./rail-menu-rows";
+import { botColumn, menuRank, mixMenuRows, taskPlace, type MenuPlace } from "./rail-menu-rows";
 import { isBlockedChat } from "./rail-peek-lib";
 
 const taskAt = (t: TaskPulseTask): number => t.happened_at || t.last_active || 0;
@@ -45,16 +44,19 @@ const old = (at: number, nowMs: number): boolean => at > 0 && nowMs / 1000 - at 
  *  list is the open tabs' tasks again, and this is what joins them from every
  *  other place — an unread task, or a blocked one (it waits on the reader, and
  *  the favourites do not hold it while the flag is on). A row with no chat (no
- *  session) or an archived one never does. Unread is the server's count
- *  (`unread`), the same word every dot reads. One nothing has moved on for a
- *  week has left the bar (D1640).
+ *  session; a queued one aside) or an archived one never does. Unread is the
+ *  server's count (`unread`), the same word every dot reads. One nothing has
+ *  moved on for a week has left the bar (D1640).
  *  IN PROGRESS TOO, FROM ANYWHERE (D1734; owner, 2026-12-21: "all the in
  *  progress should always be visible (fav or no fav)"): a running or queued
  *  task joins the list wherever it lives, starred or not, with no week's
  *  limit — it was listed only once it had something to read, so a task
- *  running outside the open tabs could be followed only by starring it. */
+ *  running outside the open tabs could be followed only by starring it.
+ *  A NEW TASK WAITING FOR ITS FOLDER TOO (D1831): a queued row has no session
+ *  until it starts, so it is the one row listed with no chat. */
 export function unreadAnywhere(t: TaskPulseTask, nowMs: number = Date.now()): boolean {
-  if (t.status === "archived" || !t.session_id) return false;
+  if (t.status === "archived") return false;
+  if (!t.session_id) return t.status === "queued";
   if (isRunningChat(t)) return true;
   return (isBlockedChat(t) || t.unread > 0) && !old(taskAt(t), nowMs);
 }
@@ -181,13 +183,11 @@ export function inboxListBots<B extends Pick<BotPulseRow, "hidden">>(rows: reado
 }
 
 /** The inbox's tasks in ITS order — the left +'s (rail-menu-rows): status
- *  first, newest first within it. One order with or without a bot in the
+ *  first, newest first within it (queued ones in their line). One order with or without a bot in the
  *  list, so a bot arriving never reshuffles the tasks, and the tasks behind
  *  the count item are that order's tail (Bugbot on #2902). */
 export function inboxSeatOrder(seats: readonly RailRow[]): RailRow[] {
-  return mixMenuRows(seats.map((seat) => ({ seat, rank: menuRank(taskColumn(seat.pulse)), at: taskAt(seat.pulse) }))).map(
-    (x) => x.seat,
-  );
+  return mixMenuRows(seats.map((seat) => ({ seat, ...taskPlace(seat.pulse) }))).map((x) => x.seat);
 }
 
 /** How many rings the inbox draws at most, tasks and bots together (D1640;
@@ -200,11 +200,10 @@ export const INBOX_MAX = 5;
  *  in all, `capList`'s floor). The order's tail, tasks and bots alike, goes
  *  behind ONE count item at the list's foot. */
 export function inboxItems(seats: readonly RailRow[], bots: readonly BotPulseRow[], slots: number): InboxItem[] {
-  const mixed = mixMenuRows<{ rank: number; at: number; item: InboxItem }>([
+  const mixed = mixMenuRows<MenuPlace & { item: InboxItem }>([
     ...seats.map((seat) => ({
       item: { kind: "seat" as const, seat },
-      rank: menuRank(taskColumn(seat.pulse)),
-      at: taskAt(seat.pulse),
+      ...taskPlace(seat.pulse),
     })),
     ...bots.map((bot) => ({ item: { kind: "bot" as const, bot }, rank: menuRank(botColumn(bot.status)), at: botAt(bot) })),
   ]).map((x) => x.item);

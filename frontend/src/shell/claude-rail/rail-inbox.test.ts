@@ -33,6 +33,9 @@ describe("unreadAnywhere: in progress from anywhere (D1734)", () => {
     expect(unreadAnywhere(task({ status: "in_progress", starred: false }))).toBe(true);
     expect(unreadAnywhere(task({ status: "in_progress", happened_at: longAgo }), now)).toBe(true);
   });
+  test("a queued task with no chat yet joins too (D1831)", () => {
+    expect(unreadAnywhere(task({ status: "queued", session_id: "" }))).toBe(true);
+  });
   test("a running row with no chat yet does not", () => {
     expect(unreadAnywhere(task({ status: "in_progress", session_id: "" }))).toBe(false);
   });
@@ -137,6 +140,15 @@ describe("the inbox's list (inboxSeatOrder, inboxItems)", () => {
       seat("run-new", { status: "in_progress", last_active: 20 }),
     ]).map((s) => s.pulse.key);
     expect(order).toEqual(["run-new", "run-old", "done-new"]);
+  });
+
+  test("many queued tasks never push a running one off the bar (D1831)", () => {
+    const seats = inboxSeatOrder([
+      ...[6, 5, 4, 3, 2, 1].map((n) => seat("q" + n, { status: "queued", queue_position: n, last_active: 100 + n })),
+      seat("run", { status: "in_progress", last_active: 1 }),
+      seat("blocked", { status: "blocked", last_active: 200 }),
+    ]);
+    expect(kinds(inboxItems(seats, [], 12))).toEqual(["run", "q1", "q2", "q3", "q4", "+3"]);
   });
 
   test("the tasks' order is the same with a bot in the list", () => {
