@@ -717,6 +717,11 @@ OPTIONS = {
 if _BUILDING:
     from setuptools import setup
 
+    # py2app follows imports depth first, several Python frames per module, so
+    # the default limit of 1000 is a limit on our longest import chain. One new
+    # import inside a function was enough to pass it, and only a DMG build says so.
+    sys.setrecursionlimit(10_000)
+
     setup(
         app=APP,
         # Not the bundle folder's name: py2app's get_appname() reads the plist's
