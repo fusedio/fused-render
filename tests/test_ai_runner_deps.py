@@ -939,8 +939,21 @@ def test_mlx_whisper_keeps_torch_out_of_its_venv():
 # `pyproject.toml` alone unless its range must change: its bytes key the venv, so
 # any edit, a comment included, rebuilds that engine on every user's machine.
 
-#: The oldest macOS the Apple Silicon engines are installed on.
-_OLDEST_MACOS = 14
+#: The macOS versions the Apple Silicon engines are installed on, oldest first,
+#: by the Darwin kernel version a marker sees (`platform_release`; D1826).
+_MACOS_BY_DARWIN = {"23.0.0": 14, "24.0.0": 15, "25.0.0": 26}
+
+
+def _applies(marker, darwin, **machine):
+    """Whether a marker holds on that Mac (or on `machine`), in the Python 3.12 the
+    runners use."""
+    from packaging.markers import Marker
+
+    return not marker or Marker(str(marker)).evaluate({
+        "platform_release": darwin, "sys_platform": "darwin", "platform_system": "Darwin",
+        "platform_machine": "arm64", "os_name": "posix", "python_version": "3.12",
+        "python_full_version": "3.12.10", "implementation_name": "cpython",
+        "platform_python_implementation": "CPython", **machine})
 
 
 def _lock(folder):
@@ -948,9 +961,12 @@ def _lock(folder):
         return tomllib.load(handle)
 
 
-def _packages_without_an_old_macos_wheel(lock):
-    """`name==version` of each locked package the runners' Python 3.12 can install
-    from a wheel on some Apple Silicon Mac, but not on macOS `_OLDEST_MACOS`."""
+def _packages_a_mac_cannot_install(lock):
+    """`name==version on macOS N` for each locked package the runners' Python 3.12
+    can install from a wheel on some Apple Silicon Mac, but not on that one.
+
+    A package locked at several versions carries `resolution-markers`, and a Mac
+    installs only the version whose markers hold there."""
     stranded = []
     for package in lock.get("package", []):
         newest_needed = []
@@ -964,8 +980,11 @@ def _packages_without_an_old_macos_wheel(lock):
                 continue
             newest_needed += [int(major) for major in re.findall(
                 r"macosx_(\d+)_\d+_(?:arm64|universal2)", platforms)]
-        if newest_needed and min(newest_needed) > _OLDEST_MACOS:
-            stranded.append(f"{package['name']}=={package['version']}")
+        forks = package.get("resolution-markers") or [None]
+        stranded += [f"{package['name']}=={package['version']} on macOS {macos}"
+                     for darwin, macos in _MACOS_BY_DARWIN.items()
+                     if newest_needed and min(newest_needed) > macos
+                     and any(_applies(fork, darwin) for fork in forks)]
     return stranded
 
 
@@ -981,29 +1000,60 @@ def test_a_runner_ships_a_lock_that_matches_its_manifest(folder):
         f"{name} ships no uv.lock; run `uv lock --python 3.12` in its folder")
     with open(os.path.join(folder, "pyproject.toml"), "rb") as handle:
         manifest = tomllib.load(handle)
-    declared = {(r.name.replace("_", "-").lower(), r.specifier)
+
+    def where(marker):
+        return (*(_applies(marker, darwin) for darwin in _MACOS_BY_DARWIN),
+                _applies(marker, "6.8.0", sys_platform="linux", platform_system="Linux",
+                         platform_machine="x86_64"),
+                _applies(marker, "11", sys_platform="win32", platform_system="Windows",
+                         platform_machine="AMD64", os_name="nt"))
+
+    declared = {(r.name.replace("_", "-").lower(), r.specifier, where(r.marker))
                 for r in map(Requirement, manifest["project"]["dependencies"])}
     roots = [p for p in _lock(folder)["package"] if p.get("source", {}).get("virtual") == "."]
     assert len(roots) == 1
-    locked = {(d["name"], SpecifierSet(d.get("specifier", "")))
+    locked = {(d["name"], SpecifierSet(d.get("specifier", "")), where(d.get("marker")))
               for d in roots[0]["metadata"]["requires-dist"]}
     assert locked == declared, f"{name}/uv.lock is behind its pyproject.toml; re-run `uv lock`"
 
 
 @pytest.mark.parametrize("folder", _runner_folders(), ids=os.path.basename)
-def test_a_lock_installs_on_the_oldest_macos(folder):
+def test_a_lock_installs_on_every_macos(folder):
     """mlx 0.33.0 published wheels for macOS 15 and later only, and every fresh
     install of an MLX engine on macOS 14 failed until the versions were locked."""
-    assert not _packages_without_an_old_macos_wheel(_lock(folder))
+    assert not _packages_a_mac_cannot_install(_lock(folder))
 
 
 def test_the_macos_check_catches_the_release_that_broke_it():
-    def wheels(*tags):
-        return [{"url": f"https://x/mlx-1-cp312-cp312-macosx_{t}_arm64.whl"} for t in tags]
-    linux = [{"url": "https://x/gpu-1-cp312-cp312-manylinux_2_28_x86_64.whl"}]
-    lock = {"package": [
-        {"name": "mlx", "version": "0.33.0", "wheels": wheels("15_0", "26_0")},
-        {"name": "mlx", "version": "0.32.5", "wheels": wheels("14_0", "15_0")},
-        {"name": "onnxruntime-gpu", "version": "1", "wheels": linux},
-    ]}
-    assert _packages_without_an_old_macos_wheel(lock) == ["mlx==0.33.0"]
+    def mlx(version, *tags, on=None):
+        package = {"name": "mlx", "version": version, "wheels": [
+            {"url": f"https://x/mlx-1-cp312-cp312-macosx_{t}_arm64.whl"} for t in tags]}
+        return {**package, "resolution-markers": [on]} if on else package
+
+    linux = {"name": "onnxruntime-gpu", "version": "1", "wheels": [
+        {"url": "https://x/gpu-1-cp312-cp312-manylinux_2_28_x86_64.whl"}]}
+    old, new = ("14_0", "15_0"), ("15_0", "26_0")
+    before, after = "platform_release < '24'", "platform_release >= '24'"
+
+    def bad(*packages):
+        return _packages_a_mac_cannot_install({"package": [*packages, linux]})
+
+    assert bad(mlx("0.32.5", *old)) == []
+    assert bad(mlx("0.33.0", *new)) == ["mlx==0.33.0 on macOS 14"]
+    # Split by macOS (D1826): 0.33 is fine on 15 and later, and only there.
+    assert bad(mlx("0.32.5", *old, on=before), mlx("0.33.0", *new, on=after)) == []
+    assert bad(mlx("0.33.0", *new, on=before), mlx("0.33.1", *new, on=after)) == [
+        "mlx==0.33.0 on macOS 14"]
+    assert bad(mlx("0.32.5", *old, on="platform_release < '23'"),
+               mlx("0.33.0", *new, on="platform_release >= '23'")) == ["mlx==0.33.0 on macOS 14"]
+
+
+def test_mlx_whisper_takes_the_mlx_its_macos_can_run():
+    """0.33 has no macOS 14 wheel; macOS 15 and later get it (D1826)."""
+    lock = _lock(os.path.join(RUNNERS_DIR, "mlx_whisper"))
+    for name in ("mlx", "mlx-metal"):
+        picked = {macos: [p["version"].rsplit(".", 1)[0] for p in lock["package"]
+                          if p["name"] == name
+                          and any(_applies(m, darwin) for m in p["resolution-markers"])]
+                  for darwin, macos in _MACOS_BY_DARWIN.items()}
+        assert picked == {14: ["0.32"], 15: ["0.33"], 26: ["0.33"]}
