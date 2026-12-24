@@ -9,15 +9,16 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type RefObject } from "react";
 import { enterIsNewline } from "@platform/lib/host";
 import { screenContext } from "@platform/lib/screen-context";
-import { api, markBotSeen, rawFileUrl, request, type Bot } from "../lib/api";
+import { api, rawFileUrl, request, type Bot } from "../lib/api";
 import { canClear, commandFor, matchCommands, slashQuery, type Command } from "../lib/commands";
 import { jobNote } from "../lib/dictation";
-import { botStuck, IGNORE_NOT_LANDED, runningStatusText } from "../lib/derive";
+import { botStuck, runningStatusText } from "../lib/derive";
 import { fmtBytes, fmtSecs } from "../lib/format";
 import { isBotsPath } from "../routes";
-import { act, errMsg, eventsOf, markSeen, poll, setBase, setScrollToEnd, showBanner, useBotsSelector } from "../state/store";
-import { StuckBanner, StuckNotLanded, type StuckAction } from "@platform/ui/StuckBanner";
-import { announceBotsChanged } from "@platform/lib/botsPulse";
+import { act, errMsg, eventsOf, markSeen, setBase, setScrollToEnd, showBanner, useBotsSelector } from "../state/store";
+import { ignoreBot, retryBot } from "../state/stuck-actions";
+import { STUCK_ROWS } from "./menuIcons";
+import { StuckBanner, type StuckAction } from "@platform/ui/StuckBanner";
 
 export interface ReplyTo { seq: number; text: string }
 
@@ -389,37 +390,21 @@ export function Composer({ b, reply, setReply, threadRef, floating = false }: Co
   // A RED BOT'S WAY OUT (D1669; lib/derive botStuck): Retry sends the failed task's typed text again, as this box's own
   // send does (only when that text is known: never the task's label); Ignore settles the error on the server, so every
   // dot and list agrees, and marks the bot read. Both poll, so the row (and the banner) follow. An Ignore answered with
-  // the status still `error` did not land: the banner stays and says so (StuckNotLanded).
+  // the status still `error` did not land: the banner stays and says so (StuckNotLanded). The two presses are
+  // state/stuck-actions' — the bot's menus run the same ones (D1699).
   const stuck = botStuck(b, stuckEvents);
   const stuckActions: StuckAction[] = !b || !stuck ? [] : [
     ...(stuck.retry ? [{
-      label: "Retry", busyLabel: "Retrying…", title: "Send the task that failed again",
+      ...STUCK_ROWS.retry, busyLabel: "Retrying…",
       run: async () => {
         askScrollToEnd(threadRef);
-        setBase(b.id, b.seq);
-        markSeen(b.id, b.seq);
         // The page behind a floating chat, as this box's own send says it ("" on the Bots page clears the last note):
         // left out, the bot would keep whatever page the last message named.
         const screen = floating && !isBotsPath(location.pathname) ? screenContext() : "";
-        await api.send(b.id, stuck.retry!, null, undefined, undefined, screen);
-        announceBotsChanged();
-        await poll();
+        await retryBot(b, stuck.retry!, screen);
       },
     }] : []),
-    // Ignore is "mark as read" too (owner: "ignore them from inbox 'mark as read' equivalent"): an unread bot stays in
-    // the left bar's inbox whatever its status, so the error read here must not keep it there.
-    { label: "Ignore", busyLabel: "Ignoring…", title: "Stop showing this bot as failed; the error stays in the chat",
-      run: async () => {
-        const out = await api.ignore(b.id);
-        if (out?.status === "error") throw new StuckNotLanded(IGNORE_NOT_LANDED);
-        markSeen(b.id, b.seq);
-        // Every left-bar ring, here and in every other document (a second tab, the shell around this card), asks now —
-        // once the read mark is on the server too, so their answer is not still "unread" (markSeen's own POST is
-        // fire-and-forget; the server never lowers the mark, so a second one is harmless).
-        await markBotSeen(b.id, b.seq).catch(() => {});
-        announceBotsChanged();
-        await poll();
-      } },
+    { ...STUCK_ROWS.ignore, busyLabel: "Ignoring…", run: () => ignoreBot(b) },
   ];
 
   return (

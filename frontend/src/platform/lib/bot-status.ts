@@ -29,6 +29,15 @@ export function botDot(status: string | null | undefined, unread: boolean, block
   return unread ? "unread" : null;
 }
 
+/** A BOT THAT ENDED ITS LAST TASK IN AN ERROR (D1669): the one state Retry
+ *  and Ignore act on — the banner above its composer, and every menu of the
+ *  bot (D1699; owner, 2026-12-15: "only add bots right click Ignore / Retry if
+ *  it is in that state. If not then we don't show those options"). `waiting`
+ *  is blocked too, but on a card in its chat that answers it: not this. */
+export function botFailed(status: string | null | undefined): boolean {
+  return status === "error";
+}
+
 /** THE WORDS for a bot's status, on every surface that says one: the Bots
  *  page's own vocabulary (apps/bots lib/derive `statusLabel`, which adds the
  *  step). Idle is the absence of a status and says nothing ("" — Home's

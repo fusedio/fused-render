@@ -1,6 +1,8 @@
 """`POST /api/bots/{bid}/ignore` (D1669): the reader's "Ignore" on a bot that ended its last task in an error. The
 status goes to the settled `idle`, on disk, so every reader of it (the pulse, the page's rows) agrees at once and a
 reload keeps it; a newer state (a new error, a running task) is never overwritten."""
+import time
+
 from _bots_conftest import *  # noqa: F401,F403 — FusedBot's conftest fixtures (app_home, client, …)
 from test_bots_routes import j, make, one, status, ws  # noqa: F401 — `ws` is a fixture
 
@@ -95,3 +97,15 @@ def test_ignore_settles_an_error_whose_thread_is_still_tearing_down(client, ws):
     finally:
         hold.set()
         b.thread.join(10)
+
+
+def test_a_retry_carries_the_failed_tasks_page_note(client, ws, monkeypatch):
+    """The left bar's Retry (D1699) sends no page of its own: `same_screen` keeps the failed task's, however long
+    ago it was set. Without it an old note is left out of the new task's prompt."""
+    b = registry.get(make(client))
+    monkeypatch.setattr(b, "send", lambda *a, **k: setattr(b, "_task_begun", time.time()))
+    for body, kept in (({}, False), ({"same_screen": True}, True)):
+        b.set_screen("Page: Kettles")
+        b.screen_at -= 60
+        assert j(client.post(f"/api/bots/{b.id}/send", {"text": "check the kettle", **body}))[0] == 200
+        assert ("Page: Kettles" in b.screen_section()) is kept

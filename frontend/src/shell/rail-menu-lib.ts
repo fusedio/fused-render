@@ -9,7 +9,10 @@ import { MenuIcons } from "@platform/ui/MenuIcons";
 import { archiveCurrentAppTasks, archiveTask, markWholeTaskRead } from "@platform/lib/api";
 import { announceBotsChanged, botHasUnread, botsRowsNow, publishBots, type BotPulseRow } from "@platform/lib/botsPulse";
 import { api, expertApi, markBotSeen } from "@apps/bots/lib/api";
-import { MI } from "@apps/bots/components/menuIcons";
+import { MI, STUCK_ROWS } from "@apps/bots/components/menuIcons";
+import { notify } from "@platform/lib/notifications";
+import { ignoreBot, retryBot, stuckNow } from "@apps/bots/state/stuck-actions";
+import { botFailed } from "@platform/lib/bot-status";
 import { entryMenu, type EntryMenuRows } from "@apps/explorer/lib/bar-menus";
 import { pokeTasks, readTasksRows } from "@shell/tasksPulse";
 import { BULK_CONCURRENCY, runPool } from "@shell/task-selection";
@@ -112,22 +115,40 @@ export function markBotsRead(ids?: readonly string[]): void {
 }
 export const markAllBotsRead = (): void => markBotsRead();
 
+const refused = (e: unknown): void => void notify({ title: String((e as Error | null)?.message || e), tone: "error" });
+
 /** A PINNED BOT'S RIGHT-CLICK (owner, 2026-12-11: "consistent with the task
  *  menu"), the Bots page menu's own rows a rail ring can act on with no Bots
  *  page behind it (apps/bots menuIcons `menuItems`, BotMenu
  *  `runMenuAction`): Open (the ring's press) and Open in Bots (its page),
- *  then Mark as read (when there is news past the mark), then Unpin — the
+ *  then Retry and Ignore (only in `error`, D1699), then Mark as read (when
+ *  there is news past the mark), then Unpin — the
  *  bots backend's flag, or an expert's own pin — which takes it off the
  *  rail. The page's dialogs (Settings, Skills, Routines, Export, Clone,
  *  Delete) stay the page's. */
 export function botRingRows(
   b: BotPulseRow,
   on: { onOpen: () => void; onOpenPage: () => void },
+  /** The text Retry sends, or null for no Retry row. An open menu passes what
+   *  it opened with, so a poll that lands late adds no row under the pointer. */
+  retry: string | null = stuckNow(b.id, b.status)?.retry ?? null,
 ): MenuEntry[] {
   const rows: MenuEntry[] = [
     { label: "Open", icon: MenuIcons.open, onClick: on.onOpen },
     { label: "Open in Bots", icon: MI.live, onClick: on.onOpenPage },
   ];
+  // A RED BOT'S RETRY AND IGNORE (D1699; owner, 2026-12-15: "only add bots
+  // right click Ignore / Retry if it is in that state. If not then we don't
+  // show those options"): the banner above its composer, as rows — Ignore
+  // while it is in `error`, Retry only when the banner would offer it (its
+  // failed task's text known: apps/bots state/stuck-actions `stuckNow`, the
+  // store's events, which the right-click loaded). The presses are the
+  // banner's; a refusal leaves the face red and says why.
+  if (!b.expert && botFailed(b.status)) {
+    rows.push("separator");
+    if (retry) rows.push({ ...STUCK_ROWS.retry, icon: MI.retry, onClick: () => void retryBot(b, retry).catch(refused) });
+    rows.push({ ...STUCK_ROWS.ignore, icon: MI.ignore, onClick: () => void ignoreBot(b).catch(refused) });
+  }
   if (!b.expert && botHasUnread(b)) {
     rows.push("separator", { label: "Mark as read", icon: MI.read, onClick: () => markBotsRead([b.id]) });
   }

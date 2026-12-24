@@ -199,6 +199,8 @@ import ContextMenu from "@platform/ui/ContextMenu";
 import { useUrlVersion } from "@platform/lib/hooks";
 import { TaskContextMenu, primeTaskMenu } from "@apps/claude/ui/Kebab";
 import { AgentProvider } from "@apps/claude/ui/agent-context";
+import { botFailed } from "@platform/lib/bot-status";
+import { loadStuck, stuckKnown, stuckNow } from "@apps/bots/state/stuck-actions";
 import { archiveAllTasks, botRingRows, fromKeyboard, markAllBotsRead, markAllTasksRead, markBotsRead, railDoorRows, railTasksRows } from "@shell/rail-menu-lib";
 import { useBotsAvailable, useBotsMissing } from "@platform/lib/bots-available";
 import type { ScreenPlace } from "@platform/lib/screen-context";
@@ -3345,15 +3347,29 @@ export function ClaudeRail({
             e.stopPropagation();
             hideHint();
             botIntent.forget(b.id);
-            setRailMenu({
-              kind: "bot",
-              id: b.id,
-              x: e.clientX,
-              y: e.clientY,
-              at: e.currentTarget,
-              seq: ++menuSeq.current,
-              kbd: fromKeyboard(e),
-            });
+            const seq = ++menuSeq.current;
+            const at = { kind: "bot" as const, id: b.id, x: e.clientX, y: e.clientY, at: e.currentTarget, seq, kbd: fromKeyboard(e) };
+            // Only off events as new as this row: older ones name an earlier task.
+            const open = () =>
+              setRailMenu({ ...at, news: b.seq, retry: stuckKnown(b.id, b.seq) ? (stuckNow(b.id, b.status)?.retry ?? null) : null });
+            // A RED BOT'S RETRY (D1699) is the banner's: only when its failed
+            // task's text is known, read off the bots store's events — which
+            // nothing may have fed yet off the Bots page. One poll first (a
+            // second at most), so the menu opens whole rather than growing a
+            // row under the pointer; a later right-click wins, and any press,
+            // key or scroll meanwhile means the menu is no longer wanted.
+            if (botFailed(b.status) && !b.expert && !stuckKnown(b.id, b.seq)) {
+              const gone = new AbortController();
+              for (const type of ["pointerdown", "keydown", "wheel", "blur"]) {
+                window.addEventListener(type, () => gone.abort(), { capture: true, signal: gone.signal });
+              }
+              void loadStuck(b.id, b.seq).then(() => {
+                if (menuSeq.current === seq && !gone.signal.aborted) open();
+                gone.abort();
+              });
+              return;
+            }
+            open();
           }}
           onClick={(e) => {
             if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
@@ -3718,7 +3734,9 @@ export function ClaudeRail({
   type RailMenu = { x: number; y: number; at: Element | null; seq: number; kbd: boolean } & (
     | { kind: "task"; seat: RailRow; inList: boolean }
     | { kind: "more"; key: string }
-    | { kind: "bot"; id: string }
+    // `retry`: what its Retry row sends, as known when it opened (D1699),
+    // good only while the bot is still at `news`.
+    | { kind: "bot"; id: string; news: number; retry: string | null }
   );
   /** How wide a task's menu may grow: window A's width (`railCardSize`),
    *  never past the room left of the pointer. Its head ellipsises. */
@@ -3838,7 +3856,7 @@ export function ClaudeRail({
           else pressBotRing(b.id, href);
         },
         onOpenPage: () => void navigateUrl(href),
-      });
+      }, b.seq === railMenu.news ? railMenu.retry : null);
       // THE HEAD: the face's own hover row — its name — and its state.
       const header = (
         <div className="hint-row">
