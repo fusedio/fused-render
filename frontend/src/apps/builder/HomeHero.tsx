@@ -37,8 +37,9 @@ import {
   resolveComposerDefaults,
   type ComposerPicks,
 } from "./composer-defaults-resolve";
-import { navigate, navigateUrl, replaceSearch } from "@platform/lib/router";
+import { navigate, navigateUrl, replaceSearch, urlForFsPath } from "@platform/lib/router";
 import { appLandingUrl } from "@platform/lib/appLanding";
+import { openInNewTab, topWorkspaceHost } from "@platform/lib/workspace-bridge";
 import { ErrorBanner } from "@platform/ui/ErrorBanner";
 import { TroubleCard } from "@platform/ui/TroubleCard";
 import { FixButton } from "@platform/ui/FixButton";
@@ -53,6 +54,23 @@ import { announceTasksChanged } from "@platform/lib/tasksChanged";
 
 // The new app's page with the Claude pane open on the scaffolding turn is
 // `appLandingUrl` (platform/lib/appLanding) — shared with the Migrate buttons.
+
+// THE NEW APP OPENS IN ITS OWN TAB (D1828): in a workspace the chat door
+// alone (`appLandingUrl`'s `_side=claude`) goes to the right panel and left
+// this tab — and the New app window — on "Creating the app…". So, as the
+// Tasks page's Open does (claude-rail `openPlaceAndChat`, which an app may
+// not import): the entry page as a new active tab, then its chat in the side
+// panel on that tab's history step (`joinNextRight`). False outside a
+// workspace: the caller turns the page as before.
+function openAppInTabs(entryHtml: string, chatHref: string | null): boolean {
+  const host = topWorkspaceHost();
+  if (!host || !openInNewTab(urlForFsPath(entryHtml))) return false;
+  if (chatHref) {
+    host.joinNextRight?.();
+    openInNewTab(chatHref);
+  }
+  return true;
+}
 
 // -- Prompt-first creation (the hero composer) --------------------------------
 
@@ -579,6 +597,21 @@ export function HeroComposer({
     requestAnimationFrame(() => nameRef.current?.select());
   };
 
+  // The app is made and open in its own tab (D1828): back to an empty
+  // composer, and the New app window closes.
+  const resetAfterCreate = () => {
+    setPrompt("");
+    setAnnotation(null);
+    setGivenName("");
+    setNameDraft("");
+    applyImages((prev) => {
+      for (const i of prev) if (i.thumb) URL.revokeObjectURL(i.thumb);
+      return [];
+    });
+    setPhase("idle");
+    dialog?.onClose();
+  };
+
   const createNamed = async (name: string, source: "auto" | "heading" | "askName") => {
     const back = source === "askName" ? "askName" : "idle";
     setError(null);
@@ -629,11 +662,17 @@ export function HeroComposer({
       // for the run id, so the pane can attach. A task whose send failed (or
       // is still spawning past the server's wait) lands on the bare page —
       // the row in the app's Tasks tab tells the rest.
-      if (res.task?.run_id) {
-        navigateUrl(
-          appLandingUrl(res.entry_html, res.task.run_id, model, effort, agent),
-          { isDir: false },
-        );
+      const chat = res.task?.run_id
+        ? appLandingUrl(res.entry_html, res.task.run_id, model, effort, agent)
+        : null;
+      // In a workspace this page stays open behind the new tab, so the
+      // composer empties and the window closes (D1828).
+      if (openAppInTabs(res.entry_html, chat)) {
+        if (alive.current) resetAfterCreate();
+        return;
+      }
+      if (chat) {
+        navigateUrl(chat, { isDir: false });
       } else {
         navigate(res.entry_html, { isDir: false });
       }

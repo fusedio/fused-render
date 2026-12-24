@@ -6609,3 +6609,7 @@ Follows D1821.
 Extends D3.
 - **Decision.** `LoopbackHostOnly` wraps the app at every loopback listener: a request or socket whose `Host` is not `127.0.0.1`, `localhost`, `::1` or `*.localhost` gets 421 before any route. `/v1` is exempt (bearer key), and so is a request with no `Host`. The phone listener runs the unwrapped app under its own names.
 - **Why.** DNS rebinding (#3102): a website that re-resolves its name to 127.0.0.1 is same-origin, so it can set `X-Fused` and type into a terminal. Its `Host` still names the website.
+
+## D1828: A new app opens in its own tab, and the New app window closes (2026-12-24)
+- **Decision.** In a workspace, a create from the New app window or Home's Build widget opens the app's entry page as a new active tab, with its building chat in the side panel on the same history step (the Tasks page's Open, `openPlaceAndChat`). The page it came from stays open behind it: the composer empties and the window closes. A create whose task failed stays in the window with its error, as before. Outside a workspace the page turns to the app as before.
+- **Why.** Akshil, 2026-12-21: the folder and its task were made, but the window sat on "Creating the app…" until a reload. The chat door alone (`_side=claude`) goes to the right panel, so the tab never left Apps.
