@@ -241,3 +241,8 @@ def test_make_default(client):
     # Tabs naming no profile stay where they were: `default` does not move.
     assert now["preferred"] == work["id"] and now["default"] == first["default"]
     assert client.post("/api/browser/profiles/bp_000000000000/default", headers=H).status_code == 404
+    # Waiting for the restart: no profile is listed, the default is still named
+    # (the first web tab, made before the restart, opens in it).
+    bp._ENGINE.update(started=True, live=False)
+    now = client.get("/api/browser/profiles").json()
+    assert now["restart"] is True and now["profiles"] == [] and now["preferred"] == work["id"]

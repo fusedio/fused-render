@@ -111,6 +111,14 @@ describe("hostUrlWithWebTab (Browser switched on, D1818)", () => {
     expect(hostStateWithWebTab(null, url)).toBeNull();
     expect(hostUrlWithWebTab(url, ["/bots", browserPageUrl("https://a.com/")])).toBeNull();
   });
+
+  test("in the user's default profile, also while profiles wait for the restart (D1830)", () => {
+    const P = "bp_000000000002";
+    setProfilesStateForTests({ status: "ready", data: { supported: false, restart: true, default: null, preferred: P, profiles: [] } });
+    const next = hostUrlWithWebTab(buildHostUrl(["/home"], 0, null, 1))!;
+    expect(parseHostUrl(next).tabs[1]).toBe(startPageUrl(P));
+    setProfilesStateForTests({});
+  });
 });
 
 describe("samePage", () => {

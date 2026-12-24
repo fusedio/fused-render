@@ -135,7 +135,7 @@ export function ProfileButton({
         }
       />
       <DropdownMenuContent align="end" sideOffset={6} className="browser-profile-menu w-auto min-w-60 max-w-80" aria-label="Profiles">
-        <DropdownMenuItem className="browser-profile-row" aria-label={`Edit profile ${current.name}`} onClick={() => openProfileDialog({ kind: "edit", id: current.id })}>
+        <DropdownMenuItem className="browser-profile-row" aria-label={`Edit profile ${current.name}${current.id === def ? ", default" : ""}`} onClick={() => openProfileDialog({ kind: "edit", id: current.id })}>
           <ProfileAvatar name={current.name} colour={current.colour} size={28} />
           <span className="browser-profile-name">{current.name}</span>
           {current.id === def && <span className="browser-profile-tag">Default</span>}

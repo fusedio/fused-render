@@ -907,12 +907,11 @@ def _sweep_reset_stores(root_cache_path: str) -> None:
 
 def preferred() -> str | None:
     """The profile a new tab naming none opens in: the user's pick while it is
-    live, else the first."""
+    live, else the first. Read only (no reconcile): also asked while profiles
+    wait for the restart."""
     value = prefs.read_prefs().get(PREFERRED_PREF)
-    if valid_id(value) and get(value) is not None:
-        return value
-    row = default_profile()
-    return row["id"] if row else None
+    ids = [r["id"] for r in _live_rows()]
+    return value if value in ids else (ids[0] if ids else None)
 
 
 def set_preferred(profile_id: str) -> None:

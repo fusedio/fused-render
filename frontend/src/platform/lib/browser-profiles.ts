@@ -64,7 +64,7 @@ function wire(): void {
   window.addEventListener("focus", () => void refreshProfiles());
   try {
     channel = typeof BroadcastChannel === "function" ? new BroadcastChannel(CHANNEL) : null;
-    if (channel) channel.onmessage = () => void refreshProfiles();
+    if (channel) channel.onmessage = () => void readAgain();
   } catch {
     channel = null;
   }
@@ -96,6 +96,13 @@ export function refreshProfiles(): Promise<void> {
       inFlight = null;
     });
   return inFlight;
+}
+
+/** Read after a change, here or in another document: a read already out may
+ *  have left before it, so that one's answer does not do. */
+async function readAgain(): Promise<void> {
+  if (inFlight) await inFlight;
+  await refreshProfiles();
 }
 
 /** The store as it is now (read first on the first call). */
@@ -214,9 +221,7 @@ export async function profilesChanged(): Promise<void> {
 
 /** After a change: this document reads again, and every other is told. */
 async function changed(): Promise<void> {
-  // A read already out may have left before the change: not that one's answer.
-  if (inFlight) await inFlight;
-  await refreshProfiles();
+  await readAgain();
   try {
     channel?.postMessage("changed");
   } catch {
@@ -238,8 +243,10 @@ export async function editProfile(id: string, body: { name?: string; colour?: st
 
 /** Make `id` the default for new tabs (D1830); every document reads again. */
 export async function makeDefaultProfile(id: string): Promise<void> {
-  await setDefaultBrowserProfile(id);
+  const { preferred } = await setDefaultBrowserProfile(id);
   await changed();
+  // The server took it, but the read after it failed: its answer stands.
+  if (state.data && state.data.preferred !== preferred) set({ data: { ...state.data, preferred } });
 }
 
 export async function removeProfile(id: string): Promise<void> {

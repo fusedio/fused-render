@@ -101,7 +101,7 @@ def api_browser_profiles():
     return {"supported": on and not restart and _engine_supports_profiles(),
             "restart": restart,
             "default": default,
-            "preferred": profiles.preferred() if default else None,
+            "preferred": profiles.preferred() if on else None,
             "profiles": [_public(r) for r in rows]}
 
 
