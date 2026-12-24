@@ -1358,15 +1358,17 @@ def _cancel_requested(job: str) -> bool:
     return _cancel_state(job) is True
 
 
-def _kept_install(runner: registry.Runner, worker: Worker, *, announce: bool) -> str | None:
+def _kept_install(runner: registry.Runner, worker: Worker, *, announce: bool = False,
+                  any_age: bool = False) -> str | None:
     """The engine's previous install, when its update failed and left it whole.
 
-    `announce` is for the attempt that failed. Later loads inside the retry
-    window use the old install without raising the same row again.
+    `announce` is for a failure nobody has been told about. Later loads, and
+    later tries that fail the same way, use the old install without raising the
+    same row again.
     """
     from fused_render import envinstall
 
-    python = envinstall.kept_python(runner.folder)
+    python = envinstall.kept_python(runner.folder, any_age=any_age)
     if python is None:
         return None
     error = str((envinstall.last_failure(runner.folder) or {}).get("error") or "")
@@ -1410,9 +1412,13 @@ def _ensure_venv(runner: registry.Runner, worker: Worker, job: str) -> str:
     _refuse_if_quitting()
     if envinstall.is_installed(runner.folder):
         return envinstall.venv_python_for(runner.folder)
-    kept = _kept_install(runner, worker, announce=False)
+    # The hourly retry changes the packages in place, so not under a live worker.
+    in_use = any(w is not worker and w.runner_code == runner.code and w.kept_install_error
+                 and _alive(w) for w in list(_workers.values()))
+    kept = _kept_install(runner, worker, any_age=in_use)
     if kept is not None:
         return kept
+    told = (envinstall.last_failure(runner.folder) or {}).get("error")
     refusal = envinstall.recent_refusal(runner.folder)
     if refusal is not None:
         raise SupervisorError(refusal)
@@ -1466,7 +1472,8 @@ def _ensure_venv(runner: registry.Runner, worker: Worker, job: str) -> str:
                 if record.get("done"):
                     still_running = False
                     if record.get("error"):
-                        kept = _kept_install(runner, worker, announce=True)
+                        kept = _kept_install(runner, worker, any_age=True,
+                                             announce=str(record["error"]) != told)
                         if kept is not None:
                             _report(job, done=None, total=None, unit="")
                             return kept

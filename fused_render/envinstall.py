@@ -1021,19 +1021,26 @@ def last_failure(project_dir: str) -> dict | None:
 
     if not script_python_ready():
         return None
+    record = _failure_on_file(project_dir)
+    if record is None or record["age"] < 0 or record.get("wanted") != worker.wanted_digest(project_dir):
+        return None
+    return record
+
+
+def _failure_on_file(project_dir: str) -> dict | None:
+    """The last failed sync of this folder, whatever it was asked for."""
+    from fused_render import _env_install_worker as worker
+
     path = os.path.join(progress_dir(venv_key_for(project_dir)), worker._FAILURE_NAME)
     try:
         with open(path, encoding="utf-8") as f:
             record = json.load(f)
-        age = time.time() - float(record["ts"])
+        return {**record, "age": time.time() - float(record["ts"])}
     except (OSError, ValueError, KeyError, TypeError):
         return None
-    if age < 0 or record.get("wanted") != worker.wanted_digest(project_dir):
-        return None
-    return {**record, "age": age}
 
 
-def kept_python(project_dir: str) -> str | None:
+def kept_python(project_dir: str, *, any_age: bool = False) -> str | None:
     """The interpreter of an install whose UPDATE failed, or None (D1824).
 
     `is_installed` stays False for it: it does not match its declaration. This is
@@ -1047,11 +1054,16 @@ def kept_python(project_dir: str) -> str | None:
     interpreter still runs; and every distribution declared today is there, at
     whatever version. A missing one would be an ImportError in place of the real
     reason.
+
+    `any_age` is for a caller that will not retry now whatever the clock says:
+    the retry has just failed (a permanent verdict is answered from its record,
+    which stays as old as the day it was reached), or a worker is running from
+    this very install.
     """
     from fused_render import _env_install_worker as worker, projectenv
 
     failure = last_failure(project_dir)
-    if failure is None or not failure.get("kept") or failure["age"] > _KEPT_RETRY_S:
+    if failure is None or not failure.get("kept") or (failure["age"] > _KEPT_RETRY_S and not any_age):
         return None
     venv_dir = venv_dir_for(project_dir)
     if os.path.exists(os.path.join(venv_dir, worker._SYNCING_NAME)):
@@ -1067,7 +1079,8 @@ def kept_python(project_dir: str) -> str | None:
             for d in metadata.distributions(path=[site])}
     wants = {projectenv._normalize_dist(re.split(r"[\s\[<>=!~;@(]", r.strip(), maxsplit=1)[0])
              for r in projectenv.applicable_dependencies_of(project_dir)}
-    if not wants <= have or _venv_runs(venv_dir) is not True:
+    # None is a probe that timed out on a busy machine: `is_installed` runs that too.
+    if not wants <= have or _venv_runs(venv_dir) is False:
         return None
     return _venv_python(venv_dir)
 
@@ -1529,6 +1542,12 @@ def _permanent_failure(key: str, project_dir: str) -> dict | None:
     if not record or not record.get("done") or not record.get("platform_incompatible"):
         return None
     if record.get("manifest_digest") != projectenv.state_digest(project_dir):
+        return None
+    # A release can fix this with a corrected `uv.lock` alone (D1824).
+    from fused_render import _env_install_worker as worker
+
+    failed = _failure_on_file(project_dir)
+    if failed and failed.get("wanted") != worker.wanted_digest(project_dir):
         return None
     return record
 

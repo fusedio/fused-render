@@ -205,6 +205,81 @@ def test_the_update_is_retried_after_the_window(tmp_path, monkeypatch):
     assert envinstall.kept_python(folder) is None
 
 
+_REFUSAL = ("error: Distribution `mlx==0.33.0 @ registry+https://pypi.org/simple` can't be "
+            "installed because it is marked as `--no-build` but has no binary distribution")
+
+
+def _poisoned(tmp_path, monkeypatch) -> str:
+    """An engine whose update can never install on this OS, hours ago."""
+    monkeypatch.setattr(worker, "_incompatible_platform_name", lambda *a: "Windows")
+    folder = _declare(tmp_path / "engine", "mlx")
+    _fake_install(folder, "mlx")
+    _declare(tmp_path / "engine", "mlx>=0.33")
+    (Path(folder) / "uv.lock").write_text("broken\n")
+    with pytest.raises(RuntimeError):
+        _sync(folder, monkeypatch, _fail(_REFUSAL))
+    monkeypatch.setattr(envinstall, "_KEPT_RETRY_S", -1)
+    monkeypatch.setattr(envinstall, "_NO_WHEEL_RETRY_S", -1)
+    return folder
+
+
+def test_an_update_that_can_never_install_keeps_the_old_one_after_the_window(tmp_path, monkeypatch):
+    """`start()` answers a permanent verdict from its record, so no new failure is
+    written: judged by age alone the old install was refused for good."""
+    folder = _poisoned(tmp_path, monkeypatch)
+    monkeypatch.setattr(envinstall, "_spawn", lambda *a, **k: pytest.fail("a permanent verdict was retried"))
+    for _ in range(2):
+        python, w = _load(folder)
+        assert python == envinstall.venv_python_for(folder) and "mlx" in w.kept_install_error
+
+
+def test_a_corrected_lock_is_tried_even_after_a_permanent_verdict(tmp_path, monkeypatch):
+    folder = _poisoned(tmp_path, monkeypatch)
+    key = envinstall.venv_key_for(folder)
+    assert envinstall._permanent_failure(key, folder)
+    (Path(folder) / "uv.lock").write_text("fixed\n")
+    assert envinstall._permanent_failure(key, folder) is None
+
+
+def test_no_retry_under_a_worker_running_from_the_old_install(tmp_path, monkeypatch):
+    folder = _declare(tmp_path / "engine", "a")
+    _fake_install(folder, "a")
+    _declare(tmp_path / "engine", "a>=2")
+    with pytest.raises(RuntimeError):
+        _sync(folder, monkeypatch, _fail())
+    monkeypatch.setattr(envinstall, "_KEPT_RETRY_S", -1)
+    live = supervisor.Worker(model="m0", capability="c0", runner_code="test-engine")
+    live.kept_install_error = "no network"
+    monkeypatch.setitem(supervisor._workers, "c0", live)
+    monkeypatch.setattr(supervisor, "_alive", lambda w: w is live)
+    monkeypatch.setattr(envinstall, "start", lambda *a, **k: pytest.fail("synced under a live worker"))
+    assert _load(folder)[0] == envinstall.venv_python_for(folder)
+
+
+def test_the_same_failure_is_said_once(tmp_path, monkeypatch):
+    folder = _declare(tmp_path / "engine", "a")
+    _fake_install(folder, "a")
+    _declare(tmp_path / "engine", "a>=2")
+    monkeypatch.setattr(envinstall, "_KEPT_RETRY_S", -1)
+    monkeypatch.setattr(envinstall, "_venv_runs", lambda venv: True)
+    key, said, error = envinstall.venv_key_for(folder), [], ["no network"]
+
+    def start(*a, **k):
+        with pytest.raises(RuntimeError):
+            _sync(folder, monkeypatch, _fail(error[0]))
+        return {"key": key, "claimed": True}
+
+    monkeypatch.setattr(envinstall, "start", start)
+    monkeypatch.setattr(supervisor, "_report",
+                        lambda job, **k: said.append(k["message"]) if "title" in k else None)
+    _load(folder)
+    _load(folder)
+    assert len(said) == 1
+    error[0] = "disk full"
+    _load(folder)
+    assert len(said) == 2 and "disk full" in said[1]
+
+
 def test_with_no_old_install_a_missing_wheel_is_not_retried_on_every_call(tmp_path, monkeypatch):
     refusal = ("error: Distribution `mlx==0.33.0 @ registry+https://pypi.org/simple` can't be "
                "installed because it is marked as `--no-build` but has no binary distribution")
