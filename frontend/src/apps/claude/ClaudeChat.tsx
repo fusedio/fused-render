@@ -2569,7 +2569,8 @@ function ChatBody(props: ChatBodyProps) {
   const recSnap = useSyncExternalStore(recorder.subscribe, recorder.snapshot, recorder.snapshot);
   const walkLive = recSnap.state !== "off";
   // Another walkthrough, or another conversation, is past the last one's
-  // failure. ("" → id is this conversation getting its id, not a switch.)
+  // failure. ("" → id is this conversation getting its id, not a switch; opening
+  // another from the landing says so itself, `leaveForSession`.)
   const walkChat = useRef({ sid: state.sessionId, file, live: false });
   useLayoutEffect(() => {
     const was = walkChat.current;
@@ -5626,6 +5627,8 @@ function ChatBody(props: ChatBodyProps) {
     resetCardPolicy(cardPolicy);
     // The page notes first, while the store still names the chat being left.
     leaveNotes();
+    walkGen.current.now += 1;
+    setWalkFailed(null);
     setEntered(true);
     // Same rule as Back: a hand-back belongs to the conversation it was typed
     // in, and this is a different one — and so do the queued chips, which sit
