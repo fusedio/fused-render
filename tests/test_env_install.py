@@ -855,6 +855,15 @@ def test_start_says_whether_THIS_CALL_claimed_the_install(
 # (`projectenv.state_digest`).
 
 
+def _file_failure(proj):
+    """What the worker files beside a terminal verdict (D1824)."""
+    from fused_render import _env_install_worker as worker
+
+    worker._write_failure(envinstall.progress_dir(envinstall.venv_key_for(proj)), {
+        "wanted": worker.wanted_digest(proj), "kept": False, "error": "x",
+        "ts": time.time(), "no_wheel": True})
+
+
 @requires_fused
 def test_a_permanently_incompatible_install_is_not_retried_on_the_same_manifest(
     tmp_path, monkeypatch
@@ -879,6 +888,7 @@ def test_a_permanently_incompatible_install_is_not_retried_on_the_same_manifest(
         "manifest_digest": projectenv.state_digest(proj),
     }
     envinstall._write(key, poisoned)
+    _file_failure(proj)
 
     def never(*a, **kw):
         raise AssertionError("a poisoned key must not spawn attempt N+1")
@@ -976,6 +986,7 @@ def test_a_declarative_allow_build_does_not_bypass_the_poison_record(tmp_path, m
         "manifest_digest": projectenv.state_digest(proj),
     }
     envinstall._write(key, poisoned)
+    _file_failure(proj)
 
     def never(*a, **kw):
         raise AssertionError(

@@ -1412,9 +1412,10 @@ def _ensure_venv(runner: registry.Runner, worker: Worker, job: str) -> str:
     _refuse_if_quitting()
     if envinstall.is_installed(runner.folder):
         return envinstall.venv_python_for(runner.folder)
-    # The hourly retry changes the packages in place, so not under a live worker.
+    # The hourly retry changes the packages in place, so not under a live worker,
+    # nor one that has picked the old install and is about to start.
     in_use = any(w is not worker and w.runner_code == runner.code and w.kept_install_error
-                 and _alive(w) for w in list(_workers.values()))
+                 and (w.proc is None or _alive(w)) for w in list(_workers.values()))
     kept = _kept_install(runner, worker, any_age=in_use)
     if kept is not None:
         return kept

@@ -1543,11 +1543,12 @@ def _permanent_failure(key: str, project_dir: str) -> dict | None:
         return None
     if record.get("manifest_digest") != projectenv.state_digest(project_dir):
         return None
-    # A release can fix this with a corrected `uv.lock` alone (D1824).
+    # A release can fix this with a corrected `uv.lock` alone (D1824). A verdict
+    # with no failure on file is an older app's: tried once more, which files one.
     from fused_render import _env_install_worker as worker
 
     failed = _failure_on_file(project_dir)
-    if failed and failed.get("wanted") != worker.wanted_digest(project_dir):
+    if failed is None or failed.get("wanted") != worker.wanted_digest(project_dir):
         return None
     return record
 
