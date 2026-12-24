@@ -240,6 +240,46 @@ def _require_fused(x_fused: str | None, path: str | None = None) -> JSONResponse
     return None
 
 
+def loopback_host(host: str) -> bool:
+    """Does a `Host` header name this machine's loopback? Never ours otherwise:
+    a website that re-resolves its own name to 127.0.0.1 (DNS rebinding) reaches
+    this server same-origin, but the browser still sends the website's name."""
+    try:
+        name = (urlsplit("//" + host).hostname or "").rstrip(".")
+    except ValueError:
+        return False
+    return name in ("127.0.0.1", "localhost", "::1") or name.endswith(".localhost")
+
+
+class LoopbackHostOnly:
+    """What every loopback listener serves instead of the bare app (D1827): a
+    request or socket addressed to any other name is refused before a route sees
+    it. `X-Fused` cannot stop a rebound page, which is same-origin and can set
+    it. Wrapped at the listener and not `add_middleware`d: the phone listener
+    runs the same app under names of its own, which it checks itself (lan.py).
+
+    No Host at all passes: a browser always sends one. So does `/v1`, whose
+    bearer key a page cannot know and which containers reach by another name."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        kind = scope["type"]
+        if kind in ("http", "websocket") and not csrf_exempt(scope["path"]):
+            hosts = [v.decode("latin-1") for k, v in scope["headers"] if k == b"host"]
+            if not all(loopback_host(h) for h in hosts):
+                logger.warning("refused a %s addressed to %r", kind, hosts)
+                if kind == "websocket":
+                    await receive()
+                    await send({"type": "websocket.close", "code": 1008})
+                else:
+                    await _error("this server answers only to localhost and 127.0.0.1",
+                                 status=421)(scope, receive, send)
+                return
+        await self.app(scope, receive, send)
+
+
 def ws_origin_ok(ws) -> bool:
     # `_require_fused`'s guard for a WebSocket. A socket has NO CORS preflight:
     # any website the user visits can `new WebSocket("ws://127.0.0.1:<port>/…")`
@@ -259,8 +299,7 @@ def ws_origin_ok(ws) -> bool:
     host = ws.headers.get("host")
     if not origin or not host:
         return False
-    hostname = urlsplit("//" + host).hostname or ""
-    if hostname not in ("127.0.0.1", "localhost", "::1") and not hostname.endswith(".localhost"):
+    if not loopback_host(host):
         return False
     scheme = "https" if ws.url.scheme == "wss" else "http"
     return origin.lower() == f"{scheme}://{host}".lower()

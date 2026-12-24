@@ -280,6 +280,7 @@ def _run_serve(args: argparse.Namespace) -> None:
     # Publish the real bound origin so runPython children (e.g. the zarr_aoi
     # tile daemon) read store bytes from THIS port, not the branch default.
     from fused_render.server import export_app_env, set_server_origin_env, write_server_json
+    from fused_render.server.common import LoopbackHostOnly
     set_server_origin_env(port, host=_HOST)
     # Same lifecycle point, same reason: templates read the shell dirs + the
     # read-only mount list from the env (they can't import fused_render).
@@ -308,7 +309,7 @@ def _run_serve(args: argparse.Namespace) -> None:
     # permessage-deflate would compress multi-MB replies ON the event loop for
     # zero gain over loopback, so it is off.
     server = uvicorn.Server(uvicorn.Config(
-        app, host=_HOST, port=port, log_config=uvicorn_log_config(),
+        LoopbackHostOnly(app), host=_HOST, port=port, log_config=uvicorn_log_config(),
         ws_per_message_deflate=False, **uvicorn_fast_kwargs()))
     app.state.uvicorn_server = server
     # Local-network sharing of ~/Fused/local (lan.py): a second listener the
@@ -432,6 +433,7 @@ def _run_open(args: argparse.Namespace) -> None:
 
     from fused_render._view_url_codec import embed_url
     from fused_render.server import create_app, export_app_env, set_server_origin_env
+    from fused_render.server.common import LoopbackHostOnly
 
     setup_logging()
 
@@ -463,7 +465,7 @@ def _run_open(args: argparse.Namespace) -> None:
 
         threading.Thread(target=_open_when_ready, daemon=True, name="fused-open-browser").start()
 
-    server = uvicorn.Server(uvicorn.Config(app, host=_HOST, port=port,
+    server = uvicorn.Server(uvicorn.Config(LoopbackHostOnly(app), host=_HOST, port=port,
                                            ws_per_message_deflate=False))
     app.state.uvicorn_server = server
     server.run()

@@ -45,6 +45,7 @@ storage was only ever presented as a local mount (D102), and that feature was la
 
 ## D3: No security in v1 beyond binding 127.0.0.1 (undated)
 Supersedes D4.
+Amended by D1827.
 - **Decision.** v1 has no security layer; the only freebie kept is binding to 127.0.0.1. Token auth, Origin/Host checks and sandboxed iframes are documented follow-ups (SPEC §9 keeps the threat note).
 - **Why.** Owner: "forget about security, make it as simple as possible; all things are follow-ups".
 
@@ -6603,3 +6604,8 @@ Follows D1821.
 ## D1825: A dictation whose words never came says so above its box, with Retry on the same recording (2026-12-23)
 - **Decision.** Every composer's mic (chat, new-task card, Bots page and card) runs one flow, `useDictation`, and a failed transcription is its state (`failed`), drawn by `VoiceFailedBanner` (the D1668 strip) directly above that box: one plain line, Retry, Dismiss, the server's error on the hint and in the notification list. Retry reads the recording already on disk. It clears on success, a new take, Dismiss, or another chat. A spoken walkthrough's failure uses the same strip; its marks stay, and Retry fills the empty ones and puts the intro in the box, sending nothing.
 - **Why.** On macOS 14 the speech engine could not install. A bot's floating card stopped its spinner and said nothing: it wrote to a banner only the Bots page draws. Walkthroughs only logged. The words were lost though the recording was kept.
+
+## D1827: The loopback server answers only to loopback names (2026-12-24)
+Extends D3.
+- **Decision.** `LoopbackHostOnly` wraps the app at every loopback listener: a request or socket whose `Host` is not `127.0.0.1`, `localhost`, `::1` or `*.localhost` gets 421 before any route. `/v1` is exempt (bearer key), and so is a request with no `Host`. The phone listener runs the unwrapped app under its own names.
+- **Why.** DNS rebinding (#3102): a website that re-resolves its name to 127.0.0.1 is same-origin, so it can set `X-Fused` and type into a terminal. Its `Host` still names the website.
