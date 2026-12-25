@@ -1089,6 +1089,11 @@ export const fixWithClaude = (env: WorkbenchEnv, name: string) =>
 export const getAccessToken = (env: WorkbenchEnv) =>
   getJson<{ access_token: string }>(`/api/canvases/token?env=${env}`, GUARD);
 
+export async function getSavedCanvas(env: WorkbenchEnv, name: string): Promise<string | null> {
+  const res = await fetch(`/api/canvases/saved?env=${env}&name=${encodeURIComponent(name)}`, GUARD);
+  return res.ok ? res.text() : null;
+}
+
 /** The D632 result frame `/api/ai` closes a text completion with. */
 export interface AiTextResult {
   text: string;
