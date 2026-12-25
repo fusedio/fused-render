@@ -109,10 +109,16 @@ jobs:
         id: suite
         if: ${{ !cancelled() && steps.install-dev.outcome == 'success' }}
         timeout-minutes: 30
-        run: python -m pytest tests/ -q
+        # The wheel build above leaves its copy of skills/ in fused_render/skills
+        # (gitignored, hatch_build.py). test.yml's runs never have that copy, and
+        # tests/test_git_posix_spawn.py sweeps the package, so it would fail on
+        # a build leftover: a false upstream-deps issue.
+        run: |
+          rm -rf fused_render/skills
+          python -m pytest tests/ -q
 
       - name: Open or update the upstream-deps issue
-        if: failure()
+        if: failure() && github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -159,4 +165,80 @@ jobs:
           else
             gh issue create --label upstream-deps \
               --title "Upstream dependency release breaks fused-render" --body-file "$body"
+          fi
+
+  # The install Windows users are told to run, and Mac users may: the wheel with
+  # [cli] at the newest versions, booted. A break that only a Windows or Mac
+  # wheel has passes the Linux job above.
+  # One job at a time, after `latest`: each reporting step looks for the open
+  # upstream-deps issue before creating one, so running them in parallel could
+  # open up to three duplicates on a night when everything breaks.
+  user-install:
+    needs: latest
+    if: ${{ !cancelled() }}
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        os: [windows-latest, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: astral-sh/setup-uv@v9.0.0
+        with:
+          version: "0.14.0"
+          enable-cache: false
+
+      - name: Install the wheel the way the README says
+        run: |
+          set -euo pipefail
+          uv build --wheel
+          uv tool install --python 3.12 "$(ls dist/*.whl)[cli]"
+
+      - name: Boot it and hit it for real
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          bin="$(uv tool dir --bin)"
+          "$bin/fused-render" serve --port 8783 --no-browser > serve.log 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          for _ in $(seq 1 60); do
+            if curl -sf "http://127.0.0.1:8783/api/config" >/dev/null; then
+              echo "The installed app served a real request."
+              exit 0
+            fi
+            sleep 1
+          done
+          cat serve.log
+          echo "::error::server never answered /api/config"
+          exit 1
+
+      - name: Open or update the upstream-deps issue
+        if: failure() && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          body="A fresh \`fused-render[cli]\` install at today's newest versions failed to install or start on ${{ matrix.os }}: $RUN_URL"
+          gh label create upstream-deps --color B60205 \
+            --description "A new upstream release breaks fused-render (latest-deps.yml)" 2>/dev/null || true
+          num="$(gh issue list --label upstream-deps --state open --limit 1 --json number --jq '.[0].number // empty')"
+          if [ -n "$num" ]; then
+            gh issue comment "$num" --body "$body"
+          else
+            gh issue create --label upstream-deps \
+              --title "Upstream dependency release breaks fused-render" --body "$body"
           fi
