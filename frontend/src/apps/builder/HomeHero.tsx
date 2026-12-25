@@ -39,6 +39,7 @@ import {
 } from "./composer-defaults-resolve";
 import { navigate, navigateUrl, replaceSearch } from "@platform/lib/router";
 import { appLandingUrl } from "@platform/lib/appLanding";
+import { openFileInWorkspaceTab } from "@platform/lib/workspace-bridge";
 import { ErrorBanner } from "@platform/ui/ErrorBanner";
 import { TroubleCard } from "@platform/ui/TroubleCard";
 import { FixButton } from "@platform/ui/FixButton";
@@ -629,14 +630,29 @@ export function HeroComposer({
       // for the run id, so the pane can attach. A task whose send failed (or
       // is still spawning past the server's wait) lands on the bare page —
       // the row in the app's Tasks tab tells the rest.
-      if (res.task?.run_id) {
-        navigateUrl(
-          appLandingUrl(res.entry_html, res.task.run_id, model, effort, agent),
-          { isDir: false },
-        );
-      } else {
-        navigate(res.entry_html, { isDir: false });
+      const landing = res.task?.run_id
+        ? appLandingUrl(res.entry_html, res.task.run_id, model, effort, agent)
+        : null;
+      // IN A WORKSPACE THIS PAGE STAYS WHERE IT IS (D1585) and a chat door
+      // opens only the panel (WS-15): the landing hop alone would leave this
+      // composer on "Creating the app…" with no app page opened. So the app
+      // opens as its own tab, the run's chat goes to the panel, and the
+      // composer — still mounted here — is emptied and the dialog closed.
+      if (openFileInWorkspaceTab(res.entry_html)) {
+        if (landing) void navigateUrl(landing, { isDir: false });
+        if (alive.current) {
+          for (const i of imagesRef.current) if (i.thumb) URL.revokeObjectURL(i.thumb);
+          applyImages(() => []);
+          setPrompt("");
+          setAnnotation(null);
+          setGivenName("");
+          setPhase("idle");
+          dialog?.onClose();
+        }
+        return;
       }
+      if (landing) navigateUrl(landing, { isDir: false });
+      else navigate(res.entry_html, { isDir: false });
     } catch (e) {
       if (alive.current) {
         if (source === "heading" && (e as { status?: number }).status === 409) {
