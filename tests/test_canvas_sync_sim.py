@@ -52,6 +52,7 @@ def sim(harness, monkeypatch):  # noqa: F811 — the imported fixture
     procs = SimProcs()
     agent = FakeAgent()
     monkeypatch.setattr(canvases_mod, "subprocess", procs)
+    monkeypatch.setattr(canvases_mod, "_fused_api", procs.api)
     monkeypatch.setattr(canvases_mod, "fused_cli",
                         lambda: FusedCli(command=["SIMFUSED"], external=False))
     monkeypatch.setattr(canvases_mod._SyncManager, "_run", lambda self: None)
