@@ -349,3 +349,72 @@ describe("planExchanges: answers that ended a run before a task wake", () => {
     expect(p.fold).toBeNull();
   });
 });
+
+describe("planExchanges: wake breaks", () => {
+  const wk = (source: string, ts?: number, over: Record<string, unknown> = {}): Segment =>
+    ({ kind: "notice", text: "woke", wake: true, source, ...(ts ? { ts } : {}), ...over }) as unknown as Segment;
+  const brk = (m: Map<string, TurnPlan>, key: string) => at(m, key).wakeBreaks;
+
+  test("settled: answer, task wake, reply: one break at the reply, with source and ts", () => {
+    const segs = [text("first answer"), wk("task", 1000), text("later reply")];
+    const m = plan([user("u"), reply("a1", segs)]);
+    expect(brk(m, "a1")).toEqual([{ at: 2, source: "task", ts: 1000 }]);
+  });
+  test("a wake with no text after it draws no break", () => {
+    const m = plan([user("u"), reply("a1", [text("answer"), wk("task", 1000), tool("t")])]);
+    expect(brk(m, "a1")).toBeUndefined();
+  });
+  test("peer and scheduled wakes carry their source", () => {
+    const peer = plan([user("u"), reply("a1", [text("a"), wk("peer", 5), text("b")])]);
+    expect(brk(peer, "a1")?.[0]).toMatchObject({ at: 2, source: "peer" });
+    const sched = plan([user("u"), reply("a1", [text("a"), wk("wake", 5), text("b")])]);
+    expect(brk(sched, "a1")?.[0]).toMatchObject({ at: 2, source: "wake" });
+  });
+  test("ts falls back to the anchored segment's clock", () => {
+    const later = { ...(text("b") as object), ts: 77 } as unknown as Segment;
+    const m = plan([user("u"), reply("a1", [text("a"), wk("task"), later])]);
+    expect(brk(m, "a1")).toEqual([{ at: 2, source: "task", ts: 77 }]);
+  });
+  test("the anchor skips segments the fold hides", () => {
+    const segs = [text("a"), wk("task", 9), tool("x"), think(), text("final")];
+    const m = plan([user("u"), reply("a1", segs)]);
+    expect(brk(m, "a1")).toEqual([{ at: 4, source: "task", ts: 9 }]);
+  });
+  test("a wake notice that droppedNoticeIndexes drops still produces the break", () => {
+    const segs = [agent("g"), text("a"), wk("task", 3, { tool_use_id: "g" }), text("b")];
+    const m = plan([user("u"), reply("a1", segs)]);
+    expect(at(m, "a1").dropped).toEqual([2]);
+    expect(brk(m, "a1")).toEqual([{ at: 3, source: "task", ts: 3 }]);
+  });
+  test("live: the break sits before the notice", () => {
+    const segs = [text("a"), wk("task", 4), text("b")];
+    const m = plan([user("u"), reply("a1", segs, { streaming: true })], { running: true });
+    expect(brk(m, "a1")).toEqual([{ at: 1, source: "task", ts: 4 }]);
+  });
+  test("live: a notice inside the live tail run anchors at the run's start", () => {
+    const segs = [text("a"), tool("x"), wk("task", 4), text("b"), tool("y"), tool("z")];
+    const m = plan([user("u"), reply("a1", segs, { streaming: true })], { running: true });
+    expect(at(m, "a1").liveFrom).toBe(4);
+    expect(brk(m, "a1")).toEqual([{ at: 2, source: "task", ts: 4 }]);
+  });
+  test("the reply text can be in the next turn", () => {
+    const m = plan([user("u"), reply("a1", [text("a"), wk("task", 8)]), reply("a2", [tool("t"), text("later")])]);
+    expect(brk(m, "a1")).toBeUndefined();
+    expect(brk(m, "a2")).toEqual([{ at: 1, source: "task", ts: 8 }]);
+  });
+  test("two wakes with their own replies: two breaks", () => {
+    const segs = [text("a"), wk("task", 1), text("b"), wk("peer", 2), text("c")];
+    const m = plan([user("u"), reply("a1", segs)]);
+    expect(brk(m, "a1")).toEqual([
+      { at: 2, source: "task", ts: 1 },
+      { at: 4, source: "peer", ts: 2 },
+    ]);
+  });
+  test("an exchange with no wake has none, and equal plans stay reference-stable", () => {
+    const turns = [user("u"), reply("a1", [text("a"), wk("task", 1), text("b")])];
+    const first = plan(turns);
+    const again = planExchanges(turns, { open: none, running: false, worked: new Map(), prev: first });
+    expect(again.get("a1")).toBe(first.get("a1"));
+    expect(brk(plan([user("u"), reply("a1", [text("a")])]), "a1")).toBeUndefined();
+  });
+});
