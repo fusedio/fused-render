@@ -1418,8 +1418,8 @@ export const Transcript = memo(function Transcript({
     if (!el) return;
     const dest = () => {
       const target = find();
-      // Gone for a frame (mid-replace): hold where the scroll is.
-      if (!target || !target.isConnected) return wrap.scrollTop;
+      // Gone for a frame (mid-replace): null holds the scroll where it is.
+      if (!target || !target.isConnected) return null;
       const top = target.getBoundingClientRect().top - wrap.getBoundingClientRect().top + wrap.scrollTop;
       return Math.max(0, Math.min(top - MSG_LAND_PX, max()));
     };
