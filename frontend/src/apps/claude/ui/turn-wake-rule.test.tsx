@@ -60,6 +60,20 @@ describe("Turn wake rule", () => {
     expect(out).toContain('data-wake-key="a1:1"');
     expect(out).toContain('data-wake-key="a1:3"');
   });
+  test("a break that is the turn's first drawn thing carries data-wake-lead, one after content does not", () => {
+    const lead = renderToStaticMarkup(
+      createElement(SegmentView, { segments: segs.slice(2), plan: { wakeBreaks: [{ id: "a1:1", at: 0, source: "task" }] } as never } as never),
+    );
+    expect(lead).toContain('data-wake-lead="1"');
+    const after = renderToStaticMarkup(
+      createElement(SegmentView, { segments: segs, plan: { wakeBreaks: [{ id: "a1:1", at: 2, source: "task" }] } as never } as never),
+    );
+    expect(after).not.toContain("data-wake-lead");
+    const chosen = renderToStaticMarkup(
+      withNew("a1:1", createElement(SegmentView, { segments: segs.slice(2), plan: { wakeBreaks: [{ id: "a1:1", at: 0, source: "task" }] } as never } as never)),
+    );
+    expect(chosen).toMatch(/chat-newrule[^>]*data-wake-lead="1"/);
+  });
   test("no wake, no rule", () => {
     const out = render({ role: "assistant", key: "a1", text: "", segments: [segs[0]!] } as TurnT);
     expect(out).not.toContain("chat-wakerule");

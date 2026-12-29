@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { downShown, downToMsg, landingSide, markWakeSeen, sideOf, unseenWake, upShown, wakeBeatsTarget } from "./jumpTarget";
+import { downShown, downToMsg, extraWakeCount, landingSide, markWakeSeen, sideOf, unseenWake, upShown, wakeBeatsTarget } from "./jumpTarget";
 
 const port = (scrollTop: number) => ({ clientHeight: 500, scrollHeight: 3000, scrollTop });
 
@@ -88,5 +88,27 @@ describe("wake rules: which later reply the pill lands on", () => {
     expect(wakeBeatsTarget(800, 1200)).toBe(false);
     expect(wakeBeatsTarget(null, 1200)).toBe(true);
     expect(wakeBeatsTarget(1500, 1200)).toBe(true);
+  });
+});
+
+describe("extraWakeCount: wake replies the turn count cannot see", () => {
+  const H = 500;
+  const rule = (key: string, top: number, o: { lead?: boolean; turn?: number } = {}) => ({ key, top, bottom: top + 20, ...o });
+  const none = new Set<number>();
+
+  test("one unread turn [answer, wake, later reply]: the turn counts 1, the wake adds 1", () => {
+    const turnBased = 1;
+    expect(turnBased + extraWakeCount([rule("a:1", 900, { turn: 0 })], new Set(), H, new Set([0]))).toBe(2);
+  });
+  test("a wake that starts an unread turn is that turn, so it adds 0", () => {
+    expect(extraWakeCount([rule("a:0", 900, { lead: true, turn: 0 })], new Set(), H, new Set([0]))).toBe(0);
+  });
+  test("a lead wake in a turn the turn count did not take adds 1", () => {
+    expect(extraWakeCount([rule("a:0", 900, { lead: true, turn: 0 })], new Set(), H, none)).toBe(1);
+    expect(extraWakeCount([rule("a:0", 900, { lead: true, turn: 1 })], new Set(), H, new Set([0]))).toBe(1);
+  });
+  test("seen rules and rules at or above the view add 0", () => {
+    expect(extraWakeCount([rule("a:1", 900)], new Set(["a:1"]), H, none)).toBe(0);
+    expect(extraWakeCount([rule("a:1", -900), rule("b:1", 200)], new Set(), H, none)).toBe(0);
   });
 });

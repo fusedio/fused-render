@@ -50,6 +50,11 @@ export interface WakeRuleBox {
   key: string;
   top: number;
   bottom: number;
+  /** `data-wake-lead`: the rule is the first thing drawn in its turn, so the
+   *  reply it opens is that turn itself. */
+  lead?: boolean;
+  /** Index (among the turn-root elements) of the turn holding the rule. */
+  turn?: number;
 }
 
 /** Fold what the reader has now seen of the wake rules into `seen`. `first`: the
@@ -86,6 +91,23 @@ export function unseenWake(
   const first = unseen[0];
   if (!first) return null;
   return { key: first.key, top: first.top, count: unseen.length };
+}
+
+/** Unseen rules below the view that the turn-based count cannot see: a wake
+ *  inside a turn adds a reply to the SAME turn. A rule that starts an unread
+ *  turn (`lead`) is that turn, already in the turn count, so it is left out. */
+export function extraWakeCount(
+  rules: readonly WakeRuleBox[],
+  seen: ReadonlySet<string>,
+  height: number,
+  unreadTurns: ReadonlySet<number>,
+): number {
+  return rules.filter(
+    (r) =>
+      !seen.has(r.key) &&
+      sideOf(r.top, r.bottom, height) === "below" &&
+      !(r.lead && r.turn !== undefined && unreadTurns.has(r.turn)),
+  ).length;
 }
 
 /** An unread turn's target already holds the ↓ pill: the wake rule takes it over

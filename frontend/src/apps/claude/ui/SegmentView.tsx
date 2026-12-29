@@ -193,17 +193,19 @@ export const SegmentView = memo(function SegmentView({
     if (wbs) {
       // A later reply starts here. Only the one break chosen at opening draws a
       // "New" line; the rest are zero-size anchors the jump pill measures.
+      // `data-wake-lead`: nothing drawn yet in this turn, so the reply IS the turn.
+      const leadAttr = nodes.length === 0 && pending.length === 0 ? { "data-wake-lead": "1" } : {};
       for (const wb of wbs) {
         if (wb.id === wakeNew) {
           flush();
           inRun = false;
           nodes.push(
-            <div key={"wake:" + wb.id} className="chat-newrule chat-wakerule" role="separator" aria-label="New messages" data-wake-key={wb.id}>
+            <div key={"wake:" + wb.id} className="chat-newrule chat-wakerule" role="separator" aria-label="New messages" data-wake-key={wb.id} {...leadAttr}>
               New
             </div>,
           );
         } else {
-          const anchor = <div key={"wake:" + wb.id} className="chat-wakerule" aria-hidden="true" data-wake-key={wb.id} />;
+          const anchor = <div key={"wake:" + wb.id} className="chat-wakerule" aria-hidden="true" data-wake-key={wb.id} {...leadAttr} />;
           if (pending.length) queued.push(anchor);
           else nodes.push(anchor);
         }

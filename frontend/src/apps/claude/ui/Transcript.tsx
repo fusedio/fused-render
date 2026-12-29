@@ -77,7 +77,7 @@ import {
 import { ChatRail } from "./ChatRail";
 import { railShown } from "../protocol/chat-rail";
 import { JumpButton } from "./JumpButton";
-import { MSG_LAND_PX, atEnd, downShown, downToMsg, landingSide, markWakeSeen, sideOf, unseenWake, upShown, wakeBeatsTarget } from "./jumpTarget";
+import { MSG_LAND_PX, atEnd, downShown, downToMsg, extraWakeCount, landingSide, markWakeSeen, sideOf, unseenWake, upShown, wakeBeatsTarget } from "./jumpTarget";
 import { animateScroll } from "./scrollAnim";
 import { openCardRows, waitingSecretLabel } from "./WaitingBar";
 import "../styles/transcript.css";
@@ -1291,11 +1291,19 @@ export const Transcript = memo(function Transcript({
     // so the turn counts above cannot see it. Rules already drawn on opening are
     // covered by the NEW rule; after that a rule is seen when it crosses the port
     // (or sits behind you while you follow the tail). ↓ goes to the first unseen
-    // one below you, unless an unread turn's landing comes before it.
+    // one below you, unless an unread turn's landing comes before it. The count
+    // is the turn count PLUS the unseen rules below you, except a rule that
+    // starts an unread turn the turn count already holds (`unreadTurns`).
     if (u.opened) {
       const rules = Array.from(logEl.querySelectorAll<HTMLElement>(".chat-wakerule[data-wake-key]")).map((el) => {
         const b = el.getBoundingClientRect();
-        return { key: el.dataset.wakeKey ?? "", top: b.top - view.top, bottom: b.bottom - view.top };
+        return {
+          key: el.dataset.wakeKey ?? "",
+          top: b.top - view.top,
+          bottom: b.bottom - view.top,
+          lead: el.dataset.wakeLead === "1",
+          turn: els.findIndex((e) => e.contains(el)),
+        };
       });
       markWakeSeen(rules, u.wakeSeen, { height: view.height, atEnd: atEnd(wrap), first: !u.wakeInit });
       u.wakeInit = true;
@@ -1303,8 +1311,18 @@ export const Transcript = memo(function Transcript({
       if (w) {
         const cur = targets.down === null ? null : targetEl(logEl, els, targets.down);
         if (wakeBeatsTarget(cur ? topOf(cur) : null, w.top)) targets.down = { wake: w.key };
-        downN = Math.max(downN, w.count);
       }
+      // The turns the turn-based ↓ count took: the news past the high-water, but
+      // only when that count is what holds ↓ (downN > 0 so far).
+      const unreadTurns = new Set<number>();
+      if (downN > 0) {
+        const hi = Math.max(u.base, u.viewed);
+        let ord = 0;
+        for (let i = 0; i < Math.min(turns.length, els.length); i++) {
+          if (isNews(turns[i]) && ++ord > hi) unreadTurns.add(i);
+        }
+      }
+      downN += extraWakeCount(rules, u.wakeSeen, view.height, unreadTurns);
     }
     jumpTargets.current = targets;
     setJumpState((s) =>
