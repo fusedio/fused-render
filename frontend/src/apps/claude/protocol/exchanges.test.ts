@@ -410,6 +410,33 @@ describe("planExchanges: wake breaks", () => {
       { id: "a1:3", at: 4, source: "peer", ts: 2 },
     ]);
   });
+  test("an open fold draws the hidden segments, so the break anchors at the notice", () => {
+    const segs = [text("a"), wk("task", 9), tool("x"), think(), text("final")];
+    const turns = [user("u"), reply("a1", segs)];
+    expect(brk(plan(turns), "a1")).toEqual([{ id: "a1:1", at: 4, source: "task", ts: 9 }]);
+    const open = plan(turns, { open: new Set(["a1"]) });
+    expect(brk(open, "a1")).toEqual([{ id: "a1:1", at: 1, source: "task", ts: 9 }]);
+  });
+  test("an open fold with a dropped notice anchors at the first later drawn segment", () => {
+    const segs = [agent("g"), text("a"), wk("task", 3, { tool_use_id: "g" }), tool("x"), text("b")];
+    const m = plan([user("u"), reply("a1", segs)], { open: new Set(["a1"]) });
+    expect(brk(m, "a1")).toEqual([{ id: "a1:2", at: 3, source: "task", ts: 3 }]);
+  });
+  test("the anchor skips a duplicate agent card", () => {
+    const dupe = agent("g");
+    const best = tool("g", "Agent", { input: { description: "dig" }, children: [text("c")] });
+    const segs = [text("a"), wk("task", 5), dupe, best, text("b")];
+    const settled = plan([user("u"), reply("a1", segs)]);
+    expect(brk(settled, "a1")?.[0]?.at).toBe(3);
+    const open = plan([user("u"), reply("a1", segs)], { open: new Set(["a1"]) });
+    expect(brk(open, "a1")?.[0]?.at).toBe(1);
+  });
+  test("a duplicate agent card as the wake notice's turn-mate does not hide the break", () => {
+    const dupe = agent("g");
+    const best = tool("g", "Agent", { input: { description: "dig" }, children: [text("c")] });
+    const m = plan([user("u"), reply("a1", [text("a"), wk("task", 5), dupe, best, text("b")], { streaming: true })], { running: true });
+    expect(brk(m, "a1")?.[0]?.at).toBe(1);
+  });
   test("the same wake has the same id live and settled", () => {
     const segs = [text("a"), wk("task", 4), text("b")];
     const live = plan([user("u"), reply("a1", segs, { streaming: true })], { running: true });
