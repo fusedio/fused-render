@@ -1381,18 +1381,27 @@ export const Transcript = memo(function Transcript({
     if (!logEl) return;
     let el: HTMLElement | null;
     let flare: HTMLElement | null;
+    // Resolved again every frame: when the exchange settles mid-scroll React
+    // replaces the wake rule's element (its anchor moves to another segment), and
+    // a captured one would measure as detached.
+    let find: () => HTMLElement | null;
     if (to === "msg") {
-      el = flare = lastMine(logEl);
+      find = () => lastMine(logEl);
+      el = flare = find();
     } else {
       const t = jumpTargets.current[to === "new-up" ? "up" : "down"];
       if (t === null) return;
+      find = () => targetEl(logEl, turnEls(logEl), t);
       const els = turnEls(logEl);
       el = targetEl(logEl, els, t);
       // The rule's message (or the reply it sits on) is what the flare marks.
       flare = t === "rule" ? (els[jumpLive.current.ruleAt] ?? null) : el;
     }
     if (!el) return;
-    const dest = (target: HTMLElement) => () => {
+    const dest = () => {
+      const target = find();
+      // Gone for a frame (mid-replace): hold where the scroll is.
+      if (!target || !target.isConnected) return wrap.scrollTop;
       const top = target.getBoundingClientRect().top - wrap.getBoundingClientRect().top + wrap.scrollTop;
       return Math.max(0, Math.min(top - MSG_LAND_PX, max()));
     };
@@ -1402,7 +1411,7 @@ export const Transcript = memo(function Transcript({
     }
     // Its top, just under the port's top — read every frame, so a picture
     // loading above it does not throw the landing off.
-    jumpAnim.current = animateScroll(wrap, dest(el), (landed) => {
+    jumpAnim.current = animateScroll(wrap, dest, (landed) => {
       jumpAnim.current = null;
       // A target near the end cannot reach the top: the landing IS the end,
       // and a reply that starts streaming there must be followed.
