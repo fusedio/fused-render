@@ -358,7 +358,7 @@ describe("planExchanges: wake breaks", () => {
   test("settled: answer, task wake, reply: one break at the reply, with source and ts", () => {
     const segs = [text("first answer"), wk("task", 1000), text("later reply")];
     const m = plan([user("u"), reply("a1", segs)]);
-    expect(brk(m, "a1")).toEqual([{ at: 2, source: "task", ts: 1000 }]);
+    expect(brk(m, "a1")).toEqual([{ id: "a1:1", at: 2, source: "task", ts: 1000 }]);
   });
   test("a wake with no text after it draws no break", () => {
     const m = plan([user("u"), reply("a1", [text("answer"), wk("task", 1000), tool("t")])]);
@@ -373,42 +373,50 @@ describe("planExchanges: wake breaks", () => {
   test("ts falls back to the anchored segment's clock", () => {
     const later = { ...(text("b") as object), ts: 77 } as unknown as Segment;
     const m = plan([user("u"), reply("a1", [text("a"), wk("task"), later])]);
-    expect(brk(m, "a1")).toEqual([{ at: 2, source: "task", ts: 77 }]);
+    expect(brk(m, "a1")).toEqual([{ id: "a1:1", at: 2, source: "task", ts: 77 }]);
   });
   test("the anchor skips segments the fold hides", () => {
     const segs = [text("a"), wk("task", 9), tool("x"), think(), text("final")];
     const m = plan([user("u"), reply("a1", segs)]);
-    expect(brk(m, "a1")).toEqual([{ at: 4, source: "task", ts: 9 }]);
+    expect(brk(m, "a1")).toEqual([{ id: "a1:1", at: 4, source: "task", ts: 9 }]);
   });
   test("a wake notice that droppedNoticeIndexes drops still produces the break", () => {
     const segs = [agent("g"), text("a"), wk("task", 3, { tool_use_id: "g" }), text("b")];
     const m = plan([user("u"), reply("a1", segs)]);
     expect(at(m, "a1").dropped).toEqual([2]);
-    expect(brk(m, "a1")).toEqual([{ at: 3, source: "task", ts: 3 }]);
+    expect(brk(m, "a1")).toEqual([{ id: "a1:2", at: 3, source: "task", ts: 3 }]);
   });
   test("live: the break sits before the notice", () => {
     const segs = [text("a"), wk("task", 4), text("b")];
     const m = plan([user("u"), reply("a1", segs, { streaming: true })], { running: true });
-    expect(brk(m, "a1")).toEqual([{ at: 1, source: "task", ts: 4 }]);
+    expect(brk(m, "a1")).toEqual([{ id: "a1:1", at: 1, source: "task", ts: 4 }]);
   });
   test("live: a notice inside the live tail run anchors at the run's start", () => {
     const segs = [text("a"), tool("x"), wk("task", 4), text("b"), tool("y"), tool("z")];
     const m = plan([user("u"), reply("a1", segs, { streaming: true })], { running: true });
     expect(at(m, "a1").liveFrom).toBe(4);
-    expect(brk(m, "a1")).toEqual([{ at: 2, source: "task", ts: 4 }]);
+    expect(brk(m, "a1")).toEqual([{ id: "a1:2", at: 2, source: "task", ts: 4 }]);
   });
   test("the reply text can be in the next turn", () => {
     const m = plan([user("u"), reply("a1", [text("a"), wk("task", 8)]), reply("a2", [tool("t"), text("later")])]);
     expect(brk(m, "a1")).toBeUndefined();
-    expect(brk(m, "a2")).toEqual([{ at: 1, source: "task", ts: 8 }]);
+    expect(brk(m, "a2")).toEqual([{ id: "a1:1", at: 1, source: "task", ts: 8 }]);
   });
   test("two wakes with their own replies: two breaks", () => {
     const segs = [text("a"), wk("task", 1), text("b"), wk("peer", 2), text("c")];
     const m = plan([user("u"), reply("a1", segs)]);
     expect(brk(m, "a1")).toEqual([
-      { at: 2, source: "task", ts: 1 },
-      { at: 4, source: "peer", ts: 2 },
+      { id: "a1:1", at: 2, source: "task", ts: 1 },
+      { id: "a1:3", at: 4, source: "peer", ts: 2 },
     ]);
+  });
+  test("the same wake has the same id live and settled", () => {
+    const segs = [text("a"), wk("task", 4), text("b")];
+    const live = plan([user("u"), reply("a1", segs, { streaming: true })], { running: true });
+    const settled = plan([user("u"), reply("a1", segs)]);
+    expect(brk(live, "a1")?.[0]?.id).toBe("a1:1");
+    expect(brk(settled, "a1")?.[0]?.id).toBe("a1:1");
+    expect(brk(settled, "a1")?.[0]?.at).toBe(2);
   });
   test("an exchange with no wake has none, and equal plans stay reference-stable", () => {
     const turns = [user("u"), reply("a1", [text("a"), wk("task", 1), text("b")])];

@@ -79,6 +79,9 @@ export interface TurnPlan {
 /** A wake reply's start: a segment index in its turn, why Claude woke, and when
  *  (epoch seconds, when the notice or the anchored segment carries a clock). */
 export interface WakeBreak {
+  /** Stable across live / settled and `liveFrom` remaps: the wake notice's own
+   *  position, `${turnKey}:${segmentIndex}`. Placement uses `at`. */
+  id: string;
   at: number;
   source: "task" | "peer" | "wake" | undefined;
   ts?: number;
@@ -264,7 +267,7 @@ function wakeAnswers(group: readonly Asst[]): { idx: Set<number>; flat: boolean 
   return out;
 }
 
-const breakKey = (p: TurnPlan): string => (p.wakeBreaks ?? []).map((b) => `${b.at}:${b.source}:${b.ts}`).join("|");
+const breakKey = (p: TurnPlan): string => (p.wakeBreaks ?? []).map((b) => `${b.id}@${b.at}:${b.source}:${b.ts}`).join("|");
 
 /** Where each wake reply starts, per turn of an exchange. A wake notice
  *  (`isRunWake`) counts only when text follows it before the next wake. The
@@ -303,7 +306,7 @@ export function wakeBreaks(
     const clock = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? v : undefined);
     const ts = clock(n.ts) ?? clock((anchor.seg as { ts?: unknown }).ts);
     const list = out[anchor.turn]!;
-    if (!list.some((b) => b.at === anchor!.at)) list.push({ at: anchor.at, source: src, ...(ts !== undefined ? { ts } : {}) });
+    if (!list.some((b) => b.at === anchor!.at)) list.push({ id: `${group[e.turn]!.key}:${e.at}`, at: anchor.at, source: src, ...(ts !== undefined ? { ts } : {}) });
   });
   return out;
 }

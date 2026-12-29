@@ -76,6 +76,10 @@ describe("wake rules: which later reply the pill lands on", () => {
     const r = unseenWake([rule("a:2", 900), rule("b:1", 1200), rule("c:4", 2000)], seen, H);
     expect(r).toMatchObject({ key: "b:1", count: 2, top: 1200 });
   });
+  test("an unseen rule above the view never blocks one below", () => {
+    const r = unseenWake([rule("a:2", -900), rule("b:1", 1200)], new Set(), H);
+    expect(r).toMatchObject({ key: "b:1", count: 1, top: 1200 });
+  });
   test("no pill when the first unseen rule is above or on screen", () => {
     expect(unseenWake([rule("a:2", -900)], new Set(), H)).toBeNull();
     expect(unseenWake([rule("a:2", 200)], new Set(), H)).toBeNull();

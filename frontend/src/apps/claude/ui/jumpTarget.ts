@@ -73,16 +73,18 @@ export function markWakeSeen(
 }
 
 /** The first rule (document order) the reader has not seen, when it is below the
- *  view: its key, where it sits, and how many rules are unseen in all. Null when
- *  nothing is unseen or the first unseen one is already on screen / above. */
+ *  view: its key, where it sits, and how many unseen rules are below. Null when
+ *  none is. */
 export function unseenWake(
   rules: readonly WakeRuleBox[],
   seen: ReadonlySet<string>,
   height: number,
 ): { key: string; top: number; count: number } | null {
-  const unseen = rules.filter((r) => !seen.has(r.key));
+  // Only rules below the view count: an unseen one above (skipped with a
+  // scrollbar drag) must never block the pill.
+  const unseen = rules.filter((r) => !seen.has(r.key) && sideOf(r.top, r.bottom, height) === "below");
   const first = unseen[0];
-  if (!first || sideOf(first.top, first.bottom, height) !== "below") return null;
+  if (!first) return null;
   return { key: first.key, top: first.top, count: unseen.length };
 }
 

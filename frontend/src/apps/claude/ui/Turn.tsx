@@ -532,7 +532,6 @@ export const Turn = memo(function Turn({
               live={!!turn.streaming || !!liveTail}
               cwd={cwd}
               plan={livePlan}
-              turnKey={turn.key}
               {...(markInFold ? { foldLead: mark } : {})}
               {...(markInline && !markInBody ? { inlineLead: mark } : {})}
               {...(onToggleFold ? { onToggleFold } : {})}

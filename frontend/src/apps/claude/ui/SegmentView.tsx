@@ -12,7 +12,7 @@
 // alternative is two renderers with their own opinion of the same string.
 import { Fragment, memo, useCallback, useMemo, useRef } from "react";
 
-import { isSubagentSeg, type TurnPlan } from "../protocol/exchanges";
+import { isSubagentSeg, type TurnPlan, type WakeBreak } from "../protocol/exchanges";
 import { duplicateAgentIndexes } from "../protocol/agent-card";
 import { rowTime } from "../protocol/row-time";
 import { wakeLabel } from "../protocol/wake-label";
@@ -75,9 +75,6 @@ export interface SegmentViewProps {
   /** The reader's click on the fold row, with the exchange's key. ONE callback
    *  for the log, so `Turn`'s memo holds. */
   onToggleFold?: (exchange: string) => void;
-  /** The turn's key: part of each wake rule's `data-wake-key` (the jump pill
-   *  finds the rule by it). */
-  turnKey?: string;
 }
 
 /** MEMOIZED for the same reason `Turn` is, and this is where it pays: a settled
@@ -95,7 +92,6 @@ export const SegmentView = memo(function SegmentView({
   foldLead,
   inlineLead,
   onToggleFold,
-  turnKey,
 }: SegmentViewProps) {
   const seqRef = useRef<number | null>(null);
   if (seqRef.current === null) seqRef.current = ++segSeq;
@@ -117,7 +113,11 @@ export const SegmentView = memo(function SegmentView({
     return out;
   }, [segments, plan?.dropped]);
   const liveFrom = plan?.liveFrom ?? null;
-  const breaks = useMemo(() => new Map((plan?.wakeBreaks ?? []).map((b) => [b.at, b])), [plan?.wakeBreaks]);
+  const breaks = useMemo(() => {
+    const m = new Map<number, WakeBreak[]>();
+    for (const b of plan?.wakeBreaks ?? []) m.set(b.at, [...(m.get(b.at) ?? []), b]);
+    return m;
+  }, [plan?.wakeBreaks]);
   const nodes: React.ReactNode[] = [];
   const leadAt = inlineLead ? segments.findIndex((s) => s.kind === "text" && segText(s).trim() !== "") : -1;
   // The clock goes on the FIRST row of each consecutive run of rows.
@@ -184,22 +184,17 @@ export const SegmentView = memo(function SegmentView({
     if (!seg) continue;
     if (!open && hidden.has(i)) continue;
     if (dupes.has(i)) continue;
-    const wb = breaks.get(i);
-    if (wb) {
-      // A later reply starts here: a rule, before whatever else this seam draws.
+    const wbs = breaks.get(i);
+    if (wbs) {
+      // A later reply starts here: a rule per wake, before whatever else this seam draws.
       flush();
       inRun = false;
-      nodes.push(
-        <div
-          key={"wake:" + i}
-          className="chat-wakerule"
-          role="separator"
-          aria-label="Later reply"
-          data-wake-key={`${turnKey ?? ""}:${i}`}
-        >
-          {wakeLabel(wb)}
-        </div>,
-      );
+      for (const wb of wbs)
+        nodes.push(
+          <div key={"wake:" + wb.id} className="chat-wakerule" role="separator" aria-label="Later reply" data-wake-key={wb.id}>
+            {wakeLabel(wb)}
+          </div>,
+        );
     }
     if (liveFrom !== null && i >= liveFrom) {
       // The trailing run of a streaming turn is ONE row (`LiveTail`), drawn at
