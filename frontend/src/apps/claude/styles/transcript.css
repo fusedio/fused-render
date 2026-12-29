@@ -3402,6 +3402,33 @@
 }
 
 
+/* ── the WAKE rule: where a later reply starts ──────────────────────────── */
+/* One user message can get several replies (a background task, a peer agent or
+   a scheduled wake-up wakes Claude after it answered). The line sits before the
+   later reply, muted: it marks a seam, it is not unread news. */
+.chat-root .chat-wakerule {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  margin: 14px 0;
+  padding: 4px 0;
+  color: var(--c-dim);
+  font-size: calc(10px * var(--c-zoom, 1));
+  font-weight: 400;
+  line-height: 1;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.chat-root .chat-wakerule::before,
+.chat-root .chat-wakerule::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--c-border);
+}
+
+
 /* ── the exchange fold: `✳ Worked for 2m 10s ›` ───────────────────────────── */
 .chat-root .exchange-fold {
   display: flex;
