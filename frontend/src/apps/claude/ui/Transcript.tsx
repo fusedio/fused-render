@@ -21,6 +21,7 @@
 //     output arrives, a code block growing as the highlighter runs, a picture
 //     that only takes up room once it loads — so a ResizeObserver answers all
 //     of them with the one flag.
+import { WakeNewContext } from "./WakeNewContext";
 import { splitAnchor } from "@platform/lib/msg-anchor";
 import { readerHere, subscribeReaderHere } from "@platform/lib/reader-here";
 import { clearMarks, markExchange, SEARCH_CLEARED } from "./search-marks";
@@ -68,6 +69,8 @@ import {
   newsBefore,
   newsIndex,
   seenMarkOf,
+  wakeNewId,
+  lastExchangeWakeIds,
   seenSettled,
   setChatSeen,
 } from "./chatSeen";
@@ -1056,7 +1059,7 @@ export const Transcript = memo(function Transcript({
   // map hangs on: this component is not remounted between conversations.
   // `ruleSeen`: the NEW rule has been on screen this open, so the ↑ pill that
   // points back up at it is retired (the rule itself stays until you leave).
-  const unread = useRef({ gen: -1, opened: false, mark: null as string | null, base: 0, viewed: 0, ruleSeen: false, wakeSeen: new Set<string>(), wakeInit: false });
+  const unread = useRef({ gen: -1, opened: false, mark: null as string | null, base: 0, viewed: 0, ruleSeen: false, wakeSeen: new Set<string>(), wakeInit: false, seen: null as string | null, wakeDecided: false, wakeNew: null as string | null });
   const ur = unread.current;
   if (ur.gen !== state.transcriptGen) {
     ur.gen = state.transcriptGen;
@@ -1067,6 +1070,9 @@ export const Transcript = memo(function Transcript({
     ur.ruleSeen = false;
     ur.wakeSeen = new Set<string>();
     ur.wakeInit = false;
+    ur.seen = null;
+    ur.wakeDecided = false;
+    ur.wakeNew = null;
   }
   // Decided in render, once the transcript has landed (the fold seed's own
   // gate, so the seed below can keep the unseen replies open),
@@ -1076,6 +1082,7 @@ export const Transcript = memo(function Transcript({
     ur.opened = true;
     const seen = getChatSeen(state.sessionId);
     const first = firstNewIndex(state.turns, seen);
+    ur.seen = seen;
     ur.mark = first >= 0 ? seen : null;
     // The pill counts past what you had seen (in replies): up to the rule, or everything.
     ur.base = first >= 0 ? newsBefore(state.turns, first) : newsBefore(state.turns);
@@ -1103,6 +1110,13 @@ export const Transcript = memo(function Transcript({
     // `foldGen` is the click: the Set is mutated in place.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.turns, state.status, worked, foldGen, state.transcriptGen]);
+  // THE WAKE "NEW" LINE: one break of the last exchange, chosen once at opening
+  // from the mark's `w` (chatSeen `wakeNewId`), before the first measure marks
+  // anything seen. The other breaks stay as invisible anchors.
+  if (ur.opened && !ur.wakeDecided) {
+    ur.wakeDecided = true;
+    ur.wakeNew = wakeNewId(ur.seen, state.turns, lastExchangeWakeIds(state.turns, plans), ruleAt);
+  }
   const onToggleCollapse = useCallback((exchange: string) => {
     const set = collapsedEx.current;
     if (!set.delete(exchange)) set.add(exchange);
@@ -1170,14 +1184,14 @@ export const Transcript = memo(function Transcript({
   // `seenSettled`: not while the restore has yet to say whether a run is live,
   // but not for the adoption watch's whole ~3 s either).
   const settledNow = seenSettled(state);
-  const jumpLive = useRef({ turns: state.turns, sessionId: state.sessionId, settled: settledNow, forking: !!state.fork, ruleAt });
-  jumpLive.current = { turns: state.turns, sessionId: state.sessionId, settled: settledNow, forking: !!state.fork, ruleAt };
+  const jumpLive = useRef({ turns: state.turns, sessionId: state.sessionId, settled: settledNow, forking: !!state.fork, ruleAt, plans });
+  jumpLive.current = { turns: state.turns, sessionId: state.sessionId, settled: settledNow, forking: !!state.fork, ruleAt, plans };
   const measureJump = useCallback(() => {
     const wrap = port.current;
     const logEl = log.current;
     const u = unread.current;
     if (!wrap || !logEl) return;
-    const { turns, sessionId, settled: done, forking, ruleAt: rAt } = jumpLive.current;
+    const { turns, sessionId, settled: done, forking, ruleAt: rAt, plans: pl } = jumpLive.current;
     // Hidden (a rail card that is not open, a display:none tab): nothing is
     // on screen, so nothing is seen and there is nothing to point at.
     if (!wrap.clientHeight) return;
@@ -1205,7 +1219,7 @@ export const Transcript = memo(function Transcript({
         // task's unread dot waits for (shell/task-open-read), so the dot on
         // the task and this mark move together.
         if (!forking && readerHere() && !wrap.closest("[data-chat-preview]")) {
-          setChatSeen(sessionId, seenMarkOf(turns, done));
+          setChatSeen(sessionId, seenMarkOf(turns, done, lastExchangeWakeIds(turns, pl).length));
         }
       } else if (total > Math.max(u.viewed, u.base)) {
         // "Viewed" = 40% of a reply (or of the port, for a tall one) has been
@@ -1262,7 +1276,7 @@ export const Transcript = memo(function Transcript({
     // The NEW rule off screen (above you after opening at the end; below you
     // after a scrollbar drag past it): that side's button grows into the pill
     // for the replies under it, until the rule is on screen once.
-    if (u.opened && !u.ruleSeen && rAt >= 0) {
+    if (u.opened && !u.ruleSeen && (rAt >= 0 || u.wakeNew !== null)) {
       const side = box(logEl.querySelector(".chat-newrule"));
       if (side === "on") u.ruleSeen = true;
       else if (side === "above" && !upN) {
@@ -1415,6 +1429,7 @@ export const Transcript = memo(function Transcript({
       {state.historyLoading || !settled ? null : (
         <JumpButton dir="up" shown={jumpState.up} newCount={jumpState.upN} onJump={onJumpUp} />
       )}
+      <WakeNewContext.Provider value={ur.wakeNew}>
       <div className={cn("chat-log", !settled && "is-settling", live && "is-live")} ref={log}>
         {state.historyLoading ? (
           <HistorySkeleton />
@@ -1529,6 +1544,7 @@ export const Transcript = memo(function Transcript({
           </>
         )}
       </div>
+      </WakeNewContext.Provider>
       {state.historyLoading || !settled ? null : (
         <JumpButton dir="down" shown={jumpState.down} toMsg={jumpState.downMsg} newCount={jumpState.downN} onJump={onJumpDown} />
       )}

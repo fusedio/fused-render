@@ -10,12 +10,12 @@
 // typer, and arrives as `tail` (protocol/segments.ts `streamingTailOf`). This
 // component only paints it — the typer's slice plus the caret — because the
 // alternative is two renderers with their own opinion of the same string.
-import { Fragment, memo, useCallback, useMemo, useRef } from "react";
+import { Fragment, memo, useCallback, useContext, useMemo, useRef } from "react";
 
 import { isSubagentSeg, type TurnPlan, type WakeBreak } from "../protocol/exchanges";
 import { duplicateAgentIndexes } from "../protocol/agent-card";
 import { rowTime } from "../protocol/row-time";
-import { wakeLabel } from "../protocol/wake-label";
+import { WakeNewContext } from "./WakeNewContext";
 import { isSecretTool, segText } from "../protocol/summaries";
 import type { Segment } from "../protocol/types";
 import { viewCardOf, wasWatched, watchShow } from "../experts/view-card";
@@ -93,6 +93,7 @@ export const SegmentView = memo(function SegmentView({
   inlineLead,
   onToggleFold,
 }: SegmentViewProps) {
+  const wakeNew = useContext(WakeNewContext);
   const seqRef = useRef<number | null>(null);
   if (seqRef.current === null) seqRef.current = ++segSeq;
   const seq = seqRef.current;
@@ -132,6 +133,9 @@ export const SegmentView = memo(function SegmentView({
   // ends; a streak of one call (or only thinking) is drawn as today. Only when
   // there is a plan: a subagent's nested rows and the agent peek draw every row.
   const pending: Array<{ seg: Segment; key: string; draw: (stamp: string) => React.ReactNode }> = [];
+  // Invisible wake anchors that arrived while a streak was collecting: they
+  // land right after it, so they never split it.
+  const queued: React.ReactNode[] = [];
   const flush = () => {
     if (!pending.length) return;
     const tools = pending.filter((m) => m.seg.kind === "tool").length;
@@ -151,6 +155,7 @@ export const SegmentView = memo(function SegmentView({
       );
     }
     pending.length = 0;
+    nodes.push(...queued.splice(0));
   };
   const foldRow = () =>
     plan?.fold ? (
@@ -186,15 +191,23 @@ export const SegmentView = memo(function SegmentView({
     if (dupes.has(i)) continue;
     const wbs = breaks.get(i);
     if (wbs) {
-      // A later reply starts here: a rule per wake, before whatever else this seam draws.
-      flush();
-      inRun = false;
-      for (const wb of wbs)
-        nodes.push(
-          <div key={"wake:" + wb.id} className="chat-wakerule" role="separator" aria-label="Later reply" data-wake-key={wb.id}>
-            {wakeLabel(wb)}
-          </div>,
-        );
+      // A later reply starts here. Only the one break chosen at opening draws a
+      // "New" line; the rest are zero-size anchors the jump pill measures.
+      for (const wb of wbs) {
+        if (wb.id === wakeNew) {
+          flush();
+          inRun = false;
+          nodes.push(
+            <div key={"wake:" + wb.id} className="chat-newrule chat-wakerule" role="separator" aria-label="New messages" data-wake-key={wb.id}>
+              New
+            </div>,
+          );
+        } else {
+          const anchor = <div key={"wake:" + wb.id} className="chat-wakerule" aria-hidden="true" data-wake-key={wb.id} />;
+          if (pending.length) queued.push(anchor);
+          else nodes.push(anchor);
+        }
+      }
     }
     if (liveFrom !== null && i >= liveFrom) {
       // The trailing run of a streaming turn is ONE row (`LiveTail`), drawn at

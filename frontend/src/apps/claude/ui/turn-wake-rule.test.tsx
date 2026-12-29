@@ -1,4 +1,4 @@
-// A later reply (after a wake) starts with a rule, in a settled and a live turn.
+// A later reply (after a wake): one chosen break draws the "New" line, the rest are invisible anchors.
 import { installDomShim } from "@platform/lib/testDomShim";
 installDomShim();
 import { describe, expect, test } from "bun:test";
@@ -8,7 +8,7 @@ import { createElement } from "react";
 const { Turn } = await import("./Turn");
 const { SegmentView } = await import("./SegmentView");
 const { planExchanges } = await import("../protocol/exchanges");
-const { wakeLabel } = await import("../protocol/wake-label");
+const { WakeNewContext } = await import("./WakeNewContext");
 
 import type { Turn as TurnT } from "../protocol/controller-api";
 import type { Segment } from "../protocol/types";
@@ -25,20 +25,33 @@ const segs = [
   seg({ kind: "text", text: "later reply" }),
 ];
 
+const withNew = (id: string | null, el: React.ReactElement) => createElement(WakeNewContext.Provider, { value: id }, el);
+
 describe("Turn wake rule", () => {
-  test("a settled turn draws the rule before the later reply", () => {
+  test("a settled turn draws an invisible anchor, no text, by default", () => {
     const out = render({ role: "assistant", key: "a1", text: "", segments: segs } as TurnT);
     expect(out).toContain('class="chat-wakerule"');
+    expect(out).toContain('aria-hidden="true"');
     expect(out).toContain('data-wake-key="a1:1"');
-    expect(out).toContain("Background task finished");
+    expect(out).not.toContain("chat-newrule");
+    expect(out).not.toContain("Background task finished");
     expect(out.indexOf("chat-wakerule")).toBeLessThan(out.indexOf("later reply"));
     expect(out.indexOf("first answer")).toBeLessThan(out.indexOf("chat-wakerule"));
   });
-  test("a live turn draws it before the notice", () => {
+  test("a live turn keeps the anchor", () => {
     const out = render({ role: "assistant", key: "a1", text: "", segments: segs, streaming: true } as TurnT, true);
     expect(out).toContain('data-wake-key="a1:1"');
   });
-  test("two breaks at one anchor draw two rules", () => {
+  test("the chosen id renders one New rule", () => {
+    const plan = { wakeBreaks: [{ id: "a1:1", at: 2, source: "task" }, { id: "a1:3", at: 2, source: "peer" }] };
+    const out = renderToStaticMarkup(
+      withNew("a1:3", createElement(SegmentView, { segments: segs, plan: plan as never } as never)),
+    );
+    expect(out.match(/chat-newrule/g)?.length).toBe(1);
+    expect(out).toMatch(/class="chat-newrule chat-wakerule"[^>]*data-wake-key="a1:3"[^>]*>New</);
+    expect(out).toMatch(/class="chat-wakerule" aria-hidden="true" data-wake-key="a1:1"/);
+  });
+  test("two breaks at one anchor still render two elements", () => {
     const plan = { wakeBreaks: [{ id: "a1:1", at: 2, source: "task" }, { id: "a1:3", at: 2, source: "peer" }] };
     const out = renderToStaticMarkup(
       createElement(SegmentView, { segments: segs, plan: plan as never } as never),
@@ -50,20 +63,5 @@ describe("Turn wake rule", () => {
   test("no wake, no rule", () => {
     const out = render({ role: "assistant", key: "a1", text: "", segments: [segs[0]!] } as TurnT);
     expect(out).not.toContain("chat-wakerule");
-  });
-});
-
-describe("wakeLabel", () => {
-  const now = new Date(2026, 11, 29, 15, 0);
-  const at = (d: Date) => d.getTime() / 1000;
-  test("today: clock and reason", () => {
-    expect(wakeLabel({ source: "peer", ts: at(new Date(2026, 11, 29, 9, 5)) }, now)).toBe("9:05 am · Message from another agent");
-  });
-  test("another day: short date first", () => {
-    expect(wakeLabel({ source: "wake", ts: at(new Date(2026, 11, 27, 21, 30)) }, now)).toBe("Dec 27, 9:30 pm · Scheduled wake-up");
-  });
-  test("no clock, unknown source", () => {
-    expect(wakeLabel({ source: "task" }, now)).toBe("Background task finished");
-    expect(wakeLabel({}, now)).toBe("Later reply");
   });
 });
