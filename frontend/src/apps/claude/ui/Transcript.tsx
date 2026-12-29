@@ -74,7 +74,7 @@ import {
 import { ChatRail } from "./ChatRail";
 import { railShown } from "../protocol/chat-rail";
 import { JumpButton } from "./JumpButton";
-import { MSG_LAND_PX, atEnd, downShown, downToMsg, landingSide, sideOf, upShown } from "./jumpTarget";
+import { MSG_LAND_PX, atEnd, downShown, downToMsg, landingSide, markWakeSeen, sideOf, unseenWake, upShown, wakeBeatsTarget } from "./jumpTarget";
 import { animateScroll } from "./scrollAnim";
 import { openCardRows, waitingSecretLabel } from "./WaitingBar";
 import "../styles/transcript.css";
@@ -1056,7 +1056,7 @@ export const Transcript = memo(function Transcript({
   // map hangs on: this component is not remounted between conversations.
   // `ruleSeen`: the NEW rule has been on screen this open, so the ↑ pill that
   // points back up at it is retired (the rule itself stays until you leave).
-  const unread = useRef({ gen: -1, opened: false, mark: null as string | null, base: 0, viewed: 0, ruleSeen: false });
+  const unread = useRef({ gen: -1, opened: false, mark: null as string | null, base: 0, viewed: 0, ruleSeen: false, wakeSeen: new Set<string>(), wakeInit: false });
   const ur = unread.current;
   if (ur.gen !== state.transcriptGen) {
     ur.gen = state.transcriptGen;
@@ -1065,6 +1065,8 @@ export const Transcript = memo(function Transcript({
     ur.base = 0;
     ur.viewed = 0;
     ur.ruleSeen = false;
+    ur.wakeSeen = new Set<string>();
+    ur.wakeInit = false;
   }
   // Decided in render, once the transcript has landed (the fold seed's own
   // gate, so the seed below can keep the unseen replies open),
@@ -1269,6 +1271,25 @@ export const Transcript = memo(function Transcript({
       } else if (side === "below" && !downN) {
         downN = Math.max(0, total - u.base);
         targets.down = "rule";
+      }
+    }
+    // LATER REPLIES AFTER A WAKE (`.chat-wakerule`): a wake adds to the SAME turn,
+    // so the turn counts above cannot see it. Rules already drawn on opening are
+    // covered by the NEW rule; after that a rule is seen when it crosses the port
+    // (or sits behind you while you follow the tail). ↓ goes to the first unseen
+    // one below you, unless an unread turn's landing comes before it.
+    if (u.opened) {
+      const rules = Array.from(logEl.querySelectorAll<HTMLElement>(".chat-wakerule[data-wake-key]")).map((el) => {
+        const b = el.getBoundingClientRect();
+        return { key: el.dataset.wakeKey ?? "", top: b.top - view.top, bottom: b.bottom - view.top };
+      });
+      markWakeSeen(rules, u.wakeSeen, { height: view.height, atEnd: atEnd(wrap), first: !u.wakeInit });
+      u.wakeInit = true;
+      const w = unseenWake(rules, u.wakeSeen, view.height);
+      if (w) {
+        const cur = targets.down === null ? null : targetEl(logEl, els, targets.down);
+        if (wakeBeatsTarget(cur ? topOf(cur) : null, w.top)) targets.down = { wake: w.key };
+        downN = Math.max(downN, w.count);
       }
     }
     jumpTargets.current = targets;
@@ -1527,8 +1548,8 @@ interface JumpState {
   downN: number;
 }
 const NO_JUMP: JumpState = { up: false, down: false, downMsg: false, upN: 0, downN: 0 };
-/** A pill's landing: the NEW rule, or a turn by index. */
-type JumpTarget = "rule" | number;
+/** A pill's landing: the NEW rule, a turn by index, or a wake rule by its key. */
+type JumpTarget = "rule" | number | { wake: string };
 
 /** The log's turn roots, index-aligned with `turns`. A stopped reply draws its
  *  "Stopped." note as a sibling root (not a turn); the NEW rule is not one. */
@@ -1539,6 +1560,10 @@ function turnEls(logEl: HTMLElement): HTMLElement[] {
 }
 
 function targetEl(logEl: HTMLElement, els: HTMLElement[], t: JumpTarget): HTMLElement | null {
+  if (typeof t === "object") {
+    const key = typeof CSS !== "undefined" && CSS.escape ? CSS.escape(t.wake) : t.wake.replace(/["\\]/g, "\\$&");
+    return logEl.querySelector<HTMLElement>(`.chat-wakerule[data-wake-key="${key}"]`);
+  }
   return t === "rule" ? logEl.querySelector<HTMLElement>(".chat-newrule") : (els[t] ?? null);
 }
 

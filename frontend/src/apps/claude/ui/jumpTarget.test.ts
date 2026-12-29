@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { downShown, downToMsg, landingSide, sideOf, upShown } from "./jumpTarget";
+import { downShown, downToMsg, landingSide, markWakeSeen, sideOf, unseenWake, upShown, wakeBeatsTarget } from "./jumpTarget";
 
 const port = (scrollTop: number) => ({ clientHeight: 500, scrollHeight: 3000, scrollTop });
 
@@ -42,5 +42,47 @@ describe("a pill for a target partly on screen points where the click lands", ()
     expect(landingSide(-1000)).toBe("above");
     expect(landingSide(0)).toBe("below");
     expect(landingSide(300)).toBe("below");
+  });
+});
+
+describe("wake rules: which later reply the pill lands on", () => {
+  // Boxes are relative to the port's top; the port is 500 tall.
+  const rule = (key: string, top: number) => ({ key, top, bottom: top + 20 });
+  const H = 500;
+
+  test("opening: every rule already in the log counts as seen", () => {
+    const seen = new Set<string>();
+    markWakeSeen([rule("a:2", 900), rule("b:1", 2000)], seen, { height: H, atEnd: false, first: true });
+    expect([...seen]).toEqual(["a:2", "b:1"]);
+    expect(unseenWake([rule("a:2", 900), rule("b:1", 2000)], seen, H)).toBeNull();
+  });
+  test("a rule that crosses the port is seen; one below it is not", () => {
+    const seen = new Set<string>();
+    markWakeSeen([rule("a:2", 100), rule("b:1", 900)], seen, { height: H, atEnd: false, first: false });
+    expect([...seen]).toEqual(["a:2"]);
+  });
+  test("at the end, rules at or above the port are seen at once", () => {
+    const seen = new Set<string>();
+    markWakeSeen([rule("a:2", -800), rule("b:1", 300)], seen, { height: H, atEnd: true, first: false });
+    expect([...seen].sort()).toEqual(["a:2", "b:1"]);
+  });
+  test("not at the end, a rule above the port is not marked seen", () => {
+    const seen = new Set<string>();
+    markWakeSeen([rule("a:2", -800)], seen, { height: H, atEnd: false, first: false });
+    expect(seen.size).toBe(0);
+  });
+  test("the first unseen rule below the view is the target, with the unseen count", () => {
+    const seen = new Set(["a:2"]);
+    const r = unseenWake([rule("a:2", 900), rule("b:1", 1200), rule("c:4", 2000)], seen, H);
+    expect(r).toMatchObject({ key: "b:1", count: 2, top: 1200 });
+  });
+  test("no pill when the first unseen rule is above or on screen", () => {
+    expect(unseenWake([rule("a:2", -900)], new Set(), H)).toBeNull();
+    expect(unseenWake([rule("a:2", 200)], new Set(), H)).toBeNull();
+  });
+  test("an unread turn above the rule keeps the target; a rule above it takes over", () => {
+    expect(wakeBeatsTarget(800, 1200)).toBe(false);
+    expect(wakeBeatsTarget(null, 1200)).toBe(true);
+    expect(wakeBeatsTarget(1500, 1200)).toBe(true);
   });
 });
