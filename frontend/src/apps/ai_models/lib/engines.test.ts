@@ -1,10 +1,11 @@
 import { describe, expect, it } from "bun:test";
-import type { CapabilityEngine, Prefs } from "@platform/lib/api";
+import type { CapabilityEngine, ModelEngine, Prefs } from "@platform/lib/api";
 import {
   capabilityLabel,
   choiceReason,
-  engineNote,
+  engineOptions,
   ignoredWarning,
+  modelsOnOtherEngine,
   parseAiIdleMinutes,
   servingLine,
   strandedSelection,
@@ -82,32 +83,6 @@ function linuxBox(): CapabilityEngine {
 // three of six runners had one to show and the page came out blotchy — and
 // where the memory ceiling on MLX FLUX was nowhere near the control that
 // answers it. Here it is beside the decision it is about.
-describe("engineNote", () => {
-  it("describes the engine that is actually serving", () => {
-    expect(engineNote(mac())).toBe("Transcribes on the GPU.");
-  });
-
-  it("describes the EFFECTIVE engine, never the one that was asked for", () => {
-    // The Linux box stored a preference for MLX Whisper and got CTranslate2.
-    // "Transcribes on the GPU." under that row would be a sentence about a
-    // backend this machine is not running — the same discipline `servingLine`
-    // follows one line above it.
-    expect(engineNote(linuxBox())).toBe(null);
-  });
-
-  it("is null for a runner with nothing worth saying", () => {
-    // Most runners have no note, and the row simply has no second line. An
-    // empty string would still be a rendered element.
-    expect(engineNote(mac({ effective: "faster-whisper" }))).toBe(null);
-  });
-
-  it("is null when nothing serves the capability", () => {
-    // There is no engine, so there is nothing it is like. The row's own
-    // "Not available on this machine." is the whole story.
-    expect(engineNote(mac({ effective: null }))).toBe(null);
-  });
-});
-
 describe("servingLine", () => {
   it("reports the EFFECTIVE runner, not the selected one", () => {
     // The control shows the choice; this line reports reality. They differ
@@ -536,3 +511,63 @@ describe("unloadCountdown", () => {
   });
 });
 
+
+describe("engineOptions", () => {
+  it("puts Automatic first, then the choices in order", () => {
+    const row = mac();
+    const opts = engineOptions(AUTO, row.choices, null, null);
+    expect(opts.map((o) => o.code)).toEqual([AUTO, "mlx-whisper", "faster-whisper"]);
+    expect(opts[0]).toMatchObject({ label: "Automatic", disabled: false });
+    expect(opts[1].description).toBe("Transcribes on the GPU.");
+    expect(opts[2].description).toBeNull();
+  });
+
+  it("puts the stranded code second, disabled, labelled by the registry name", () => {
+    const opts = engineOptions(AUTO, mac().choices, "kokoro", "Kokoro");
+    expect(opts[1]).toMatchObject({ code: "kokoro", label: "Kokoro", disabled: true });
+    expect(opts.slice(2).map((o) => o.code)).toEqual(["mlx-whisper", "faster-whisper"]);
+  });
+
+  it("labels a stranded code with no registry name by the code itself", () => {
+    expect(engineOptions(AUTO, [], "gone", null)[1].label).toBe("gone");
+  });
+
+  it("disables an unavailable choice and describes it with a capitalised reason", () => {
+    const opts = engineOptions(AUTO, linuxBox().choices, null, null);
+    expect(opts[1]).toMatchObject({
+      code: "mlx-whisper",
+      disabled: true,
+      description: "Needs Apple Silicon (this is linux/x86_64)",
+    });
+    expect(opts[2].disabled).toBe(false);
+  });
+
+  it("falls back to a generic reason when the server gave none", () => {
+    const choices = [{ ...mac().choices[0], available: false, reason: null }];
+    expect(engineOptions(AUTO, choices, null, null)[1].description).toBe(
+      "Not available on this machine",
+    );
+  });
+});
+
+describe("modelsOnOtherEngine", () => {
+  const model = (id: string, capability: string, effective: string | null): ModelEngine => ({
+    ...mac({ capability, effective }),
+    id,
+  });
+
+  it("counts only this capability's models whose engine differs", () => {
+    const row = mac({ effective: "mlx-whisper" });
+    const models = [
+      model("a", row.capability, "mlx-whisper"),
+      model("b", row.capability, "faster-whisper"),
+      model("c", row.capability, null),
+      model("d", "text-generation", "llama-cpp"),
+    ];
+    expect(modelsOnOtherEngine(row, models)).toBe(2);
+  });
+
+  it("is zero with no models", () => {
+    expect(modelsOnOtherEngine(mac(), [])).toBe(0);
+  });
+});

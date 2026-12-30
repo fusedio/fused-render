@@ -1,37 +1,10 @@
-// The Engines tab of /ai-models (SPEC §40, D302) — which local-model backend
-// serves each capability.
+// The Engines tab of /ai-models: which local-model backend serves each
+// capability. Master/detail: capabilities (plus idle unload) in a left nav, the
+// chosen one's engine cards and downloaded models on the right.
 //
-// **It lived on Preferences, and moving it is the point of this module.** The
-// setting is about MODELS, and every consequence of changing it is on this
-// page: which cards can be loaded, what their engine tags say, and what the
-// Local tab recommends. On the settings page a user had to know that "Inference
-// engines" was the answer to "why can't I load this?" — a question they were
-// asking with the unloadable card in front of them, two navigations away from
-// the control. Here the control and its consequences are one page apart by a
-// tab click, and every sentence that used to read "switch it in Preferences →
-// Inference engines" now points at a tab beside the one you are on.
-//
-// A TAB rather than a panel above the listing: it is a settings surface, and
-// stacking it on top of the grid would put a second heading hierarchy in front
-// of the section headings the Local tab just gained.
-//
-// The rendering is four lines of JSX per row; the SENTENCES are where this can
-// be wrong, and they live in `@apps/ai_models/lib/engines` with `engines.test.ts` driving
-// them. Not one of them changed in the move. What the move DID add there is
-// `switchOutcome`: on Preferences the consequences of a switch were on another
-// page and arriving here refetched them, and now they are the tab next door.
-//
-// **The `.prefs-*` classes did NOT survive the move, and the argument for
-// keeping them did not survive contact with the rendered page.** It was that a
-// switch which unloads a model should not look like one more thing on an
-// inventory page. What it produced was three bare native `<select>`s adrift on
-// an empty page, each under a heading and beside a repeated "Engine" label,
-// with its resolved status stranded on a line below — a form somebody forgot to
-// lay out, in an app where the two tabs beside it are made of cards. The
-// setting is not made less consequential by sharing the page's vocabulary; it
-// is made findable. One card per capability, one row inside it: the name, the
-// control, the reality.
-import { useEffect, useState } from "react";
+// The sentences live in `@apps/ai_models/lib/engines`, driven by `engines.test.ts`.
+import { useEffect, useRef, useState } from "react";
+import type { KeyboardEvent } from "react";
 import {
   getPrefs,
   putAiIdleUnloadMinutes,
@@ -44,49 +17,29 @@ import { SkeletonLines } from "@platform/ui/Skeleton";
 import EngineSelect from "@apps/ai_models/engines/EngineSelect";
 import {
   capabilityLabel,
-  engineNote,
+  engineOptions,
   ignoredWarning,
+  modelsOnOtherEngine,
   parseAiIdleMinutes,
-  servingLine,
   strandedSelection,
   switchOutcome,
 } from "@apps/ai_models/lib/engines";
 
-// One capability's engine: a listbox (`EngineSelect`) holding Automatic and
-// every backend.
-//
-// A dropdown rather than a radio list, so that a machine with three engines for
-// one capability is one line high instead of four — and so this reads like
-// every other choice-of-several in this app's settings, which are all selects.
-//
-// **This used to be a native `<select>`, and the reason it is not any more is
-// entirely about what an `<option>` can render.** The reason an unavailable
-// engine cannot be picked used to be folded into its own option's plain-text
-// label — "MLX Whisper (Apple Silicon) — needs Apple Silicon (this is
-// linux/x86_64)" — because a disabled `<option>` has nowhere else to say
-// anything and its `title` is not reliably shown at all. A registry sentence
-// is not always that short ("Diffusers (CUDA) — needs an NVIDIA GPU with its
-// driver loaded — there is no /dev/nvidiactl or /dev/nvidia0 on this machine
-// (this is linux/x86_64)"), and a native menu neither wraps nor styles that
-// text — it just clips it. `EngineSelect` is a listbox built for exactly this:
-// each option is up to two lines, a label and a muted wrapped description, so
-// the reason reads as a sentence instead of a truncated run-on.
-//
-// Unavailable engines stay in the menu, disabled. Hidden, a Linux user would
-// have no way to learn that the MLX path exists and why it is not for them —
-// and a stored preference for one is what the control still SHOWS as its
-// value (the trigger's own label), because "your choice, and why it is not in
-// force" is exactly what the muted lines underneath go on to explain. It is
-// the same rule the cards on the Local tab follow for their own controls:
-// disabled and explained, never absent.
-function CapabilityEngineRow({
+const IDLE_TAB = "idle";
+
+/** One capability's engines as a radio group of cards. */
+function CapabilityEnginePane({
   row,
+  models,
   auto,
+  labelId,
   onChange,
   onSwitched,
 }: {
   row: CapabilityEngine;
+  models: ModelEngine[];
   auto: string;
+  labelId: string;
   onChange: (p: Prefs) => void;
   /** A switch that changed something the rest of the page is showing. */
   onSwitched: () => void;
@@ -95,10 +48,9 @@ function CapabilityEngineRow({
   const [error, setError] = useState<string | null>(null);
   const [changed, setChanged] = useState<"switched" | "unloaded" | null>(null);
   const warning = ignoredWarning(row, auto);
-  const note = engineNote(row);
   const stranded = strandedSelection(row, auto);
-  const label = capabilityLabel(row.capability);
-  const serving = servingLine(row, auto);
+  const options = engineOptions(auto, row.choices, stranded, row.strandedLabel);
+  const nowLabel = row.effectiveShortLabel ?? row.effectiveLabel ?? row.effective;
 
   const choose = async (code: string) => {
     if (busy || code === row.selected) return;
@@ -106,18 +58,13 @@ function CapabilityEngineRow({
     setError(null);
     try {
       const next = await putEngineForCapability(row.capability, code);
-      // `row` is still the row this closure captured, i.e. the one the PUT
-      // replaced — which is the only state the "did anything move" half of the
-      // outcome can be measured against. Read `switchOutcome` for what each of
-      // the two halves is answering and who answers it.
+      // `row` is the row the PUT replaced: the baseline `switchOutcome`
+      // measures "did anything move" against.
       const outcome = switchOutcome(row, code, auto, next);
       onChange(next);
       setChanged(outcome);
-      // The Local tab is one tab click away and is STILL MOUNTED behind this
-      // one: its listing was fetched under the preference that just changed, so
-      // anything the switch moved has to reach it now. Nothing else would tell
-      // it — this page no longer remounts on the way here (it was a Preferences
-      // tab, and the navigation back is what used to refetch).
+      // The Local tab stays mounted behind this one with a listing fetched
+      // under the old preference, so a switch that moved something refreshes it.
       if (outcome) onSwitched();
     } catch (e) {
       setError((e as Error).message);
@@ -127,101 +74,76 @@ function CapabilityEngineRow({
   };
 
   return (
-    <div className="cc-mdcard am-engine-card">
-      {/* Capability, control, reality — one row, in that order. The three used
-          to be three stacked blocks, which is what made "Engine" a visible
-          label at all: a select on its own line has to say what it is for.
-          Beside the capability's own name it does not, and the repeated word
-          down a column of three was the loudest thing on the tab. The name IS
-          the label — but a <label htmlFor> pointing at the trigger is NOT how
-          that gets said to a screen reader: `for`/`htmlFor` makes the label
-          the control's WHOLE accessible name (HTML-AAM ranks it above the
-          button's own content), so a reader heard "Speech to text, button"
-          and never which engine was actually selected. A plain <span> with an
-          id, and `EngineSelect` builds its own `aria-labelledby` from it
-          (see that component's comment) that names BOTH the capability and
-          the current value. This also stops a click on the label from
-          forwarding to the button while the popup is open (a `<label>`'s
-          default behaviour, and the second half of the same bug: mousedown
-          closed the popup as an outside click, and the forwarded click then
-          reopened it). */}
-      <div className="am-engine-row">
-        <span id={`engine-${row.capability}-label`} className="am-engine-cap">
-          {label}
-        </span>
-        {/* The stranded stored code (`strandedSelection`) and each real
-            choice's disabled-reason (`choiceReason`) are both rendered INSIDE
-            the popup by `EngineSelect` itself — see its own comment for why a
-            listbox can say what a native `<select>` could not. */}
-        <EngineSelect
-          labelId={`engine-${row.capability}-label`}
-          auto={auto}
-          selected={row.selected}
-          choices={row.choices}
-          stranded={stranded}
-          strandedLabel={row.strandedLabel}
-          disabled={busy}
-          onChange={choose}
-        />
-        {/* What is ACTUALLY serving this capability, beside the control rather
-            than under it: the trigger shows the choice, this reports reality,
-            and they are allowed to differ — which only reads as a pair when
-            they are on one line. Null (via `servingLine`) exactly when they
-            cannot differ in a way worth saying: a concrete, honoured selection
-            that already IS what is serving, which the trigger's own label
-            already names. */}
-        {serving && <span className="am-engine-serving">{serving}</span>}
-      </div>
-      {/* What running on the engine in force is LIKE — the memory ceiling on
-          MLX FLUX, MLX Whisper's GPU speed. It sat over the Discover tab's
-          capability sections, which was the wrong page twice: three of six
-          runners have a note, so those sections came out blotchy and the
-          sentences read as noise; and the FLUX one is not a fact but a
-          CAUTION — it is what tells somebody on a 16GB Mac to move back to
-          Diffusers, and it was two tabs away from the control that does it.
-          Here it sits under the select it is about.
-
-          MUTED: this is not a report of a problem, it describes what a
-          backend is like. */}
-      {note && <div className="am-engine-note">{note}</div>}
-      {/* The one line on this card that IS reporting a problem — a stored
-          preference this machine is not honouring — so it carries the
-          `.warning` modifier and the app's `--warning` colour rather than the
-          muted grey every other line here uses. Everything else on the card
-          describes normal state; this one says a choice silently didn't
-          take. */}
-      {warning && <div className="am-engine-note warning">{warning}</div>}
-      {/* The consequence, in four words at most. It stays because an unload is
-          a real thing that just happened to the user's machine and nothing else
-          on screen would report it — but the paragraph explaining WHY the model
-          was unloaded and how suggestion lists work was an essay after picking
-          a menu item.
-
-          TWO sentences because there are two outcomes, and the shorter one is
-          not a weaker version of the longer: "Switched." is the whole truth
-          when the engine moved and no model was resident to lose. */}
+    <div className="am-engine-pane">
+      <fieldset className="am-engine-choices" role="radiogroup" aria-labelledby={labelId} disabled={busy}>
+        {options.map((o) => {
+          const checked = o.code === row.selected;
+          return (
+            <label
+              key={o.code}
+              className={`am-engine-card${checked ? " checked" : ""}${o.disabled ? " disabled" : ""}`}
+            >
+              <input
+                type="radio"
+                className="am-engine-radio-input"
+                name={`engine-${row.capability}`}
+                value={o.code}
+                checked={checked}
+                disabled={o.disabled}
+                onChange={() => choose(o.code)}
+              />
+              <span className="am-engine-ring" aria-hidden="true" />
+              <span className="am-engine-card-label">{o.label}</span>
+              {o.code === auto && checked && row.effective ? (
+                <span className="am-engine-now">now: {nowLabel}</span>
+              ) : (
+                <span />
+              )}
+              {o.description && <span className="am-engine-card-desc">{o.description}</span>}
+            </label>
+          );
+        })}
+      </fieldset>
+      {warning && <div className="am-engine-warning">{warning}</div>}
       {changed && (
-        <div className="am-engine-note">
+        <div className="am-engine-muted">
           {changed === "unloaded" ? "Switched. Loaded model unloaded." : "Switched."}
         </div>
       )}
       {error && <ErrorBanner>{error}</ErrorBanner>}
+      {models.length > 0 && (
+        <>
+          <h3 className="am-engine-heading">Downloaded models</h3>
+          <div className="am-engine-models">
+            {models.map((m) => (
+              <ModelEngineRow
+                key={m.id}
+                row={m}
+                capabilityEffective={row.effective}
+                auto={auto}
+                onChange={onChange}
+                onSwitched={onSwitched}
+              />
+            ))}
+          </div>
+        </>
+      )}
     </div>
   );
 }
 
-// One DOWNLOADED model's own engine pin (D1456), under its capability's row.
-// The same listbox as the capability row, because the choices and the "ignored:
-// reason" sentence are the same facts one level down; a pin outranks the
+// One downloaded model's own engine pin (D1456). A pin outranks the
 // capability's choice when its runner can run here, and is ignored with the
 // reason when it cannot.
 function ModelEngineRow({
   row,
+  capabilityEffective,
   auto,
   onChange,
   onSwitched,
 }: {
   row: ModelEngine;
+  capabilityEffective: string | null;
   auto: string;
   onChange: (p: Prefs) => void;
   onSwitched: () => void;
@@ -248,10 +170,21 @@ function ModelEngineRow({
   };
 
   return (
-    <div className="am-engine-row">
-      <span id={labelId} className="am-engine-cap">
-        {row.id}
-      </span>
+    <div className="am-engine-model">
+      <div style={{ minWidth: 0 }}>
+        <div id={labelId} className="am-engine-model-id" title={row.id}>
+          {row.id}
+        </div>
+        {warning ? (
+          <div className="am-engine-warning">{warning}</div>
+        ) : (
+          row.effective !== capabilityEffective && (
+            <div className="am-engine-muted">
+              Runs on {row.effectiveShortLabel ?? row.effectiveLabel ?? row.effective}
+            </div>
+          )
+        )}
+      </div>
       <EngineSelect
         labelId={labelId}
         auto={auto}
@@ -262,30 +195,30 @@ function ModelEngineRow({
         disabled={busy}
         onChange={choose}
       />
-      {row.effective && (
-        <span className="am-engine-serving">
-          {`Using ${row.effectiveShortLabel ?? row.effectiveLabel ?? row.effective}.`}
-        </span>
+      {error && (
+        <div className="am-engine-model-error">
+          <ErrorBanner>{error}</ErrorBanner>
+        </div>
       )}
-      {warning && <div className="am-engine-note warning">{warning}</div>}
-      {error && <ErrorBanner>{error}</ErrorBanner>}
     </div>
   );
 }
 
-// The idle-unload window (SPEC AI-13): a resident local model this machine
-// hasn't used in a while gives its gigabytes back on its own. A card below
-// the per-capability rows rather than a fourth column inside them — it is not
-// about any one capability, it is a global number the reaper reads once per
-// tick.
+// The idle-unload window (SPEC AI-13): a resident local model unused for a
+// while gives its memory back. A global number, not per capability.
 //
-// The env override gets the SAME locked-control treatment as the call log's
-// retention window (Preferences.tsx): the number shown is still the STORED
-// choice (a PUT round-trips it, and it applies once the variable is
-// removed), the field is disabled while an override is genuinely in force,
-// and the muted line names both what is actually happening and what is
-// forcing it.
-function AiIdleWindowCard({ prefs, onChange }: { prefs: Prefs; onChange: (p: Prefs) => void }) {
+// An env override locks the field (same treatment as the call log's retention
+// window in Preferences.tsx): the number shown is still the STORED choice, and
+// the muted line names what is forcing the effective value.
+function AiIdleWindowPane({
+  prefs,
+  labelId,
+  onChange,
+}: {
+  prefs: Prefs;
+  labelId: string;
+  onChange: (p: Prefs) => void;
+}) {
   const idle = prefs.ai_idle;
   const locked = idle.forced_by !== null;
   // Local text, not `idle.minutes` directly: a bare number input has to let
@@ -325,17 +258,15 @@ function AiIdleWindowCard({ prefs, onChange }: { prefs: Prefs; onChange: (p: Pre
   };
 
   return (
-    <div className="cc-mdcard am-engine-card">
-      <div className="am-engine-row">
-        <label className="am-engine-cap" htmlFor="ai-idle-minutes">
-          Idle unload
-        </label>
+    <div className="am-engine-idle">
+      <div className="am-engine-idle-field">
         <input
           id="ai-idle-minutes"
           type="number"
           min={0}
           max={1440}
           className="field-control am-engine-select"
+          aria-labelledby={labelId}
           value={value}
           disabled={busy || locked}
           onChange={(e) => setValue(e.target.value)}
@@ -344,15 +275,17 @@ function AiIdleWindowCard({ prefs, onChange }: { prefs: Prefs; onChange: (p: Pre
             if (e.key === "Enter") (e.target as HTMLInputElement).blur();
           }}
         />
-        <span className="am-engine-serving">
+        <span className="am-engine-muted">
           {idle.effective_minutes === 0
             ? "Never unloads on its own."
             : `Unloads an idle model after ${idle.effective_minutes} min.`}
         </span>
       </div>
-      <p className="am-engine-note">Minutes before an unused model is unloaded. 0 = never.</p>
+      <p className="am-engine-muted" style={{ margin: 0 }}>
+        Minutes before an unused model is unloaded. 0 = never.
+      </p>
       {locked && (
-        <p className="am-engine-note">
+        <p className="am-engine-muted" style={{ margin: 0 }}>
           Locked by <code>FUSED_RENDER_AI_IDLE_MINUTES={idle.forced_by}</code> for this process;
           the value above applies once the variable is removed.
         </p>
@@ -362,17 +295,20 @@ function AiIdleWindowCard({ prefs, onChange }: { prefs: Prefs; onChange: (p: Pre
   );
 }
 
-/** The tab's whole content: one row per capability, over its own copy of prefs.
+const tabId = (key: string) => `engines-tab-${key}`;
+const panelId = (key: string) => `engines-panel-${key}`;
+
+/** The tab's whole content, over its own copy of prefs.
  *
- *  It fetches `/api/prefs` itself rather than being handed them, because this is
- *  the only thing on /ai-models that reads a preference — threading a prefs
- *  load through the page would make every visit to the Local tab pay for a
- *  request nothing on it uses. The tab is not mounted until it is selected, so
- *  the fetch happens on the click.
+ *  It fetches `/api/prefs` itself: this is the only thing on /ai-models that
+ *  reads a preference, and the tab is not mounted until it is selected.
  */
 export default function EnginesTab({ onSwitched }: { onSwitched: () => void }) {
   const [prefs, setPrefs] = useState<Prefs | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Local state on purpose: the selection is not written to the URL.
+  const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const tabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
 
   useEffect(() => {
     let alive = true;
@@ -384,47 +320,100 @@ export default function EnginesTab({ onSwitched }: { onSwitched: () => void }) {
     };
   }, []);
 
+  if (!prefs) {
+    return (
+      <div className="am-engines-status">
+        {error && <ErrorBanner>{error}</ErrorBanner>}
+        {!error && <SkeletonLines rows={3} label="Loading engines" />}
+      </div>
+    );
+  }
+
+  const capabilities = prefs.engines.capabilities;
+  const allModels = prefs.engines.models ?? [];
+  const keys = [...capabilities.map((c) => c.capability), IDLE_TAB];
+  const active = selectedKey !== null && keys.includes(selectedKey) ? selectedKey : keys[0];
+  const row = capabilities.find((c) => c.capability === active);
+
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    const at = keys.indexOf(active);
+    let next = -1;
+    if (e.key === "ArrowDown") next = (at + 1) % keys.length;
+    else if (e.key === "ArrowUp") next = (at - 1 + keys.length) % keys.length;
+    else if (e.key === "Home") next = 0;
+    else if (e.key === "End") next = keys.length - 1;
+    if (next < 0) return;
+    e.preventDefault();
+    setSelectedKey(keys[next]);
+    tabRefs.current[keys[next]]?.focus();
+  };
+
+  const tab = (key: string, name: string, sub: React.ReactNode) => (
+    <button
+      key={key}
+      ref={(el) => {
+        tabRefs.current[key] = el;
+      }}
+      type="button"
+      role="tab"
+      id={tabId(key)}
+      className="am-engine-tab"
+      aria-selected={active === key}
+      aria-controls={panelId(key)}
+      tabIndex={active === key ? 0 : -1}
+      onClick={() => setSelectedKey(key)}
+    >
+      <span className="am-engine-tab-name">{name}</span>
+      <span className="am-engine-tab-sub">{sub}</span>
+    </button>
+  );
+
   return (
     <div className="am-engines">
-      {error && <ErrorBanner>{error}</ErrorBanner>}
-      {!prefs && !error && <SkeletonLines rows={3} label="Loading engines" />}
-      {prefs && (
-        <>
-          {/* No heading and no intro paragraph. The page's own head already
-              says "AI Models" over "Which backend runs each kind of local
-              model", so an <h2> reading "Inference engines" above a
-              paragraph reading "Which backend runs local models" was the tab
-              restating its own chrome twice before saying anything. What
-              cannot be inferred from three controls is what their first
-              option means — that sentence used to live here as the tab's one
-              paragraph, and now lives on the Automatic option itself
-              (`EngineSelect`'s `buildOptions`), where it is read at the
-              moment it answers a question rather than skimmed past above
-              three closed controls. */}
-          {prefs.engines.capabilities.map((row) => (
-            <div key={row.capability}>
-              <CapabilityEngineRow
-                row={row}
-                auto={prefs.engines.auto}
-                onChange={setPrefs}
-                onSwitched={onSwitched}
-              />
-              {(prefs.engines.models ?? [])
-                .filter((m) => m.capability === row.capability)
-                .map((m) => (
-                  <ModelEngineRow
-                    key={m.id}
-                    row={m}
-                    auto={prefs.engines.auto}
-                    onChange={setPrefs}
-                    onSwitched={onSwitched}
-                  />
-                ))}
-            </div>
-          ))}
-          <AiIdleWindowCard prefs={prefs} onChange={setPrefs} />
-        </>
-      )}
+      <div
+        className="am-engine-nav"
+        role="tablist"
+        aria-orientation="vertical"
+        aria-label="Engines"
+        onKeyDown={onKeyDown}
+      >
+        {capabilities.map((c) => {
+          const other = modelsOnOtherEngine(c, allModels);
+          return tab(
+            c.capability,
+            capabilityLabel(c.capability),
+            <>
+              {c.effectiveShortLabel ?? c.effectiveLabel ?? "Not available here"}
+              {other > 0 && (
+                <span className="am-engine-tab-warn"> · {other} on another engine</span>
+              )}
+            </>,
+          );
+        })}
+        <div className="am-engine-nav-sep" role="separator" />
+        {tab(
+          IDLE_TAB,
+          "Idle unload",
+          prefs.ai_idle.effective_minutes === 0
+            ? "Never"
+            : `After ${prefs.ai_idle.effective_minutes} min`,
+        )}
+      </div>
+      <div role="tabpanel" id={panelId(active)} aria-labelledby={tabId(active)}>
+        {row ? (
+          <CapabilityEnginePane
+            key={row.capability}
+            row={row}
+            models={allModels.filter((m) => m.capability === row.capability)}
+            auto={prefs.engines.auto}
+            labelId={tabId(row.capability)}
+            onChange={setPrefs}
+            onSwitched={onSwitched}
+          />
+        ) : (
+          <AiIdleWindowPane prefs={prefs} labelId={tabId(IDLE_TAB)} onChange={setPrefs} />
+        )}
+      </div>
     </div>
   );
 }
