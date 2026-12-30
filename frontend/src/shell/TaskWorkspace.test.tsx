@@ -114,7 +114,6 @@ test("an archived card wears no hold markers and its group has no checkbox", asy
   serve();
   const r = await render([task({ key: "c", status: "archived" })]);
   const card = r.root.findByProps({ "data-key": "c" });
-  expect(within(card, "ws-badge ws-clear")).toHaveLength(0);
   expect(within(card, "ws-marker")).toHaveLength(0);
   expect(within(card, "ws-skel")).toHaveLength(0);
   const heads = r.root.findAll((n) => typeof n.props.className === "string" && n.props.className.includes("ws-group-head"));
@@ -130,25 +129,12 @@ test("an unread row is marked for bold; a read one is not", async () => {
   expect(byKey("b").props["data-unread"]).toBeUndefined();
 });
 
-test("a clear task says clear once its holds have loaded", async () => {
-  serve();
-  const r = await render([task({ key: "a", last_active: Math.floor(Date.now() / 1000) - 25 * 3600 })]);
-  expect(r.root.findByProps({ className: "ws-badge ws-clear" }).children.join("")).toBe("safe to archive");
-});
-
-test("a fresh done task with no holds sits in Your turn and wears no safe-to-archive badge", async () => {
-  serve();
-  const r = await render([task({ key: "a", last_active: Math.floor(Date.now() / 1000) - 3600 })]);
-  expect(r.root.findAllByProps({ className: "ws-badge ws-clear" })).toHaveLength(0);
-});
-
 test("the card drops reasons its chips or bold title already say, and the status word for Done", async () => {
   serve();
   const r = await render([
     task({ key: "a", status: "done", unread: 3, background_jobs: { count: 1, run_id: "r", jobs: [{ id: "j", title: "dev" }] } }),
   ]);
-  // Held (bg job), so no "clear" tag, and nothing left to print as text.
-  expect(r.root.findAllByProps({ className: "ws-badge ws-clear" })).toHaveLength(0);
+  // Held (bg job), and nothing left to print as text.
   expect(r.root.findAllByProps({ className: "ws-badge ws-marker" })).toHaveLength(0);
   expect(r.root.findAllByProps({ className: "ws-badge ws-status" })).toHaveLength(0);
 });
@@ -412,35 +398,31 @@ test("the branch chip shows the worktree branch, naming the others in its title,
 
 // -- Revision 4: two lines per card ---------------------------------------------
 const within = (n: { findAllByProps: (p: object) => unknown[] }, cls: string) => n.findAllByProps({ className: cls });
-const head = (card: ReturnType<ReturnType<typeof create>["root"]["findByProps"]>) => card.findByProps({ className: "ws-card-head" });
 
-test("a card with only 'clear' is one line: clear rides line 1's right, after the time", async () => {
+test("a card with nothing to say is one line", async () => {
   serve();
   const r = await render([task({ key: "a" })]);
   const card = r.root.findByProps({ "data-key": "a" });
   expect(within(card, "ws-card-line2")).toHaveLength(0);
-  expect(within(head(card), "ws-badge ws-clear")).toHaveLength(1);
+  expect(within(card, "ws-card-facts")).toHaveLength(0);
 });
 
-test("a preview plus clear: clear sits at line 2's right end, not on its own line", async () => {
+test("a preview alone: line 2 has the preview and no facts group", async () => {
   serve();
   const r = await render([task({ key: "a", title: "Fix", last_message: { role: "assistant", text: "Merged.", at: 1 } })]);
   const card = r.root.findByProps({ "data-key": "a" });
   const line2 = card.findByProps({ className: "ws-card-line2" });
   expect(within(line2, "ws-preview")).toHaveLength(1);
-  expect(within(line2.findByProps({ className: "ws-card-facts" }), "ws-badge ws-clear")).toHaveLength(1);
-  expect(within(head(card), "ws-badge ws-clear")).toHaveLength(0);
-  expect(within(card, "ws-card-facts")).toHaveLength(1);
+  expect(within(card, "ws-card-facts")).toHaveLength(0);
 });
 
-test("facts sit in line 2's right group, clear last; a fact-only card has no left group", async () => {
+test("facts sit in line 2's right group; a fact-only card has no left group", async () => {
   serve();
   const r = await render([task({ key: "a", prs: [{ repo: "o/r", number: 1 }] } as Partial<Task>)]);
   const card = r.root.findByProps({ "data-key": "a" });
   const facts = card.findByProps({ className: "ws-card-facts" });
   expect(within(facts, "ws-prs")).toHaveLength(1);
   expect(within(card, "ws-card-ctx")).toHaveLength(0);
-  expect(within(head(card), "ws-badge ws-clear")).toHaveLength(0);
 });
 
 test("no hover x is rendered on a card", async () => {
