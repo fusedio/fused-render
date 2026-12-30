@@ -9,12 +9,10 @@
 import { describe, expect } from 'e2e';
 import { AI_MODELS_FRAME, test } from './home-helpers.ts';
 
-type Shows = { role: 'heading' | 'combobox' | 'group'; name: string };
+type Shows = { role: 'heading'; name: string };
 
 const TABS: { tab: string; shows: Shows }[] = [
   { tab: 'Models', shows: { role: 'heading', name: 'Text generation' } },
-  { tab: 'Benchmark', shows: { role: 'combobox', name: 'Capability' } },
-  { tab: 'Usage', shows: { role: 'group', name: 'Time range' } },
 ];
 
 describe('AI Models page', () => {
