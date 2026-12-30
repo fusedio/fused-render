@@ -462,6 +462,8 @@ export interface PermissionRow {
   severity?: "" | RiskSeverity;
   /** One plain-English sentence on what the call does; "" until ready. */
   risk_summary?: string;
+  /** Why the Ask-when-risky policy asked, when it could not read the code the call runs ("bunx runs a package that is not read"). Set means the card shows "Not rated" and this reason, never a severity. "" or absent otherwise. */
+  ask_reason?: string;
   /** "pending" while the assessment runs (the card shows a placeholder), "severity" once the severity is known and the summary is still being written, "failed" or "" shows nothing extra. */
   risk_state?: RiskState;
   /** WHY a deny nobody clicked: "abandoned" (the CLI walked away from the

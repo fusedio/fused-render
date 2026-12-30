@@ -81,6 +81,9 @@
 .gate-pill.high {
   --rk: var(--gate-err);
 }
+.gate-pill.unrated {
+  --rk: var(--gate-muted);
+}
 .gate-sum {
   margin: 0;
 }

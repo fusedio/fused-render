@@ -31,6 +31,15 @@ describe("GateCard", () => {
     expect(html({ riskPending: true, resolved: true })).not.toContain("Assessing risk…");
     expect(html({ riskPending: true, severity: "low" })).not.toContain("Assessing risk…");
   });
+  test("an ask reason draws a neutral Not rated pill and the reason, no severity", () => {
+    const out = html({ askReason: "bunx runs a package that is not read.", riskSummary: "Type-checks the project." });
+    expect(out).toContain('class="gate-pill unrated">Not rated<');
+    expect(out).toContain("Asked because bunx runs a package that is not read.");
+    expect(out).toContain("Type-checks the project.");
+    expect(out).not.toContain("Low risk");
+    expect(out).not.toContain("Assessing risk…");
+    expect(html({ askReason: "why", riskPending: true })).toContain("Describing…");
+  });
   test("an unknown severity draws no pill", () => {
     const out = html({ severity: "critical" });
     expect(out).not.toContain("gate-pill");

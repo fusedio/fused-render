@@ -3961,7 +3961,9 @@ def _risk_worker(perm_dir: str, request_id: str, tool: str, tool_input: dict) ->
         data = _read_risk(perm_dir, request_id)
         kwargs = _risk_kwargs(os.path.dirname(perm_dir), tool, tool_input)
         try:
-            if data.get("severity") not in ("low", "medium", "high"):
+            if data.get("asked_because"):
+                pass  # the card says why it asked; no severity is paid for
+            elif data.get("severity") not in ("low", "medium", "high"):
                 try:
                     sev = risk.severity(tool, tool_input, **kwargs)
                 except Exception:  # noqa: BLE001 — no score is the documented failure mode
@@ -3985,22 +3987,38 @@ def _risk_worker(perm_dir: str, request_id: str, tool: str, tool_input: dict) ->
 
 
 def _risk_fields(perm_dir: str, request_id: str, tool: str, tool_input: dict, decided: bool) -> dict:
-    """`severity` / `risk_summary` / `risk_state` for one row. state: "ready"
-    (severity, and the summary unless it failed), "severity" (severity known,
-    summary in flight), "failed", "pending" (an undecided request whose read is
-    in flight; started here the first time it is seen) or "" (nothing to say: a
-    decided or non-approval request with no read on disk)."""
+    """`severity` / `risk_summary` / `risk_state` / `ask_reason` for one row.
+    state: "ready" (severity, and the summary unless it failed), "severity"
+    (severity known, summary in flight), "failed", "pending" (an undecided
+    request whose read is in flight; started here the first time it is seen) or
+    "" (nothing to say: a decided or non-approval request with no read on disk).
+    `ask_reason` is why the gate asked when it could not read the code the call
+    runs: then there is no severity, and "ready" means the summary is known."""
     got = _read_risk(perm_dir, request_id)
+    reason = got.get("asked_because")
+    reason = reason if isinstance(reason, str) else ""
     sev, why = got.get("severity"), got.get("summary")
-    sev = sev if sev in ("low", "medium", "high") else ""
-    if got and not sev:
-        return {"severity": "", "risk_summary": "", "risk_state": "failed"}
-    if sev and isinstance(why, str) and why:
-        return {"severity": sev, "risk_summary": why, "risk_state": "ready"}
-    if sev and (got.get("summary_failed") or decided):
-        return {"severity": sev, "risk_summary": "", "risk_state": "ready"}
-    if not sev and (decided or tool in _RISK_SKIP or os.environ.get("FUSED_RENDER_PERMISSION_RISK") == "0"):
-        return {"severity": "", "risk_summary": "", "risk_state": ""}
+    sev = sev if sev in ("low", "medium", "high") and not reason else ""
+    why = why if isinstance(why, str) else ""
+
+    def out(state: str, summary: str = "") -> dict:
+        return {"severity": sev, "risk_summary": summary, "risk_state": state, "ask_reason": reason}
+
+    if reason:
+        if why:
+            return out("ready", why)
+        if got.get("summary_failed") or decided or tool in _RISK_SKIP \
+                or os.environ.get("FUSED_RENDER_PERMISSION_RISK") == "0":
+            return out("ready")
+    else:
+        if got and not sev:
+            return out("failed")
+        if sev and why:
+            return out("ready", why)
+        if sev and (got.get("summary_failed") or decided):
+            return out("ready")
+        if not sev and (decided or tool in _RISK_SKIP or os.environ.get("FUSED_RENDER_PERMISSION_RISK") == "0"):
+            return out("")
     key = (perm_dir, request_id)
     with _RISK_LOCK:
         fresh = key not in _RISK_INFLIGHT
@@ -4013,8 +4031,8 @@ def _risk_fields(perm_dir: str, request_id: str, tool: str, tool_input: dict, de
         except RuntimeError:
             with _RISK_LOCK:
                 _RISK_INFLIGHT.discard(key)
-            return {"severity": sev, "risk_summary": "", "risk_state": "ready" if sev else "failed"}
-    return {"severity": sev, "risk_summary": "", "risk_state": "severity" if sev else "pending"}
+            return out("ready" if (sev or reason) else "failed")
+    return out("severity" if sev else "pending")
 
 
 def _permissions(run_dir: str) -> list:

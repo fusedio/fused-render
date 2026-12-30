@@ -3283,3 +3283,12 @@ def test_an_auto_approved_call_is_listed_with_its_note(agent, tmp_path):
     agent._write_decision(agent._perm_dir(run_dir), "req-q", {"decision": "allow", "scope": "once"})
     (row,) = agent._permissions(run_dir)
     assert row["auto"] == "Auto-approved · safe command" and row["tool_use_id"] == "toolu_9"
+
+
+def test_risky_mode_unread_code_parks_a_card_with_the_reason_and_no_severity(tmp_path, monkeypatch):
+    srv, perm_dir, cwd, calls = _risky_server(tmp_path, monkeypatch, severity="low")
+    payload = _risky_approve(srv, "Bash", {"command": "bunx tsc --noEmit"})
+    assert payload["behavior"] == "deny" and calls == []    # unread code: the model is not asked
+    (req,) = [json.loads(p.read_text()) for p in perm_dir.glob("*.req.json")]
+    sidecar = json.loads((perm_dir / (req["id"] + ".risk.json")).read_text())
+    assert "severity" not in sidecar and "bunx" in sidecar["asked_because"]

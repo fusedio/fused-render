@@ -39,6 +39,8 @@ export interface GateCardProps {
   /** low | medium | high. Anything else (absent, or from a newer server) draws no pill. */
   severity?: string;
   riskSummary?: string;
+  /** Why the card was raised without a rating (the code the call runs could not be read). Draws a neutral "Not rated" pill and an "Asked because ..." line where the severity pill would be. */
+  askReason?: string;
   /** The assessment is still being written (the whole of it, or just the summary once a severity is shown): a muted placeholder, until the card is resolved. */
   riskPending?: boolean;
   sub?: string;
@@ -61,17 +63,20 @@ export interface GateCardProps {
 export function GateCard(p: GateCardProps) {
   const label = severityLabel(p.severity);
   const why = (p.riskSummary || "").trim();
-  const pending = !!p.riskPending && !p.resolved && !label && !why;
-  const describing = !!p.riskPending && !p.resolved && !!label && !why;
+  const reason = (p.askReason || "").trim().replace(/[.\s]+$/, "");
+  const pending = !!p.riskPending && !p.resolved && !label && !why && !reason;
+  const describing = !!p.riskPending && !p.resolved && (!!label || !!reason) && !why;
   return (
     <div
       {...p.rootProps}
       className={cn("gate-card", p.resolved && "is-resolved", p.touch && "is-touch", p.className)}
     >
       <div className="gate-head">{p.head}</div>
-      {label || why ? (
+      {label || why || reason ? (
         <div className="gate-risk">
           {label ? <span className={cn("gate-pill", p.severity)}>{label}</span> : null}
+          {!label && reason ? <span className="gate-pill unrated">Not rated</span> : null}
+          {!label && reason ? <span className="gate-sum">Asked because {reason}.</span> : null}
           {why ? <span className="gate-sum">{why}</span> : null}
           {describing ? <span className="gate-sum is-pending">Describing…</span> : null}
         </div>

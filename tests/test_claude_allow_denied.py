@@ -684,3 +684,48 @@ def test_a_host_call_folder_is_where_the_card_code_is_read(agent, tmp_path, monk
     # a folder outside the run's folder is not read from
     got = agent._risk_kwargs(str(run_dir), "Bash", {"command": "npm run clean", "_cwd": str(tmp_path)})
     assert "code" not in got
+
+
+def test_an_ask_reason_skips_the_severity_call_and_still_gets_a_summary(agent, tmp_path, monkeypatch):
+    perm_dir = tmp_path / "run" / "perm"
+    perm_dir.mkdir(parents=True)
+    (perm_dir / "p1.risk.json").write_text(json.dumps({"asked_because": "bunx runs a package that is not read"}))
+    calls = []
+
+    class Risk:
+        @staticmethod
+        def severity(tool, tool_input, **kw):
+            calls.append("severity")
+            return "low"
+
+        @staticmethod
+        def summary(tool, tool_input, **kw):
+            calls.append("summary")
+            return "Type-checks the project."
+
+    monkeypatch.setattr(agent, "_risk_module", lambda: Risk)
+    agent._risk_worker(str(perm_dir), "p1", "Bash", {"command": "bunx tsc"})
+    assert calls == ["summary"]
+    got = json.loads((perm_dir / "p1.risk.json").read_text())
+    assert got == {"asked_because": "bunx runs a package that is not read", "summary": "Type-checks the project."}
+    fields = agent._risk_fields(str(perm_dir), "p1", "Bash", {"command": "bunx tsc"}, False)
+    assert fields == {"severity": "", "risk_summary": "Type-checks the project.", "risk_state": "ready",
+                      "ask_reason": "bunx runs a package that is not read"}
+
+
+def test_risk_fields_for_an_ask_reason_is_never_failed_and_other_rows_carry_an_empty_reason(agent, tmp_path, monkeypatch):
+    perm_dir = tmp_path / "perm"
+    perm_dir.mkdir()
+    monkeypatch.setattr(agent, "_risk_worker", lambda *a, **k: None)
+    monkeypatch.delenv("FUSED_RENDER_PERMISSION_RISK", raising=False)
+    (perm_dir / "a.risk.json").write_text(json.dumps({"asked_because": "why"}))
+    f = agent._risk_fields(str(perm_dir), "a", "Bash", {}, False)
+    assert f["risk_state"] == "pending" and f["severity"] == "" and f["ask_reason"] == "why"
+    assert agent._risk_fields(str(perm_dir), "a", "Bash", {}, True)["risk_state"] == "ready"
+    (perm_dir / "b.risk.json").write_text(json.dumps({"asked_because": "why", "summary_failed": True}))
+    assert agent._risk_fields(str(perm_dir), "b", "Bash", {}, False)["risk_state"] == "ready"
+    (perm_dir / "c.risk.json").write_text(json.dumps({"severity": "low", "summary": "x"}))
+    assert agent._risk_fields(str(perm_dir), "c", "Bash", {}, False) == {
+        "severity": "low", "risk_summary": "x", "risk_state": "ready", "ask_reason": ""}
+    (perm_dir / "d.risk.json").write_text(json.dumps({"failed": True}))
+    assert agent._risk_fields(str(perm_dir), "d", "Bash", {}, False)["risk_state"] == "failed"

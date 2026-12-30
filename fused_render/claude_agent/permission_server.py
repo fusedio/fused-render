@@ -1047,12 +1047,15 @@ def _handle_approve(args: dict) -> dict:
         })
         return _text(_permission_result(tool_name, tool_input,
                                         {"decision": "allow", "scope": "once"}))
-    if verdict.get("severity"):
+    if verdict.get("severity") or (verdict.get("unseen") and verdict.get("why") == "unassessed"):
         # The severity the gate already paid for goes on the card at once; the
         # summary is fetched for the card afterwards (agent.py `_risk_worker`).
+        # A call asked because its code could not be read carries that reason
+        # instead, and no severity (the card says "Not rated").
         try:
             _write_atomic(os.path.join(PERM_DIR, req_id + ".risk.json"),
-                          {"severity": verdict["severity"]})
+                          {"severity": verdict["severity"]} if verdict.get("severity")
+                          else {"asked_because": str(verdict["unseen"])})
         except OSError:
             pass
     _write_atomic(os.path.join(PERM_DIR, req_id + ".req.json"), {
