@@ -212,3 +212,13 @@ def test_code_over_the_cap_is_refused_not_truncated():
 
 def test_the_scale_ties_low_to_the_code_shown():
     assert "Running a script never makes a call low by itself" in pr.SEVERITY_PROMPT
+
+
+def test_the_scale_makes_project_writes_low_and_only_destroying_high():
+    prompt = pr.SEVERITY_PROMPT
+    low, rest = prompt.split("- medium:")
+    medium, high = rest.split("- high:")
+    assert "creating or editing files inside the project" in low
+    assert "force-push" in high and "deleting files or folders" in high
+    assert "force-push" not in low and "force-push" not in medium
+    assert "adds a new dependency" not in high and "adding a new dependency" in medium

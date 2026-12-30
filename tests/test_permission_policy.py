@@ -993,3 +993,72 @@ def test_a_symlink_in_a_system_style_folder_to_a_non_system_program_is_unseen(tm
     link.symlink_to(real)
     monkeypatch.setattr(pp, "_SYSTEM_DIRS", (str(tmp_path / "usr") + "/",))
     _unseen(str(tmp_path), "%s/setsid echo hi" % link)
+
+
+# --- local bins run by bunx / npx / pnpx are rateable ----------------------------
+def _install_bin(folder, name="tsc"):
+    bindir = folder / "node_modules" / ".bin"
+    bindir.mkdir(parents=True)
+    exe = bindir / name
+    exe.write_text("#!/bin/sh\n")
+    exe.chmod(0o755)
+
+
+@pytest.mark.parametrize("runner", ["bunx", "npx", "pnpx"])
+def test_an_installed_bin_in_the_folder_is_rated_not_unseen(tmp_path, runner):
+    _install_bin(tmp_path)
+    d, shown = _seen_by_model(str(tmp_path), "%s tsc --noEmit" % runner)
+    assert d["action"] == "allow" and d["why"] == "model" and d.get("unseen") is None and shown == [""]
+
+
+def test_an_installed_bin_in_an_ancestor_inside_the_project_is_rated(tmp_path):
+    _install_bin(tmp_path)
+    (tmp_path / "pkg" / "sub").mkdir(parents=True)
+    d, _ = _seen_by_model(str(tmp_path), "cd pkg/sub && bunx tsc")
+    assert d["action"] == "allow" and d["why"] == "model"
+
+
+def test_a_cd_into_a_subfolder_looks_for_the_bin_there(tmp_path):
+    _install_bin(tmp_path / "frontend")
+    d, _ = _seen_by_model(str(tmp_path), "cd frontend && bunx tsc --noEmit -p .")
+    assert d["action"] == "allow" and d["why"] == "model"
+    d, _ = _seen_by_model(str(tmp_path), "cd src && bunx tsc --noEmit")
+    assert d["action"] == "ask" and d["why"] == "unassessed"
+
+
+def test_a_bin_that_is_not_installed_is_unseen(tmp_path):
+    d, shown = _seen_by_model(str(tmp_path), "bunx tsc --noEmit")
+    assert d["action"] == "ask" and d["why"] == "unassessed" and "not read" in d["unseen"] and shown == []
+
+
+@pytest.mark.parametrize("command", ["bunx tsc@5", "bunx -y tsc", "bunx some/pkg", "npx --yes tsc",
+                                     "bunx https://x.test/p.tgz", "bunx @scope/tsc"])
+def test_versioned_pathed_or_optioned_runner_forms_stay_unseen(tmp_path, command):
+    _install_bin(tmp_path)
+    (tmp_path / "node_modules" / ".bin" / "pkg").write_text("")
+    d, shown = _seen_by_model(str(tmp_path), command)
+    assert d["action"] == "ask" and d["why"] == "unassessed" and d["unseen"] and shown == [], command
+
+
+def test_a_bin_in_an_ancestor_outside_the_working_folder_is_unseen(tmp_path):
+    _install_bin(tmp_path)
+    inner = tmp_path / "proj"
+    inner.mkdir()
+    d, shown = _seen_by_model(str(inner), "bunx tsc")
+    assert d["action"] == "ask" and d["why"] == "unassessed" and shown == []
+
+
+def test_decide_allows_an_installed_bunx_bin_the_model_rates_low(tmp_path):
+    _install_bin(tmp_path)
+    d = pp.decide(*bash("bunx tsc --noEmit"), cwd=str(tmp_path), severity_fn=lambda *a, **k: "low")
+    assert d["action"] == "allow" and d["severity"] == "low"
+
+
+def test_note_severity_writes_the_reason_when_the_code_was_not_read(tmp_path):
+    import json
+    pp.note_severity(str(tmp_path), "a", {"action": "ask", "why": "unassessed", "severity": "", "unseen": "bunx runs a package"})
+    assert json.loads((tmp_path / "a.risk.json").read_text()) == {"asked_because": "bunx runs a package"}
+    pp.note_severity(str(tmp_path), "b", {"action": "ask", "why": "model", "severity": "high"})
+    assert json.loads((tmp_path / "b.risk.json").read_text()) == {"severity": "high"}
+    pp.note_severity(str(tmp_path), "c", {"action": "ask", "why": "rule", "severity": ""})
+    assert not (tmp_path / "c.risk.json").exists()

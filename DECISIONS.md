@@ -6621,3 +6621,17 @@ Amends D1741.
 Amends D1630, D1734.
 - **Decision.** The left bar lists a queued task with no chat yet, from any place, once the listing gives it something to open. The bar, its count item's list and the left + order tasks as the Tasks list and Recent chats do: running, queued (next in its folder's line first), needs attention, blocked, done. "Archive all" takes queued tasks, as the app row's own does.
 - **Why.** D1734 said "every running or queued task", but the list dropped rows with no session, and a new task has none until its turn. Queued came above running there, so five of them hid the running one. Akshil, 2026-12-25: match the Tasks list and Recent chats.
+
+## D1832: Installed bunx/npx/pnpx bins are rated; an unrated card says why it asked (2026-12-30)
+Amends the Ask-when-risky policy (permission_policy.py, permission_server.py).
+- **Decision.** `bunx`/`npx`/`pnpx <name>` is no longer "unread" when `<name>` is a plain bin (no option first, no `@version`, no path or URL) and `node_modules/.bin/<name>` exists in the folder the command is in (a literal `cd` into the working folder is tracked) or an ancestor still inside the working folder: the call goes to the model's rating. Every other form stays unread.
+- **Why.** Nothing is downloaded for an installed bin, so the old "runs a package that is not read" ask was noise on every `bunx tsc`.
+
+## D1833: A card asked for unread code shows "Not rated" and the reason, not a severity pill (2026-12-30)
+- **Decision.** When the gate asks because it could not read the code (`why` "unassessed" with `unseen`), the sidecar `<id>.risk.json` holds `{"asked_because": reason}`, no severity is computed, and the row carries `ask_reason`. GateCard shows a neutral "Not rated" pill and "Asked because <reason>."; the one-sentence summary is still fetched.
+- **Why.** The card showed a separately computed "Low risk" while the real reason for asking was hidden, which misled the user.
+
+## D1834: Creating and updating is not high risk; only destroying or overwriting is (2026-12-30)
+Amends the severity scale in permission_risk.py.
+- **Decision.** SEVERITY_PROMPT: low includes creating/editing project files and local git; medium is a reversible create/update outside the project or on an external service (non-force push to a non-default branch, PRs, issues, comments, new dependencies); high is destroying or overwriting data, force-push or push to the default branch, deleting branches/PRs/issues, irreversible outside writes, sudo, secrets, and messages others will read.
+- **Why.** User rule: only overwriting or destroying should be high.
