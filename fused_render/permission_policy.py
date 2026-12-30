@@ -1128,7 +1128,7 @@ def _load_env(words: list) -> None:
 
 
 def _cd(seen: _Seen, args: list) -> None:
-    """A `cd`/`pushd` to somewhere other than the working folder: from here on a
+    """(D1832: `seen.where` tracks the folder that bin lookup starts from.) A `cd`/`pushd` to somewhere other than the working folder: from here on a
     relative path does not mean the working folder, so no code is resolved."""
     words = [a for a in args if not a.startswith("-") or a == "-"]
     if len(words) == 1 and _is_cwd(seen, words[0]):
@@ -1156,7 +1156,7 @@ def _local_bin(seen: _Seen, args: list) -> bool:
     first word is a plain name (no option before it, no version, no path) and
     `node_modules/.bin/<name>` exists in the current folder or an ancestor of it
     that is still inside the working folder. Nothing is downloaded then, so the
-    call is rated like any other command rather than left unread."""
+    call is rated like any other command rather than left unread (D1832)."""
     if not args or not _BIN_NAME.match(args[0]) or not seen.where:
         return False
     name = args[0]

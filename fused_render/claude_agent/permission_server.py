@@ -1051,7 +1051,7 @@ def _handle_approve(args: dict) -> dict:
         # The severity the gate already paid for goes on the card at once; the
         # summary is fetched for the card afterwards (agent.py `_risk_worker`).
         # A call asked because its code could not be read carries that reason
-        # instead, and no severity (the card says "Not rated").
+        # instead, and no severity (the card says "Not rated") (D1833).
         try:
             _write_atomic(os.path.join(PERM_DIR, req_id + ".risk.json"),
                           {"severity": verdict["severity"]} if verdict.get("severity")
