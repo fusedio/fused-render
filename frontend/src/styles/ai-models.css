@@ -3179,3 +3179,9 @@
     overflow-wrap: anywhere;
   }
 }
+
+/* The playground drops the head's left div (no caption), leaving the tab strip
+   as the row's only child; space-between would then park it on the left. */
+.am-head-actions {
+  margin-left: auto;
+}

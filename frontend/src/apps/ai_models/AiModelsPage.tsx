@@ -34,7 +34,13 @@ import { LocalTab } from "./local/LocalTab";
 import PlaygroundTab from "./playground/PlaygroundTab";
 import { useCacheScan } from "./lib/useCacheScan";
 import { refreshAiRuntime } from "./lib/aiRuntime";
-import { AI_MODELS_TABS, tabFromPath, tabHref, tabLabel, type AiModelsTab } from "./routes";
+import {
+  AI_MODELS_TABS,
+  tabFromPath,
+  tabHref,
+  tabLabel,
+  type AiModelsTab,
+} from "./routes";
 import { useNavEpoch } from "@platform/lib/hooks";
 import { formatSize } from "@platform/lib/format";
 import { navigateUrl, spaLinkProps } from "@platform/lib/router";
@@ -63,8 +69,14 @@ const TAB_CHROME: Record<AiModelsTab, { label: string; title: string }> = {
   // this page's actual subject is the noun. The PATH stays `/ai-models/local`:
   // it is in bookmarks and in every `tabHref` cross-link, and a slug rename buys
   // nothing a reader can see.
-  local: { label: tabLabel("local"), title: "Models on this machine, what to get next, and the Hub" },
-  engines: { label: tabLabel("engines"), title: "Which backend runs each kind of local model" },
+  local: {
+    label: tabLabel("local"),
+    title: "Models on this machine, what to get next, and the Hub",
+  },
+  engines: {
+    label: tabLabel("engines"),
+    title: "Which backend runs each kind of local model",
+  },
 };
 
 export default function AiModelsPage() {
@@ -103,28 +115,32 @@ export default function AiModelsPage() {
           pages, so the flex column is scoped to the one tab that wants it. */}
       <main
         className={
-          "cc-main" + (tab === "playground" ? " pg-fill" : tab === "local" ? " tp-page-fill" : "")
+          "cc-main" +
+          (tab === "playground"
+            ? " pg-fill"
+            : tab === "local"
+              ? " tp-page-fill"
+              : "")
         }
       >
         <div className="cc-page-head">
-          <div>
-            <h2 className="cc-heading">AI Models</h2>
-            {/* Monospace only for the cache PATH below — the Engines
-                caption is a plain sentence, and the Engines tab's
+          {/* The shell tab already says "AI Models", so the head is the
+              caption (left) and the tab strip (right). The playground has no
+              caption — its tab is the explanation — so the left div is dropped
+              rather than emptied. */}
+          {tab !== "playground" && (
+            <div>
+              {/* Monospace only for the cache PATH below — the Engines caption is a plain sentence, and the Engines tab's
                 own note (`.am-engines-note`) sits right under this one in the
                 same proportional font. Applying `.cc-mono` to every branch made
                 those sentences look like filesystem facts next to the one that
                 is. */}
-            {/* No caption on the PLAYGROUND, where the tab below it is the
-                explanation: a rail of models with a composer beside them says
-                "pick one and try it" without a sentence saying so, and the
-                sentence's list of kinds just renamed the four section headings
-                a few pixels lower. The div is dropped rather than emptied, so
-                the heading does not sit on a caption's leading. Every other tab
-                keeps its caption — each carries a fact its tab does not repeat
-                (the cache path, which backend runs what). */}
-            {tab !== "playground" && (
-              <div className={"cc-caption" + (tab === "local" && data ? " cc-mono" : "")}>
+              {/* Every caption carries a fact its tab does not repeat (the cache path, which backend runs what). */}
+              <div
+                className={
+                  "cc-caption" + (tab === "local" && data ? " cc-mono" : "")
+                }
+              >
                 {tab === "engines" ? (
                   // Not the cache path: this tab is not about the disk, and a
                   // caption naming a directory over a panel of engine pickers is
@@ -165,8 +181,8 @@ export default function AiModelsPage() {
                   "Hugging Face cache"
                 )}
               </div>
-            )}
-          </div>
+            </div>
+          )}
           <div className="am-head-actions">
             <div className="am-tabs" role="tablist" aria-label="AI models">
               {AI_MODELS_TABS.map((name) => (
