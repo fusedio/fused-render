@@ -152,7 +152,7 @@
   text-decoration: none;
 }
 /* Neutral facts recede: no border, a soft fill, muted ink. The badges that carry
-   meaning (status, uncommitted, unread, safe to archive, the PR pills) keep their
+   meaning (status, uncommitted, unread, the PR pills) keep their
    colour. */
 .ws-branch,
 .ws-port {
@@ -318,9 +318,6 @@
 }
 .ws-marker {
   --ws-tone: var(--warning);
-}
-.ws-clear {
-  --ws-tone: var(--success);
 }
 .ws-undo {
   position: fixed;

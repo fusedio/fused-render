@@ -276,13 +276,13 @@ function WorkspaceCard({
   bulk,
 }: {
   task: Task;
-  /** The section the card sits in: only Safe to archive says "safe to archive". */
+  /** The section the card sits in; it decides which hold reasons show. */
   group: WorkspaceGroupKey;
   bulk: BulkSelect;
   selected: boolean;
   peeked: boolean;
   ports: number[];
-  /** The full hold list; the card prints the visible part and "clear" on none. */
+  /** The full hold list; the card prints the visible part. */
   reasons: string[];
   holdRows: TaskHold[];
   states: ReturnType<typeof usePrStatuses>;
@@ -312,7 +312,6 @@ function WorkspaceCard({
   const text = reasonList
     .filter((r) => !DIRTY_REASON.test(r) && !CHECKING_REASON.test(r) && !PR_UNKNOWN_REASON.test(r))
     .join(" · ");
-  const clear = group === "clear";
   const hasPrs = prRefsOf(task).some((r) => r.repo);
   // Why the task needs you, in the preview's seat: a stopped or waiting task's
   // last message is not what the reader needs to see first. Only the Needs-you
@@ -326,11 +325,9 @@ function WorkspaceCard({
     holdRows,
     prRefsOf(task).filter((r) => r.repo).map((r) => peekPrHead(prKey(r))),
   );
-  // Line 2 exists for a preview/project chip or for real facts. "clear" alone
-  // never opens it: it rides line 1's right edge instead.
+  // Line 2 exists for a preview/project chip or for real facts.
   const realFacts = hasPrs || ports.length > 0 || dirty !== null || text !== "" || checking || branch !== null;
   const hasLine2 = hasContext || realFacts;
-  const clearTag = clear ? <span className="ws-badge ws-clear" title="Nothing holds this task open, so it is safe to archive">safe to archive</span> : null;
   return (
     <li
       className={
@@ -388,7 +385,6 @@ function WorkspaceCard({
             {when.text}
           </span>
         )}
-        {!hasLine2 && clearTag}
       </div>
       {hasLine2 && (
         <div className="ws-card-line2">
@@ -403,7 +399,7 @@ function WorkspaceCard({
           )}
         </div>
       )}
-      {(realFacts || clear) && (
+      {realFacts && (
         <div className="ws-card-facts" aria-busy={checking ? "true" : undefined}>
           {branch && (
             <span className="ws-badge ws-branch" title={branch.also.length > 0 ? `${branch.name}\nalso: ${branch.also.join(", ")}` : branch.name}>
@@ -449,7 +445,6 @@ function WorkspaceCard({
               <span className="sr-only">Checking status</span>
             </>
           )}
-          {clearTag}
         </div>
       )}
         </div>
