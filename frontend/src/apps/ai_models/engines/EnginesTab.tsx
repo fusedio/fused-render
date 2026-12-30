@@ -390,9 +390,9 @@ export default function EnginesTab({ onSwitched }: { onSwitched: () => void }) {
       {!prefs && !error && <SkeletonLines rows={3} label="Loading engines" />}
       {prefs && (
         <>
-          {/* No heading and no intro paragraph. The page's own head already
-              says "AI Models" over "Which backend runs each kind of local
-              model", so an <h2> reading "Inference engines" above a
+          {/* No heading and no intro paragraph. The shell tab already carries
+              the "AI Models" title and the page's caption says "Which backend
+              runs each kind of local model", so an <h2> reading "Inference engines" above a
               paragraph reading "Which backend runs local models" was the tab
               restating its own chrome twice before saying anything. What
               cannot be inferred from three controls is what their first
