@@ -1,11 +1,9 @@
 // /ai-models — the page chrome, the tab strip, and the dispatch. Nothing else.
 //
-// Five surfaces share this heading, and only this heading: a playground (pick a
+// Three surfaces share this heading, and only this heading: a playground (pick a
 // local model and use it), the Local view (what the Hugging Face cache holds,
 // what to download next, a search of the whole Hub, and the deletions that free
-// the disk), Benchmark (how fast each of those runs here, on a fixed workload),
-// Engines (which backend serves each capability) and Usage (what this process has
-// generated). Each owns a directory beside this file; this file owns the frame
+// the disk) and Engines (which backend serves each capability). Each owns a directory beside this file; this file owns the frame
 // they hang in.
 //
 // There was a sixth, Discover. The Local tab answers its question now — the
@@ -14,8 +12,8 @@
 //
 // **A tab is a PATH, not a query param** (`/ai-models/local`, routes.ts) — but
 // still one mounted component, unkeyed by the nav epoch. The reason is in
-// lib/useCacheScan.ts: the cache walk is a filesystem crawl that three of the
-// five tabs read, and a remount on every tab click would re-walk every blob in the
+// lib/useCacheScan.ts: the cache walk is a filesystem crawl that two of the
+// three tabs read, and a remount on every tab click would re-walk every blob in the
 // Hugging Face cache. The URL is where the CHOICE lives (so the back button
 // undoes it, and so every tab has an address); the mount is where the SHARED
 // WORK lives.
@@ -31,11 +29,9 @@
 // readers it always had: the caption, which only links a cache directory that
 // is really there, and the empty state, which says WHICH nothing it found.
 import { useMemo } from "react";
-import { BenchmarkTab } from "./benchmark/BenchmarkTab";
 import EnginesTab from "./engines/EnginesTab";
 import { LocalTab } from "./local/LocalTab";
 import PlaygroundTab from "./playground/PlaygroundTab";
-import UsageTab from "./usage/UsageTab";
 import { useCacheScan } from "./lib/useCacheScan";
 import { refreshAiRuntime } from "./lib/aiRuntime";
 import { AI_MODELS_TABS, tabFromPath, tabHref, tabLabel, type AiModelsTab } from "./routes";
@@ -45,10 +41,9 @@ import { navigateUrl, spaLinkProps } from "@platform/lib/router";
 
 /** The strip's hover for each tab, in strip order (AI_MODELS_TABS). The label
  *  itself lives in `routes.ts` (`tabLabel`) — the one thing about a tab that
- *  copy elsewhere names too (BenchmarkTab's empty state points a reader at
- *  "the Models tab"), so it has exactly one definition. A table rather than
+ *  copy elsewhere may name too, so it has exactly one definition. A table rather than
  *  one near-identical <a> block per tab: the links differed only in these two
- *  strings and the tab they named, and five copies of the same markup is five
+ *  strings and the tab they named, and three copies of the same markup is five
  *  places to forget an aria attribute. A `Record` over the union, so adding a
  *  tab to `AiModelsTab` fails to compile until it has a title. */
 const TAB_CHROME: Record<AiModelsTab, { label: string; title: string }> = {
@@ -69,14 +64,7 @@ const TAB_CHROME: Record<AiModelsTab, { label: string; title: string }> = {
   // it is in bookmarks and in every `tabHref` cross-link, and a slug rename buys
   // nothing a reader can see.
   local: { label: tabLabel("local"), title: "Models on this machine, what to get next, and the Hub" },
-  // "on this machine" is the whole promise: a benchmark number is not portable,
-  // so the hover says whose laptop it is about before the tab is even opened.
-  benchmark: {
-    label: tabLabel("benchmark"),
-    title: "How fast each downloaded model runs on this machine",
-  },
   engines: { label: tabLabel("engines"), title: "Which backend runs each kind of local model" },
-  usage: { label: tabLabel("usage"), title: "Tokens this app has generated since the server started" },
 };
 
 export default function AiModelsPage() {
@@ -88,7 +76,7 @@ export default function AiModelsPage() {
   const navEpoch = useNavEpoch();
   const tab = useMemo(() => tabFromPath(location.pathname), [navEpoch]);
 
-  // The cache walk, held here and read by three tabs — see lib/useCacheScan.ts
+  // The cache walk, held here and read by two tabs — see lib/useCacheScan.ts
   // for why it cannot live inside any one of them.
   const scan = useCacheScan();
   // Only the caption's two facts are read HERE; everything else the walk
@@ -121,8 +109,8 @@ export default function AiModelsPage() {
         <div className="cc-page-head">
           <div>
             <h2 className="cc-heading">AI Models</h2>
-            {/* Monospace only for the cache PATH below — the Usage, Benchmark
-                and Engines captions are plain sentences, and the Engines tab's
+            {/* Monospace only for the cache PATH below — the Engines
+                caption is a plain sentence, and the Engines tab's
                 own note (`.am-engines-note`) sits right under this one in the
                 same proportional font. Applying `.cc-mono` to every branch made
                 those sentences look like filesystem facts next to the one that
@@ -134,22 +122,10 @@ export default function AiModelsPage() {
                 a few pixels lower. The div is dropped rather than emptied, so
                 the heading does not sit on a caption's leading. Every other tab
                 keeps its caption — each carries a fact its tab does not repeat
-                (the window the figures are bounded by, the workload the timings
-                are of, the cache path, which backend runs what). */}
+                (the cache path, which backend runs what). */}
             {tab !== "playground" && (
               <div className={"cc-caption" + (tab === "local" && data ? " cc-mono" : "")}>
-                {tab === "usage" ? (
-                  // The window, stated in the chrome, because every figure on the
-                  // tab is bounded by it and none of them is a lifetime total.
-                  "Tokens, speed and failures through fused.ai since this server started"
-                ) : tab === "benchmark" ? (
-                  // The caption says the two things a number here cannot say for
-                  // itself: the work is FIXED (which is what makes two models
-                  // comparable at all) and the answer is about THIS machine
-                  // (which is why it does not travel). Not the cache path, for
-                  // the reason the Engines branch below gives.
-                  "A fixed workload per capability, timed on this machine"
-                ) : tab === "engines" ? (
+                {tab === "engines" ? (
                   // Not the cache path: this tab is not about the disk, and a
                   // caption naming a directory over a panel of engine pickers is
                   // the page's chrome contradicting its content.
@@ -234,19 +210,12 @@ export default function AiModelsPage() {
         {/* Mounted only while selected, every one of them. Each tab holds a
             subscription of its own that has no business running behind a tab
             nobody is looking at — the playground reads the catalog and the
-            runtime, Local reads the catalog too, Benchmark reads the catalog and
-            the run history, Usage polls every five seconds. The one thing that
-            DOES run across all five is the cache walk, and that is exactly why
+            runtime, Local reads the catalog too. The one thing that
+            DOES run across all of them is the cache walk, and that is exactly why
             it lives above them (useCacheScan). */}
         {tab === "playground" && <PlaygroundTab />}
         {tab === "local" && <LocalTab scan={scan} />}
-        {/* Takes the same `scan` the Local tab does rather than re-walking the
-            cache: "which models could I benchmark" is the very question that
-            walk already answers, and a second crawl behind this tab would be
-            the cost useCacheScan exists to avoid. */}
-        {tab === "benchmark" && <BenchmarkTab scan={scan} />}
         {tab === "engines" && <EnginesTab onSwitched={onEnginesSwitched} />}
-        {tab === "usage" && <UsageTab />}
       </main>
     </div>
   );
