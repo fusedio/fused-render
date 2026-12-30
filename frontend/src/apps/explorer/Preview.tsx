@@ -2353,22 +2353,30 @@ function FilePreview({
       </>
     );
   }
+  // A bucket object is never an app folder, so it skips the AI-model gate.
+  const templatePreview = (
+    <TemplatePreview
+      fsPath={fsPath}
+      stat={stat}
+      templates={visible}
+      conditions={conditions}
+      onRenderedTitle={onRenderedTitle}
+      actionsInTopbar={actionsInTopbar}
+      remoteUrl={remoteUrl}
+      remoteContent={remoteContent}
+    />
+  );
   if (visible.length > 0)
     return (
       <>
         {fileSearchField}
-        <AppModelGate path={fsPath} onDecline={declineAppModels}>
-          <TemplatePreview
-            fsPath={fsPath}
-            stat={stat}
-            templates={visible}
-            conditions={conditions}
-            onRenderedTitle={onRenderedTitle}
-            actionsInTopbar={actionsInTopbar}
-            remoteUrl={remoteUrl}
-            remoteContent={remoteContent}
-          />
-        </AppModelGate>
+        {remoteUrl ? (
+          templatePreview
+        ) : (
+          <AppModelGate path={fsPath} onDecline={declineAppModels}>
+            {templatePreview}
+          </AppModelGate>
+        )}
       </>
     );
   return (
