@@ -8,64 +8,252 @@
    "Explore" link, the revision drawer a card opens, the horizontal row a
    capability's cards scroll in, and the Hub search that replaces them. */
 
-/* -- the Engines tab --------------------------------------------------------
-   Capped at the same 760px the Preferences page caps its own content column
-   at, because that is what it IS — a settings surface that moved pages, not a
-   grid. Uncapped, three selects would sit at the left edge of a four-card
-   layout with a page of empty space beside them.
 
-   The cards are .cc-mdcard, the same ones the other two tabs list models in.
-   The tab shipped in the Preferences page's `.prefs-*` vocabulary and it read
-   as three bare native controls adrift on an empty page; a setting is not made
-   more serious by being the only thing in the app that looks unfinished. */
+/* -- the Engines tab --------------------------------------------------------
+   Master/detail: a nav of capabilities on the left, the chosen capability's
+   engines and models on the right. Below 620px the nav becomes a scrolling row
+   above the pane. */
 .am-engines {
-  display: flex;
-  flex-direction: column;
-  gap: var(--am-gap-card);
-  max-width: 760px;
+  display: grid;
+  grid-template-columns: 190px minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+  max-width: 900px;
   font-size: 13px;
-  /* The row grid's two fixed tracks, named once so the lines UNDER a row can
-     start where its control does. A note about the engine that belongs to the
-     card's left edge instead reads as a sentence about the capability. */
-  --am-engine-cap-col: 132px;
-  --am-engine-col-gap: 12px;
 }
 
-/* NO INTRO PARAGRAPH ANY MORE. What "Automatic" means used to be the tab's one
-   sentence above the cards (`.am-engines-note`); it is now the Automatic
-   option's own description inside each control's popup
-   (`EngineSelect.tsx`'s `buildOptions`), read at the moment it answers a
-   question instead of skimmed past above three closed controls. */
+/* Loading / error states render full width, outside the grid. */
+.am-engines-status {
+  max-width: 900px;
+}
 
-/* Capability, control, reality — one line, and a real GRID rather than three
-   rows that each size themselves.
+.am-engine-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
 
-   Flex with `min-width` on the label was three independent layouts: the label
-   column ended wherever that row's word ended, so each select started at its
-   own x and — since a select sizes to its widest option — the three controls
-   were three different widths, which left "Using MLX LM." / "Using MLX FLUX."
-   at three different x too. Three identical controls holding the same kind of
-   choice have to be one column, and a column is what a grid is.
+.am-engine-tab {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--fg);
+  text-align: left;
+  cursor: pointer;
+}
 
-   `align-items: center` and not `baseline`: the select is a 32px box and the
-   two text runs beside it should sit on its middle, not hang off the text
-   baseline inside it. Below 620px the columns collapse to one, which stacks
-   the row rather than squeezing a select to nothing. */
-.am-engine-row {
+.am-engine-tab[aria-selected="true"] {
+  background: rgba(var(--tint), 0.07);
+}
+
+.am-engine-tab:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.am-engine-tab-name {
+  font-weight: 600;
+}
+
+.am-engine-tab-sub {
+  font-size: 12px;
+  color: var(--fg-muted);
+}
+
+.am-engine-tab-warn {
+  color: var(--warning);
+}
+
+.am-engine-nav-sep {
+  height: 1px;
+  margin: 6px 4px;
+  background: var(--border);
+}
+
+.am-engine-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.am-engine-choices {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.am-engine-card {
+  position: relative;
   display: grid;
-  grid-template-columns: var(--am-engine-cap-col) minmax(0, 260px) minmax(0, 1fr);
+  grid-template-columns: 18px minmax(0, 1fr) auto;
+  gap: 4px 10px;
+  align-items: start;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-alt);
+  cursor: pointer;
+}
+
+.am-engine-card.checked {
+  border-color: var(--accent);
+}
+
+.am-engine-card.disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+/* The native radio stays in the DOM for keyboard and screen readers. */
+.am-engine-radio-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.am-engine-card:has(.am-engine-radio-input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.am-engine-ring {
+  box-sizing: border-box;
+  width: 14px;
+  height: 14px;
+  margin-top: 2px;
+  border: 1.5px solid var(--fg-faint);
+  border-radius: 50%;
+}
+
+.am-engine-card.checked .am-engine-ring {
+  border: 4px solid var(--accent);
+}
+
+.am-engine-card-label {
+  font-weight: 500;
+}
+
+.am-engine-card-desc {
+  grid-column: 2 / -1;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--fg-muted);
+}
+
+.am-engine-now {
+  padding: 1px 7px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  font-size: 11px;
+  color: var(--fg-muted);
+  white-space: nowrap;
+}
+
+.am-engine-warning {
+  font-size: 12px;
+  color: var(--warning);
+}
+
+.am-engine-muted {
+  font-size: 12px;
+  color: var(--fg-muted);
+}
+
+.am-engine-heading {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--fg-faint);
+}
+
+.am-engine-models {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-alt);
+}
+
+.am-engine-model {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 200px;
+  gap: 10px;
   align-items: center;
-  gap: 8px var(--am-engine-col-gap);
+  padding: 7px 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.am-engine-model:last-child {
+  border-bottom: 0;
+}
+
+.am-engine-model-error {
+  grid-column: 1 / -1;
+}
+
+.am-engine-model-id {
+  overflow: hidden;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.am-engine-idle {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-alt);
+}
+
+.am-engine-idle-field {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.am-engine-idle-field .am-engine-select {
+  width: 120px;
 }
 
 @media (max-width: 620px) {
-  .am-engine-row {
+  .am-engines {
     grid-template-columns: minmax(0, 1fr);
   }
-}
 
-.am-engine-cap {
-  font-weight: 600;
+  .am-engine-nav {
+    flex-direction: row;
+    overflow-x: auto;
+  }
+
+  .am-engine-tab {
+    flex: 0 0 auto;
+  }
+
+  .am-engine-nav-sep {
+    flex: 0 0 1px;
+    width: 1px;
+    height: auto;
+    margin: 4px 2px;
+  }
 }
 
 /* .field-control carries the app's canonical select skin (styles/fields.css) —
@@ -213,41 +401,7 @@
   white-space: normal;
 }
 
-/* What is actually serving the capability. Muted, because the control beside
-   it is the thing being read and this is the confirmation. */
-.am-engine-serving {
-  min-width: 0;
-  color: var(--fg-muted);
-}
 
-/* The second lines a card sometimes grows: what the engine in force is like,
-   and what a switch just did. Under the row rather than in it — both are
-   sentences about an event, not part of the control. Capped at 60ch so a long
-   one wraps at a readable measure instead of running the card's full width. */
-.am-engine-note {
-  /* Starts where the select does, so it reads as a line about the control
-     rather than about the capability naming the row. */
-  margin-left: calc(var(--am-engine-cap-col) + var(--am-engine-col-gap));
-  max-width: 60ch;
-  font-size: 12px;
-  color: var(--fg-muted);
-}
-
-/* The one line on a card that reports a PROBLEM — a stored preference this
-   machine is silently not honouring — rather than describing normal state.
-   A MODIFIER on `.am-engine-note` (same element, both classes) rather than a
-   second rule re-declaring its metrics: only the colour differs, `--warning`
-   instead of the muted grey every other line here uses, so it is the one
-   thing on the card that reads as needing attention. */
-.am-engine-note.warning {
-  color: var(--warning);
-}
-
-@media (max-width: 620px) {
-  .am-engine-note {
-    margin-left: 0;
-  }
-}
 
 /* -- section headings -------------------------------------------------------
    Every section on the page: the Local tab's two ("User downloaded models" by
