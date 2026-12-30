@@ -1026,6 +1026,33 @@ def test_a_cd_into_a_subfolder_looks_for_the_bin_there(tmp_path):
     assert d["action"] == "ask" and d["why"] == "unassessed"
 
 
+def test_a_second_cd_is_resolved_inside_the_first_folder(tmp_path):
+    (tmp_path / "a" / "b").mkdir(parents=True)
+    _install_bin(tmp_path / "b")
+    d, _ = _seen_by_model(str(tmp_path), "cd a && cd b && bunx tsc")
+    assert d["action"] == "ask" and d["why"] == "unassessed"
+
+
+def test_a_second_cd_finds_the_bin_in_the_nested_folder(tmp_path):
+    (tmp_path / "b").mkdir()
+    _install_bin(tmp_path / "a" / "b")
+    d, _ = _seen_by_model(str(tmp_path), "cd a && cd b && bunx tsc")
+    assert d["action"] == "allow" and d["why"] == "model" and d.get("unseen") is None
+
+
+def test_a_cd_back_to_the_working_folder_resets_where(tmp_path):
+    (tmp_path / "sub").mkdir()
+    _install_bin(tmp_path)
+    d, _ = _seen_by_model(str(tmp_path), "cd sub && cd %s && bunx tsc" % tmp_path)
+    assert d["action"] == "allow" and d["why"] == "model" and d.get("unseen") is None
+
+
+def test_a_cd_back_to_the_working_folder_does_not_keep_the_old_one(tmp_path):
+    _install_bin(tmp_path / "sub")
+    d, _ = _seen_by_model(str(tmp_path), "cd sub && cd %s && bunx tsc" % tmp_path)
+    assert d["action"] == "ask" and d["why"] == "unassessed"
+
+
 def test_a_bin_that_is_not_installed_is_unseen(tmp_path):
     d, shown = _seen_by_model(str(tmp_path), "bunx tsc --noEmit")
     assert d["action"] == "ask" and d["why"] == "unassessed" and "not read" in d["unseen"] and shown == []

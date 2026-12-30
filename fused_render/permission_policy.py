@@ -1132,11 +1132,17 @@ def _cd(seen: _Seen, args: list) -> None:
     relative path does not mean the working folder, so no code is resolved."""
     words = [a for a in args if not a.startswith("-") or a == "-"]
     if len(words) == 1 and _is_cwd(seen, words[0]):
+        seen.where = os.path.realpath(seen.cwd)
         return
     target = words[0] if len(words) == 1 else ""
-    if (target and not re.search(r"[$`*?\[\]{}~]", target) and target != "-"
-            and _within(target, seen.cwd) and os.path.isdir(os.path.join(seen.cwd, target))):
-        seen.where = os.path.realpath(os.path.join(seen.cwd, target))
+    resolved = ""
+    if target and not re.search(r"[$`*?\[\]{}~]", target) and target != "-":
+        if os.path.isabs(target):
+            resolved = os.path.realpath(target)
+        elif seen.where:
+            resolved = os.path.realpath(os.path.join(seen.where, target))
+    if resolved and _within(resolved, seen.cwd) and os.path.isdir(resolved):
+        seen.where = resolved
     else:
         seen.where = ""
     seen.moved = "it changes folder first (cd), so the code it runs cannot be located"
