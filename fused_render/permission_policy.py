@@ -640,6 +640,7 @@ class _Seen:
         self.files: set = set()
         self._git = None            # (repo toplevel, {real path: state}) once asked
         self.moved = ""             # why relative paths stop meaning the folder (set by a `cd`)
+        self.where = cwd            # the folder the command is in now ("" once a `cd` goes somewhere unknown)
 
     def add(self, label: str, body: str) -> None:
         self.size += len(label) + len(body)
@@ -1132,7 +1133,37 @@ def _cd(seen: _Seen, args: list) -> None:
     words = [a for a in args if not a.startswith("-") or a == "-"]
     if len(words) == 1 and _is_cwd(seen, words[0]):
         return
+    target = words[0] if len(words) == 1 else ""
+    if (target and not re.search(r"[$`*?\[\]{}~]", target) and target != "-"
+            and _within(target, seen.cwd) and os.path.isdir(os.path.join(seen.cwd, target))):
+        seen.where = os.path.realpath(os.path.join(seen.cwd, target))
+    else:
+        seen.where = ""
     seen.moved = "it changes folder first (cd), so the code it runs cannot be located"
+
+
+_BIN_NAME = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]*$")
+
+
+def _local_bin(seen: _Seen, args: list) -> bool:
+    """Whether `bunx`/`npx`/`pnpx` runs a bin the project already installed: the
+    first word is a plain name (no option before it, no version, no path) and
+    `node_modules/.bin/<name>` exists in the current folder or an ancestor of it
+    that is still inside the working folder. Nothing is downloaded then, so the
+    call is rated like any other command rather than left unread."""
+    if not args or not _BIN_NAME.match(args[0]) or not seen.where:
+        return False
+    name = args[0]
+    folder = os.path.realpath(seen.where)
+    while _within(folder, seen.cwd):
+        bin_path = os.path.join(folder, "node_modules", ".bin", name)
+        if os.path.isfile(bin_path) and os.access(bin_path, os.X_OK):
+            return True
+        parent = os.path.dirname(folder)
+        if parent == folder:
+            break
+        folder = parent
+    return False
 
 
 def _segment(seen: _Seen, argv: list, depth: int) -> None:
@@ -1188,7 +1219,8 @@ def _segment(seen: _Seen, argv: list, depth: int) -> None:
     elif name in _PKG_MANAGERS:
         _package_runner(seen, name, args, depth)
     elif name in ("npx", "bunx", "pnpx"):
-        raise _Unseen("%s runs a package that is not read" % name)
+        if not _local_bin(seen, args):
+            raise _Unseen("%s runs a package that is not read" % name)
     elif name == "uv":
         words, i = [], 0
         while i < len(args) and len(words) < 2:      # the rest belongs to the program `uv run` starts
@@ -1445,12 +1477,18 @@ def record_auto(perm_dir: str, perm_id: str, tool: str, tool_input: dict, tool_u
 
 
 def note_severity(perm_dir: str, perm_id: str, verdict: dict) -> None:
-    """Put the severity the gate paid for on the card about to be raised."""
+    """Put the severity the gate paid for on the card about to be raised, or, when
+    the gate asked because it could not read the code, that reason (no severity)."""
     if verdict.get("severity"):
-        try:
-            _write_json(os.path.join(perm_dir, perm_id + ".risk.json"), {"severity": verdict["severity"]})
-        except OSError:
-            pass
+        data = {"severity": verdict["severity"]}
+    elif verdict.get("unseen") and verdict.get("why") == "unassessed":
+        data = {"asked_because": str(verdict["unseen"])}
+    else:
+        return
+    try:
+        _write_json(os.path.join(perm_dir, perm_id + ".risk.json"), data)
+    except OSError:
+        pass
 
 
 def host_verdict_many(run_dir: str, calls) -> dict:
