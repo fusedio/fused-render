@@ -1137,7 +1137,7 @@ def _cd(seen: _Seen, args: list, plain: bool = False) -> None:
         seen.moved = "it changes folder first (cd), so the code it runs cannot be located"
         return
     words = [a for a in args if not a.startswith("-") or a == "-"]
-    if len(words) == 1 and _is_cwd(seen, words[0], seen.where or seen.cwd):
+    if len(words) == 1 and (seen.where or os.path.isabs(words[0])) and _is_cwd(seen, words[0], seen.where):
         seen.where = os.path.realpath(seen.cwd)     # D1832: a relative target is judged from where the shell is now
         return
     target = words[0] if len(words) == 1 else ""

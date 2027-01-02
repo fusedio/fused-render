@@ -246,6 +246,19 @@ def test_a_git_push_is_cached_per_branch_and_shows_the_branch(monkeypatch):
     assert "Current git branch: feature" in seen[0][0] and "Current git branch: main" in seen[1][0]
 
 
+def test_a_git_push_is_cached_per_push_destination(monkeypatch):
+    monkeypatch.setattr(pr, "_git_branch", lambda cwd: "feature")
+    dest = ["origin/feature"]
+    monkeypatch.setattr(pr, "_push_destination", lambda cwd: dest[0])
+    seen = []
+    ok = '{"severity":"low"}'
+    for name in ("origin/feature", "origin/main", "origin/feature"):
+        dest[0] = name
+        pr.severity("Bash", {"command": "git push"}, context="working directory: /a", call=_call(ok, seen))
+    assert len(seen) == 2
+    assert "Push destination: origin/main" in seen[1][0]
+
+
 def test_the_branch_is_only_looked_up_for_a_git_push(monkeypatch):
     monkeypatch.setattr(pr, "_git_branch", lambda cwd: (_ for _ in ()).throw(AssertionError("looked up")))
     ok = '{"severity":"low"}'

@@ -1143,6 +1143,14 @@ def test_cd_dot_in_the_working_folder_still_finds_its_bin(tmp_path):
     assert d["action"] == "allow" and d["why"] == "model"
 
 
+@pytest.mark.parametrize("rel", [".", "..", "sub"])
+def test_a_relative_cd_after_a_lost_folder_stays_lost(tmp_path, rel):
+    _install_bin(tmp_path)
+    (tmp_path / "sub").mkdir()
+    d, shown = _seen_by_model(str(tmp_path), "cd /tmp && cd %s && bunx tsc" % rel)
+    assert d["action"] == "ask" and d["why"] == "unassessed" and shown == []
+
+
 @pytest.mark.parametrize("runner", ["bunx", "npx"])
 def test_a_bunx_bin_goes_through_the_handler_a_direct_call_does(tmp_path, runner):
     _install_bin(tmp_path, "tsx")
