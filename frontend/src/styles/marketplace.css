@@ -3099,6 +3099,19 @@
   color: var(--fg-muted);
 }
 
+.am-tab {
+  max-width: 560px;
+  padding: 16px 0;
+}
+
+.am-tab-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  margin-top: 12px;
+}
+
 .am-change {
   padding: 0;
   border: 0;

@@ -54,6 +54,11 @@ export function substitutionsOf(rows: AppModelRow[], choices: Record<string, str
   return out;
 }
 
+/** True when the picks differ from what is saved (each row's `choice`). */
+export function hasUnsavedPicks(rows: AppModelRow[], choices: Record<string, string>): boolean {
+  return rows.some((r) => (choices[r.capability] ?? r.choice) !== r.choice);
+}
+
 export type RowProgress =
   | { state: "ready" }
   | { state: "running"; pct: number | null; done: number | null; total: number | null }

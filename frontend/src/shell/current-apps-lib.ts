@@ -149,8 +149,15 @@ export const APP_PAGE_PREFIX = "/apps/";
  *  falls back to the default the same silent way an unknown tab does.
  *  Community replaced the `proposals` tab: a `?_tab=proposals` link names it
  *  still. */
-export const APP_PAGE_TABS = ["overview", "tasks", "files", "api", "doctor", "mcp", "git", "community"] as const;
+export const APP_PAGE_TABS = ["overview", "tasks", "files", "api", "doctor", "models", "mcp", "git", "community"] as const;
 export type AppPageTab = (typeof APP_PAGE_TABS)[number];
+
+/** The Models tab is offered only for an app that declares AI models.
+ *  `declares` is null while the read is out: a `?_tab=models` URL keeps the
+ *  tab meanwhile, so a reload does not bounce to the Overview. */
+export function modelsTabOffered(declares: boolean | null, urlTab: AppPageTab): boolean {
+  return declares === true || (declares === null && urlTab === "models");
+}
 export const DEFAULT_APP_PAGE_TAB: AppPageTab = APP_PAGE_TABS[0];
 
 /** The query param that names the tab. Absent = the default tab. */
