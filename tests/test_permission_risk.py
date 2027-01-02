@@ -212,3 +212,55 @@ def test_code_over_the_cap_is_refused_not_truncated():
 
 def test_the_scale_ties_low_to_the_code_shown():
     assert "Running a script never makes a call low by itself" in pr.SEVERITY_PROMPT
+
+
+def test_the_scale_makes_project_writes_low_and_only_destroying_high():
+    prompt = pr.SEVERITY_PROMPT
+    low, rest = prompt.split("- medium:")
+    medium, high = rest.split("- high:")
+    assert "creating or editing files inside the project" in low
+    assert "force-push" in high and "deleting files or folders" in high
+    assert "force-push" not in low and "force-push" not in medium
+    assert "adds a new dependency" not in high and "adding a new dependency" in medium
+
+
+def test_the_scale_separates_safe_git_from_git_that_discards_work():
+    low, rest = pr.SEVERITY_PROMPT.split("- medium:")
+    high = rest.split("- high:")[1]
+    assert "non-destructive git" in low
+    for word in ("git checkout -- <file>", "git restore", "git reset --hard", "git clean", "git stash drop",
+                 "shell redirect or copy"):
+        assert word in high and word not in low
+
+
+def test_a_git_push_is_cached_per_branch_and_shows_the_branch(monkeypatch):
+    branch = ["feature"]
+    monkeypatch.setattr(pr, "_git_branch", lambda cwd: branch[0])
+    seen = []
+    ok = '{"severity":"low"}'
+    args = ("Bash", {"command": "git push"})
+    for name in ("feature", "main", "feature"):
+        branch[0] = name
+        pr.severity(*args, context="working directory: /a", call=_call(ok, seen))
+    assert len(seen) == 2
+    assert "Current git branch: feature" in seen[0][0] and "Current git branch: main" in seen[1][0]
+
+
+def test_a_git_push_is_cached_per_push_destination(monkeypatch):
+    monkeypatch.setattr(pr, "_git_branch", lambda cwd: "feature")
+    dest = ["origin/feature"]
+    monkeypatch.setattr(pr, "_push_destination", lambda cwd: dest[0])
+    seen = []
+    ok = '{"severity":"low"}'
+    for name in ("origin/feature", "origin/main", "origin/feature"):
+        dest[0] = name
+        pr.severity("Bash", {"command": "git push"}, context="working directory: /a", call=_call(ok, seen))
+    assert len(seen) == 2
+    assert "Push destination: origin/main" in seen[1][0]
+
+
+def test_the_branch_is_only_looked_up_for_a_git_push(monkeypatch):
+    monkeypatch.setattr(pr, "_git_branch", lambda cwd: (_ for _ in ()).throw(AssertionError("looked up")))
+    ok = '{"severity":"low"}'
+    for cmd in ("ls", "git status", "echo push"):
+        assert pr.severity("Bash", {"command": cmd}, context="working directory: /a", call=_call(ok)) == "low"

@@ -173,6 +173,25 @@ test("PermCard shows the model's risk read above the payload, a placeholder whil
   }
 });
 
+test("PermCard with an ask reason shows Not rated and why, never a severity pill", () => {
+  const r = mount(
+    <PermCard
+      row={row({
+        severity: "low",
+        ask_reason: "bunx runs a package that is not read",
+        risk_summary: "Type-checks the project.",
+        risk_state: "ready",
+      })}
+      onDecide={noop}
+    />,
+  );
+  expect(textOf(withClass(r, "gate-pill")[0])).toBe("Not rated");
+  const sums = withClass(r, "gate-sum").map(textOf);
+  expect(sums).toContain("Asked because bunx runs a package that is not read.");
+  expect(sums).toContain("Type-checks the project.");
+  expect(withClass(r, "gate-pill").map(textOf).join()).not.toContain("Low risk");
+});
+
 test("PermCard shows the severity as soon as it is known and the summary when it arrives", () => {
   const sev = mount(<PermCard row={row({ severity: "medium", risk_state: "severity" })} onDecide={noop} />);
   expect(textOf(withClass(sev, "gate-pill")[0])).toBe("Medium risk");

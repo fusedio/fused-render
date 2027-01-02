@@ -191,8 +191,11 @@ export function PermCard({ row, liveMode, onDecide }: PermCardProps) {
       }
       // The model's read, ABOVE the verbatim payload and never instead of it.
       // "failed" or absent draws nothing, and the card is exactly what it was.
-      severity={ready && riskLabel ? row.severity : undefined}
-      riskSummary={ready && riskLabel ? row.risk_summary : undefined}
+      // A call asked because its code could not be read carries that reason
+      // instead of a severity: "Not rated", never a pill the user cannot trust.
+      severity={ready && riskLabel && !row.ask_reason ? row.severity : undefined}
+      askReason={row.ask_reason || undefined}
+      riskSummary={row.ask_reason ? (ready ? row.risk_summary : undefined) : ready && riskLabel ? row.risk_summary : undefined}
       riskPending={row.risk_state === "pending" || row.risk_state === "severity"}
       sub={sub || undefined}
       // Verbatim, and NEVER silently truncated: an Allow hands the tool its

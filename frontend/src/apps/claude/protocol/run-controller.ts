@@ -1826,6 +1826,7 @@ export function createChatController(deps: ControllerDeps): ChatController {
     a.severity === b.severity &&
     a.risk_summary === b.risk_summary &&
     a.risk_state === b.risk_state &&
+    a.ask_reason === b.ask_reason &&
     JSON.stringify(a.answers ?? {}) === JSON.stringify(b.answers ?? {});
 
   const permissionRows = (): PermissionRow[] => {
