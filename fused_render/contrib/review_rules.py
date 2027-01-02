@@ -700,7 +700,7 @@ def model_notes(files) -> list:
                     found.append(m.group(1))
             for model in found:
                 model = model.strip()
-                if model and "${" not in model and model not in declared:
+                if model and model != "auto" and "${" not in model and model not in declared:
                     add("models:undeclared", _MODELS_DETAIL.format(model=model[:80]),
                         e["path"], n, line, "soft")
     return notes

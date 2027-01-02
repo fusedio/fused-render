@@ -749,14 +749,11 @@ def _model_scan_files(app_dir: str):
                 continue
 
 
-def _undeclared_model_uses(app_dir: str) -> list[dict]:
-    """Literal model ids in `fused.ai.<verb>(...)` calls (or
-    `fused.ai.models.download("...")`) that `[tool.fused-render.app.models]`
-    does not declare. Regex only: no network, no model loads. Each finding
-    carries `verb` (None for a download) and `model` beside the usual
-    rule/path/line/excerpt."""
-    from fused_render import app_models
-    declared = {row["model"] for row in app_models.load_declaration(app_dir).values()}
+def _literal_model_uses(app_dir: str) -> list[dict]:
+    """Every literal model string in `fused.ai.<verb>(...)` calls (or
+    `fused.ai.models.download("...")`), declared or not, `"auto"` included.
+    Regex only: no network, no model loads. Each hit carries `verb` (None for a
+    download) and `model` beside the usual path/line/excerpt."""
     out: list[dict] = []
     for rel, path in sorted(_model_scan_files(app_dir)):
         try:
@@ -775,10 +772,36 @@ def _undeclared_model_uses(app_dir: str) -> list[dict]:
                     hits.append((m.start(), near[-1][2], m.group(1)))
             for _, verb, model in sorted(hits, key=lambda h: h[0]):
                 model = model.strip()
-                if not model or "${" in model or model in declared:
+                if not model or "${" in model:
                     continue
-                out.append({"rule": "models:undeclared", "path": rel, "line": i + 1,
+                out.append({"path": rel, "line": i + 1,
                             "excerpt": line.strip()[:160], "verb": verb, "model": model})
+    return out
+
+
+def _undeclared_model_uses(app_dir: str) -> list[dict]:
+    """Literal model ids the app uses that `[tool.fused-render.app.models]`
+    does not declare (`"auto"` is not an id)."""
+    from fused_render import app_models
+    declared = {row["model"] for row in app_models.load_declaration(app_dir).values()}
+    return [{"rule": "models:undeclared", **u} for u in _literal_model_uses(app_dir)
+            if u["model"] != app_models.AUTO and u["model"] not in declared]
+
+
+def _unapplied_model_picks(app_dir: str) -> list[dict]:
+    """Declared capabilities the app calls with a literal model id and never
+    with `model: "auto"`: the user's pick on the Models tab cannot apply."""
+    from fused_render import app_models
+    decl = app_models.load_declaration(app_dir)
+    uses = _literal_model_uses(app_dir)
+    out: list[dict] = []
+    for row in decl.values():
+        verb = row["verb"]
+        mine = [u for u in uses if u["verb"] == verb]
+        if mine and not any(u["model"] == app_models.AUTO for u in mine):
+            first = next(u for u in mine if u["model"] != app_models.AUTO)
+            out.append({"rule": "models:no-auto", "verb": verb, **{
+                k: first[k] for k in ("path", "line", "excerpt", "model")}})
     return out
 
 
@@ -801,18 +824,27 @@ def _models_snippet(findings: list[dict]) -> str:
 def _models_check(app_dir: str) -> dict:
     label = "Declares the AI models it uses"
     found = _undeclared_model_uses(app_dir)
-    if not found:
+    unapplied = _unapplied_model_picks(app_dir)
+    if not found and not unapplied:
         return _check("models", label, PASS,
                       "every AI model this app names is declared (or it names none)")
-    first = found[0]
-    detail = (
-        f"Uses an AI model it doesn't declare: {first['model']} "
-        f"({first['path']}:{first['line']}). Users see declared models in an "
-        "overview before anything downloads; add this to pyproject.toml:\n"
-        + _models_snippet(found))
-    findings = [{k: f[k] for k in ("rule", "path", "line", "excerpt")} for f in found]
-    return _check("models", label, FAIL, detail, findings)
-
+    parts: list[str] = []
+    if found:
+        first = found[0]
+        parts.append(
+            f"Uses an AI model it doesn't declare: {first['model']} "
+            f"({first['path']}:{first['line']}). Users see declared models in an "
+            "overview before anything downloads; add this to pyproject.toml:\n"
+            + _models_snippet(found))
+    for u in unapplied:
+        parts.append(
+            f"fused.ai.{u['verb']} is declared but called with the fixed id "
+            f"{u['model']} ({u['path']}:{u['line']}), never with \"auto\": the "
+            "user's pick on the app's Models tab will not apply. Pass "
+            "model: \"auto\" to use the pick (or the declared default).")
+    findings = [{k: f[k] for k in ("rule", "path", "line", "excerpt")}
+                for f in found + unapplied]
+    return _check("models", label, FAIL, "\n\n".join(parts), findings)
 
 
 def _icon_check(app_dir: str) -> dict:

@@ -1619,11 +1619,38 @@ def test_models_download_is_flagged(workspace):
     assert "org/some-model" in _models(d)["detail"]
 
 
-def test_a_declared_id_is_not_flagged(workspace):
+def test_a_declared_id_is_not_undeclared_but_warns_it_ignores_the_pick(workspace):
     d = _app(workspace)
     _declare(d, 'image = { model = "black-forest-labs/FLUX.2-klein-4B" }\n')
     (d / "app.js").write_text('fused.ai.image({model: "black-forest-labs/FLUX.2-klein-4B"});\n')
+    row = _models(d)
+    assert row["state"] == "fail" and row["severity"] == "warning"
+    (f,) = row["findings"]
+    assert f["rule"] == "models:no-auto" and f["line"] == 1
+    assert 'model: "auto"' in row["detail"] and "Models tab" in row["detail"]
+
+
+def test_auto_calls_pass_and_are_never_undeclared(workspace):
+    d = _app(workspace)
+    _declare(d, 'image = { model = "black-forest-labs/FLUX.2-klein-4B" }\n')
+    (d / "app.js").write_text('fused.ai.image({model: "auto", prompt: "x"});\n')
     assert _models(d)["state"] == "pass"
+
+
+def test_one_auto_call_per_verb_silences_the_note(workspace):
+    d = _app(workspace)
+    _declare(d, 'image = { model = "black-forest-labs/FLUX.2-klein-4B" }\n')
+    (d / "app.js").write_text(
+        'fused.ai.image({model: "auto"});\nfused.ai.image({model: "black-forest-labs/FLUX.2-klein-4B"});\n')
+    assert _models(d)["state"] == "pass"
+
+
+def test_an_undeclared_verb_gets_no_auto_note(workspace):
+    d = _app(workspace)
+    _declare(d, 'text = { model = "afm-text" }\n')
+    (d / "app.js").write_text('fused.ai.image({model: "auto"});\nfused.ai.text({model: "afm-text"});\n')
+    (f,) = _models(d)["findings"]
+    assert f["rule"] == "models:no-auto"
 
 
 def test_non_literal_models_are_not_flagged(workspace):

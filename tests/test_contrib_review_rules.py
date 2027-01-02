@@ -273,3 +273,8 @@ def test_model_notes_are_never_hard_and_never_in_hard_hits():
 
 def test_a_tree_with_no_ai_calls_has_no_notes():
     assert rules.model_notes({"app.py": "print(1)\n"}) == []
+
+
+def test_model_auto_is_not_an_undeclared_id():
+    py = 'fused.ai.text("hi", model="auto")\n'
+    assert rules.model_notes(_tree(py)) == []
