@@ -1122,3 +1122,78 @@ def test_note_severity_writes_the_reason_when_the_code_was_not_read(tmp_path):
     assert json.loads((tmp_path / "b.risk.json").read_text()) == {"severity": "high"}
     pp.note_severity(str(tmp_path), "c", {"action": "ask", "why": "rule", "severity": ""})
     assert not (tmp_path / "c.risk.json").exists()
+
+
+# --- review fixes to the bunx/npx and cd tracking (D1832) ------------------
+def test_a_cd_dot_keeps_the_folder_the_earlier_cd_moved_to(tmp_path):
+    (tmp_path / "a" / "b").mkdir(parents=True)
+    _install_bin(tmp_path / "a" / "b")
+    d, _ = _seen_by_model(str(tmp_path), "cd a && cd . && cd b && bunx tsc")
+    assert d["action"] == "allow" and d["why"] == "model" and d.get("unseen") is None
+    _install_bin(tmp_path / "b")
+    (tmp_path / "b").mkdir(exist_ok=True)
+    (tmp_path / "a" / "b" / "node_modules").rename(tmp_path / "a" / "b" / "nm")
+    d, _ = _seen_by_model(str(tmp_path), "cd a && cd . && cd b && bunx tsc")
+    assert d["action"] == "ask" and d["why"] == "unassessed"
+
+
+def test_cd_dot_in_the_working_folder_still_finds_its_bin(tmp_path):
+    _install_bin(tmp_path)
+    d, _ = _seen_by_model(str(tmp_path), "cd . && bunx tsc")
+    assert d["action"] == "allow" and d["why"] == "model"
+
+
+@pytest.mark.parametrize("runner", ["bunx", "npx"])
+def test_a_bunx_bin_goes_through_the_handler_a_direct_call_does(tmp_path, runner):
+    _install_bin(tmp_path, "tsx")
+    (tmp_path / "task.ts").write_text("console.log('SENTINEL-BODY')\n")
+    direct, direct_shown = _seen_by_model(str(tmp_path), "tsx task.ts")
+    via, via_shown = _seen_by_model(str(tmp_path), "%s tsx task.ts" % runner)
+    assert "SENTINEL-BODY" in direct_shown[0]
+    assert via_shown == direct_shown and via["action"] == direct["action"]
+
+
+def test_a_bunx_bin_that_runs_a_missing_script_is_unseen_like_a_direct_call(tmp_path):
+    _install_bin(tmp_path, "tsx")
+    direct, _ = _seen_by_model(str(tmp_path), "tsx nope.ts")
+    via, _ = _seen_by_model(str(tmp_path), "bunx tsx nope.ts")
+    assert direct["why"] == via["why"] and bool(direct.get("unseen")) == bool(via.get("unseen"))
+
+
+def test_bunx_node_reads_the_script_like_node(tmp_path):
+    _install_bin(tmp_path, "node")
+    (tmp_path / "x.js").write_text("console.log('SENTINEL-JS')\n")
+    _, shown = _seen_by_model(str(tmp_path), "npx node x.js")
+    assert "SENTINEL-JS" in shown[0]
+
+
+def test_bunx_vitest_is_handled_like_vitest(tmp_path):
+    _install_bin(tmp_path, "vitest")
+    (tmp_path / "vitest.config.ts").write_text("export default { test: { setupFiles: ['./setup.ts'] } }\n")
+    (tmp_path / "setup.ts").write_text("console.log('SENTINEL-SETUP')\n")
+    direct, direct_shown = _seen_by_model(str(tmp_path), "vitest run")
+    via, via_shown = _seen_by_model(str(tmp_path), "bunx vitest run")
+    assert "SENTINEL-SETUP" in direct_shown[0]
+    assert via_shown == direct_shown and via["action"] == direct["action"]
+
+
+def test_bunx_tsc_still_passes_to_the_model_with_no_code(tmp_path):
+    _install_bin(tmp_path)
+    d, shown = _seen_by_model(str(tmp_path), "bunx tsc --noEmit")
+    assert d["action"] == "allow" and shown == [""]
+
+
+@pytest.mark.parametrize("cmd", ["cd a || cd b; bunx tsc", "cd a || true; bunx tsc", "true || cd a; bunx tsc"])
+def test_a_cd_next_to_or_is_not_tracked(tmp_path, cmd):
+    (tmp_path / "a" / "b").mkdir(parents=True)
+    (tmp_path / "b").mkdir()
+    _install_bin(tmp_path / "a")
+    _install_bin(tmp_path / "a" / "b")
+    _asks_unseen(tmp_path, cmd)
+
+
+def test_a_cd_joined_by_and_is_still_tracked(tmp_path):
+    (tmp_path / "a").mkdir()
+    _install_bin(tmp_path / "a")
+    d, _ = _seen_by_model(str(tmp_path), "cd a && bunx tsc")
+    assert d["action"] == "allow" and d["why"] == "model"

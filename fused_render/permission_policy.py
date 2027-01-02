@@ -769,12 +769,12 @@ def _body_rules(seen: _Seen, text: str) -> None:
         raise _Rule(why, "a script it runs trips a rule: %s" % why)
 
 
-def _is_cwd(seen: _Seen, target: str) -> bool:
-    """Whether the literal path `target` is the working folder itself."""
+def _is_cwd(seen: _Seen, target: str, base: str = "") -> bool:
+    """Whether the literal path `target` (relative to `base`, default the working folder) is the working folder itself."""
     if not target or re.search(r"[$`*?\[\]{}~]", target):
         return False
     try:
-        return os.path.realpath(os.path.join(seen.cwd, target)) == os.path.realpath(seen.cwd)
+        return os.path.realpath(os.path.join(base or seen.cwd, target)) == os.path.realpath(seen.cwd)
     except (OSError, ValueError):
         return False
 
@@ -1137,8 +1137,8 @@ def _cd(seen: _Seen, args: list, plain: bool = False) -> None:
         seen.moved = "it changes folder first (cd), so the code it runs cannot be located"
         return
     words = [a for a in args if not a.startswith("-") or a == "-"]
-    if len(words) == 1 and _is_cwd(seen, words[0]):
-        seen.where = os.path.realpath(seen.cwd)
+    if len(words) == 1 and _is_cwd(seen, words[0], seen.where or seen.cwd):
+        seen.where = os.path.realpath(seen.cwd)     # D1832: a relative target is judged from where the shell is now
         return
     target = words[0] if len(words) == 1 else ""
     resolved = ""
@@ -1236,6 +1236,7 @@ def _segment(seen: _Seen, argv: list, depth: int, plain: bool = False) -> None:
     elif name in ("npx", "bunx", "pnpx"):
         if name == "pnpx" or not _local_bin(seen, args):    # D1832: pnpx is `pnpm dlx`, it always downloads
             raise _Unseen("%s runs a package that is not read" % name)
+        _segment(seen, args, depth)    # D1832: the bin runs like a typed command (tsx reads its script, vitest its setup)
     elif name == "uv":
         words, i = [], 0
         while i < len(args) and len(words) < 2:      # the rest belongs to the program `uv run` starts
@@ -1296,6 +1297,10 @@ def _words(text: str) -> list:
     return [words for words, _ in _stages(text)]
 
 
+# D1832: a command next to one of these may not run (`||`), or runs outside the top-level shell's sequence.
+_NOT_PLAIN = ("|", "|&", "&", "||")
+
+
 def _stages(text: str) -> list:
     """`[(argv, plain)]`: each simple command, and whether it runs in the top-level shell
     (D1832: not in parentheses, a pipeline, the background or a command substitution),
@@ -1321,7 +1326,7 @@ def _stages(text: str) -> list:
     for token in pieces:
         if token in _SEPARATORS:
             if words:
-                stages.append([words, parens == 0 and not nested and before not in ("|", "|&", "&"), token])
+                stages.append([words, parens == 0 and not nested and before not in _NOT_PLAIN, token])
             words = []
             if token == "(":
                 parens += 1
@@ -1331,8 +1336,8 @@ def _stages(text: str) -> list:
         elif not all(ch in "<>&|;()" for ch in token):
             words.append(token)
     if words:
-        stages.append([words, parens == 0 and not nested and before not in ("|", "|&", "&"), ""])
-    return [(words, plain and after not in ("|", "|&", "&")) for words, plain, after in stages]
+        stages.append([words, parens == 0 and not nested and before not in _NOT_PLAIN, ""])
+    return [(words, plain and after not in _NOT_PLAIN) for words, plain, after in stages]
 
 
 def _command(seen: _Seen, text: str, depth: int) -> None:
