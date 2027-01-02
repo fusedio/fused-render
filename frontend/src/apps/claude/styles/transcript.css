@@ -3402,6 +3402,19 @@
 }
 
 
+/* ── the WAKE anchor: where a later reply starts ───────────────────────── */
+/* Every later reply after a wake carries a zero-size anchor the jump pill
+   measures. Only the one chosen at opening also has .chat-newrule and so looks
+   exactly like the turn-level NEW rule above. */
+.chat-root .chat-wakerule:not(.chat-newrule) {
+  display: block;
+  height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+}
+
 /* ── the exchange fold: `✳ Worked for 2m 10s ›` ───────────────────────────── */
 .chat-root .exchange-fold {
   display: flex;

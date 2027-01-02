@@ -32,6 +32,11 @@ test("an unknown sub-path falls back instead of erroring", () => {
   expect(tabFromPath("/ai-models/local/deeper")).toBe(DEFAULT_TAB);
 });
 
+test("the removed benchmark and usage tabs fall back to the default", () => {
+  expect(tabFromPath("/ai-models/benchmark")).toBe(DEFAULT_TAB);
+  expect(tabFromPath("/ai-models/usage")).toBe(DEFAULT_TAB);
+});
+
 
 test("a path off the page is not claimed", () => {
   expect(isAiModelsPath("/ai-models")).toBe(true);
@@ -57,6 +62,6 @@ test("the tab strip carries the query across a switch", () => {
 test("an empty or bare-? search adds no query string", () => {
   // `location.search` is "" with no params; a lone "?" would be a URL that
   // differs from the one the sidebar links to for no reason.
-  expect(tabHref("usage", "")).toBe("/ai-models/usage");
-  expect(tabHref("usage", "?")).toBe("/ai-models/usage");
+  expect(tabHref("engines", "")).toBe("/ai-models/engines");
+  expect(tabHref("engines", "?")).toBe("/ai-models/engines");
 });

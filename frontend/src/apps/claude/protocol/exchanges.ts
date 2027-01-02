@@ -26,6 +26,7 @@
 // would re-render every settled turn.
 import { viewCardOf } from "../experts/view-card";
 import type { Turn } from "./controller-api";
+import { duplicateAgentIndexes } from "./agent-card";
 import { viewKind } from "./segments";
 import { isActive, isAgentTool } from "./tasks";
 import type { Segment, TaskRecord } from "./types";
@@ -71,6 +72,20 @@ export interface TurnPlan {
   /** Agent hand-back notices not drawn: their agent's card is drawn earlier in
    *  this exchange (see `droppedNoticeIndexes`). Absent / empty: none. */
   dropped?: readonly number[];
+  /** Where a later reply starts after a wake (see `wakeBreaks`): the divider is
+   *  drawn before segment `at` of this turn. Absent / empty: none. */
+  wakeBreaks?: readonly WakeBreak[];
+}
+
+/** A wake reply's start: a segment index in its turn, why Claude woke, and when
+ *  (epoch seconds, when the notice or the anchored segment carries a clock). */
+export interface WakeBreak {
+  /** Stable across live / settled and `liveFrom` remaps: the wake notice's own
+   *  position, `${turnKey}:${segmentIndex}`. Placement uses `at`. */
+  id: string;
+  at: number;
+  source: "task" | "peer" | "wake" | undefined;
+  ts?: number;
 }
 
 export interface PlanOptions {
@@ -253,6 +268,55 @@ function wakeAnswers(group: readonly Asst[]): { idx: Set<number>; flat: boolean 
   return out;
 }
 
+const breakKey = (p: TurnPlan): string => (p.wakeBreaks ?? []).map((b) => `${b.id}@${b.at}:${b.source}:${b.ts}`).join("|");
+
+/** Where each wake reply starts, per turn of an exchange. A wake notice
+ *  (`isRunWake`) counts only when text follows it before the next wake. The
+ *  break anchors on the first segment after it that will be drawn: in a live
+ *  or opened exchange nothing is hidden, so that is the notice itself (the divider reads
+ *  divider, chip, reply) unless the notice is dropped; in a settled one, the
+ *  first later segment that is neither hidden nor dropped. Duplicate agent cards
+ *  are never drawn, so they never anchor. A flat turn has no
+ *  segment to anchor on. */
+export function wakeBreaks(
+  group: readonly Asst[],
+  ctx: { hidden: readonly (readonly number[])[]; dropped: readonly (readonly number[])[]; live: boolean; open: boolean },
+): WakeBreak[][] {
+  const out: WakeBreak[][] = group.map(() => []);
+  type Entry = { turn: number; at: number; seg: Segment };
+  const flow: Entry[] = [];
+  group.forEach((t, k) => (t.segments ?? []).forEach((seg, at) => seg && flow.push({ turn: k, at, seg })));
+  // SegmentView draws hidden segments when the exchange is live or opened, and
+  // always skips dropped notices and duplicate agent cards (per turn's own list).
+  const dupes = group.map((t) => duplicateAgentIndexes(t.segments ?? []));
+  const all = ctx.live || ctx.open;
+  const drawn = (e: Entry) => !ctx.dropped[e.turn]!.includes(e.at) && !dupes[e.turn]!.has(e.at) && (all || !ctx.hidden[e.turn]!.includes(e.at));
+  flow.forEach((e, p) => {
+    if (!isRunWake(e.seg)) return;
+    let end = flow.length;
+    for (let q = p + 1; q < flow.length; q++) {
+      if (isRunWake(flow[q]!.seg)) {
+        end = q;
+        break;
+      }
+    }
+    let hasText = false;
+    for (let q = p + 1; q < end; q++) if (viewKind(flow[q]!.seg) === "text" && segHasText(flow[q]!.seg)) hasText = true;
+    if (!hasText) return;
+    let anchor: Entry | null = null;
+    if (all && drawn(e)) anchor = e;
+    else for (let q = p + 1; q < end && !anchor; q++) if (drawn(flow[q]!)) anchor = flow[q]!;
+    if (!anchor) return;
+    const n = e.seg as { source?: unknown; ts?: unknown };
+    const src = n.source === "task" || n.source === "peer" || n.source === "wake" ? n.source : undefined;
+    const clock = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? v : undefined);
+    const ts = clock(n.ts) ?? clock((anchor.seg as { ts?: unknown }).ts);
+    const list = out[anchor.turn]!;
+    if (!list.some((b) => b.at === anchor!.at)) list.push({ id: `${group[e.turn]!.key}:${e.at}`, at: anchor.at, source: src, ...(ts !== undefined ? { ts } : {}) });
+  });
+  return out;
+}
+
 function samePlan(a: TurnPlan, b: TurnPlan): boolean {
   if (
     a.exchange !== b.exchange ||
@@ -268,7 +332,8 @@ function samePlan(a: TurnPlan, b: TurnPlan): boolean {
     a.lead?.kind !== b.lead?.kind ||
     (a.lead?.kind === "swap" && b.lead?.kind === "swap" && a.lead.at !== b.lead.at) ||
     a.hidden.length !== b.hidden.length ||
-    (a.dropped ?? []).join() !== (b.dropped ?? []).join()
+    (a.dropped ?? []).join() !== (b.dropped ?? []).join() ||
+    breakKey(a) !== breakKey(b)
   )
     return false;
   for (let i = 0; i < a.hidden.length; i++) if (a.hidden[i] !== b.hidden[i]) return false;
@@ -337,6 +402,12 @@ export function planExchanges(turns: readonly Turn[], opts: PlanOptions): Map<st
       count += idx.length + (flat ? 1 : 0);
       hiddenOf.set(t.key, { idx, flat });
     }
+    const breaksOf = wakeBreaks(group, {
+      hidden: group.map((t) => hiddenOf.get(t.key)!.idx),
+      dropped: group.map((t) => droppedOf.get(t.key)!),
+      live,
+      open,
+    });
     const worked = opts.worked.get(host.key);
     // Where the avatar goes. With a fold it IS the fold row's turn: the first
     // turn of the exchange, the row at its very top. Without one, the first
@@ -364,9 +435,13 @@ export function planExchanges(turns: readonly Turn[], opts: PlanOptions): Map<st
     const summary = foldedByReader
       ? answerLine(host, hostAnswer) ?? { text: worked?.workedFor ?? "Worked", muted: true }
       : null;
-    for (const t of group) {
+    for (const [k, t] of group.entries()) {
       const h = hiddenOf.get(t.key)!;
       const segs = t.segments ?? [];
+      const liveFrom = live && t.streaming ? liveFromPast(segs, droppedOf.get(t.key)!) : null;
+      // The live row draws a trailing run as one element: a break inside it
+      // stands at the run's start.
+      const wb = breaksOf[k]!.map((b) => (liveFrom !== null && b.at > liveFrom ? { ...b, at: liveFrom } : b));
       const fold: TurnPlan["fold"] =
         count > 0 && t.key === group[0]!.key
           ? {
@@ -385,12 +460,13 @@ export function planExchanges(turns: readonly Turn[], opts: PlanOptions): Map<st
         hideFlat: h.flat,
         open,
         fold,
-        liveFrom: live && t.streaming ? liveFromPast(segs, droppedOf.get(t.key)!) : null,
+        liveFrom,
         showAvatar: firstWithContent === t.key,
         hollow:
           firstWithContent !== t.key && (foldedByReader || (!fold && !hasVisible(t, h, open, live, droppedOf.get(t.key)!))),
         lead: !fold && firstWithContent === t.key ? leadOf(segs, h.idx, open) : null,
         ...(droppedOf.get(t.key)!.length ? { dropped: droppedOf.get(t.key)! } : {}),
+        ...(wb.length ? { wakeBreaks: wb } : {}),
       };
       const before = opts.prev?.get(t.key);
       out.set(t.key, before && samePlan(before, next) ? before : next);

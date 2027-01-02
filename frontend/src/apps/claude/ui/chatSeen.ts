@@ -14,10 +14,13 @@
 // chat has nothing that is the same live and restored — a live turn carries no
 // transcript uuid at all (only a history read stamps one, and a long-open chat
 // may never re-read). What IS the same both ways is how many messages you sent.
-// So the mark is `k:d:r`:
+// So the mark is `k:d:r:w`:
 //   k  how many of your messages the log held,
 //   d  1 when the run had settled (the reply to message k was finished), else 0,
-//   r  how many replies sat after message k.
+//   r  how many replies sat after message k,
+//   w  how many wake breaks (plan.wakeBreaks: a later reply after a background
+//      wake) the last exchange held. A mark without it (an old `k:d:r`) never
+//      places a wake line.
 //
 // Pure functions over plain data, plus the two calls into the layout document.
 import type { Turn } from "../protocol/controller-api";
@@ -35,8 +38,7 @@ export const isNews = (t: Turn): boolean => t.role === "assistant";
 export const isMine = (t: Turn): boolean =>
   t.role === "user" && !(t as { pending?: unknown }).pending && !isInterruptMark(t.text);
 
-/** The mark for the log as it stands now (`k:d:r`, header). */
-export function seenMarkOf(turns: readonly Turn[], settled: boolean): string {
+function countKR(turns: readonly Turn[]): { k: number; r: number } {
   let k = 0;
   let r = 0;
   for (const t of turns) {
@@ -45,7 +47,55 @@ export function seenMarkOf(turns: readonly Turn[], settled: boolean): string {
       r = 0;
     } else if (isNews(t)) r++;
   }
-  return `${k}:${settled ? 1 : 0}:${r}`;
+  return { k, r };
+}
+
+/** The mark for the log as it stands now (`k:d:r:w`, header). */
+export function seenMarkOf(turns: readonly Turn[], settled: boolean, wakes = 0): string {
+  const { k, r } = countKR(turns);
+  return `${k}:${settled ? 1 : 0}:${r}:${wakes}`;
+}
+
+/** The wake break ids of the last exchange (the turns after your last message),
+ *  in turn order, then `at` order. */
+export function lastExchangeWakeIds(
+  turns: readonly Turn[],
+  plans: ReadonlyMap<string, { wakeBreaks?: readonly { id: string; at: number }[] }>,
+): string[] {
+  let from = 0;
+  for (let i = turns.length - 1; i >= 0; i--) {
+    if (isMine(turns[i])) {
+      from = i + 1;
+      break;
+    }
+  }
+  const ids: string[] = [];
+  for (let i = from; i < turns.length; i++) {
+    const wb = plans.get(turns[i].key)?.wakeBreaks;
+    if (wb) for (const b of [...wb].sort((x, y) => x.at - y.at)) ids.push(b.id);
+  }
+  return ids;
+}
+
+/**
+ * The ONE wake break that carries the "New" line, decided at opening: the first
+ * break past the `w` the reader had seen, when the mark still fits this log
+ * (same `k` and `r`: no new turn-level reply). null when the turn-level NEW
+ * rule is drawn (`ruleAt` >= 0), the mark is an old three-field one, or every
+ * break was seen.
+ */
+export function wakeNewId(
+  mark: string | null | undefined,
+  turns: readonly Turn[],
+  ids: readonly string[],
+  ruleAt: number,
+): string | null {
+  if (ruleAt >= 0) return null;
+  const p = parseMark(mark);
+  if (!p || p.w === Infinity) return null;
+  const cur = countKR(turns);
+  if (p.k !== cur.k || p.r !== cur.r) return null;
+  return p.w < ids.length ? ids[p.w] : null;
 }
 
 /**
@@ -63,9 +113,9 @@ export function seenSettled(s: { status: string; adopting: boolean; turns: reado
   return s.status === "idle" && !s.adopting && !s.turns.some((t) => (t as { streaming?: boolean }).streaming);
 }
 
-function parseMark(mark: string | null | undefined): { k: number; d: boolean; r: number } | null {
-  const m = /^(\d+):([01]):(\d+)$/.exec(mark ?? "");
-  return m ? { k: Number(m[1]), d: m[2] === "1", r: Number(m[3]) } : null;
+function parseMark(mark: string | null | undefined): { k: number; d: boolean; r: number; w: number } | null {
+  const m = /^(\d+):([01]):(\d+)(?::(\d+))?$/.exec(mark ?? "");
+  return m ? { k: Number(m[1]), d: m[2] === "1", r: Number(m[3]), w: m[4] === undefined ? Infinity : Number(m[4]) } : null;
 }
 
 /**

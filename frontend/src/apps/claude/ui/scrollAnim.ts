@@ -17,20 +17,23 @@ const easeInOut = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t 
 /**
  * Scroll `el` to `target()` over `ms`. Instant when motion is reduced or
  * there are no frames to animate in (a test renderer). `onDone(landed)` runs
- * once: `true` at the end of the run, `false` when a gesture cancelled it.
- * Returns the cancel.
+ * once: `true` at the end of the run, `false` when a gesture cancelled it or
+ * the target was still absent at the end. `target()` returns `null` when its
+ * element is gone for a frame: that frame writes nothing (the scroll holds
+ * where it is, never easing back toward the start). Returns the cancel.
  */
 export function animateScroll(
   el: HTMLElement,
-  target: () => number,
+  target: () => number | null,
   onDone?: (landed: boolean) => void,
   ms: number = JUMP_MS,
 ): () => void {
   const reduce =
     typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
   if (reduce || typeof requestAnimationFrame === "undefined" || ms <= 0) {
-    el.scrollTop = target();
-    onDone?.(true);
+    const to = target();
+    if (to !== null) el.scrollTop = to;
+    onDone?.(to !== null);
     return () => {};
   }
   const from = el.scrollTop;
@@ -52,9 +55,10 @@ export function animateScroll(
     frame = 0;
     if (over) return;
     const t = Math.min(1, (now() - start) / ms);
-    el.scrollTop = from + (target() - from) * easeInOut(t);
+    const to = target();
+    if (to !== null) el.scrollTop = from + (to - from) * easeInOut(t);
     if (t < 1) frame = requestAnimationFrame(step);
-    else finish(true);
+    else finish(to !== null);
   };
   frame = requestAnimationFrame(step);
   return cancel;
