@@ -7,7 +7,7 @@
 // Fails OPEN on every error: an overview that cannot be read must never keep an
 // app from opening. Hooks stay above every early return.
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { Cloud, Cpu, Download, Sparkles } from "lucide-react";
+import { Download } from "lucide-react";
 import { Modal } from "@platform/ui/modal/Modal";
 import { AppIcon, StatusCallout } from "@platform/ui/appstore";
 import {
@@ -19,14 +19,12 @@ import {
 } from "@platform/lib/api";
 import { cancelJob, fetchJobs, type Job } from "@platform/lib/jobs";
 import { IS_PREVIEW, IS_SNAPSHOT } from "@platform/lib/router";
+import { AppModelChooser, glyphOf } from "./AppModelChooser";
 import {
-  chosenRow,
   footerHint,
   noneRunning,
   pendingRows,
-  rowDetail,
   rowProgress,
-  rowValue,
   substitutionsOf,
   formatGb,
 } from "./appModelGateLogic";
@@ -232,26 +230,11 @@ export function AppModelGate({
             ? "Everything this app uses is ready. Nothing will download."
             : `This app runs ${rows.length === 1 ? "an AI model" : `${rows.length} AI models`} on this Mac. Nothing downloads until you continue.`}
         </p>
-        <ul className="as-trust-list">
-          {rows.map((row) => {
-            const pick = chosenRow(row, choices[row.capability] ?? row.model);
-            const shown = { ...row, label: pick.label, sizeGb: pick.sizeGb, downloaded: row.downloaded || pick.id !== row.model };
-            return (
-              <ModelRow
-                key={row.capability}
-                row={shown}
-                detail={
-                  <>
-                    {rowDetail(row)}
-                    {row.candidates.length > 0 && (
-                      <ChangeLink row={row} choice={pick.id} onPick={(id) => setChoices((c) => ({ ...c, [row.capability]: id }))} />
-                    )}
-                  </>
-                }
-              />
-            );
-          })}
-        </ul>
+        <AppModelChooser
+          rows={rows}
+          choices={choices}
+          onPick={(capability, id) => setChoices((c) => ({ ...c, [capability]: id }))}
+        />
         {swapNotes.map((r) => (
           <StatusCallout
             key={r.capability}
@@ -320,71 +303,6 @@ function SheetHead({ appName, appDir, meta }: { appName: string; appDir?: string
         <div className="mp-sheet-meta">{meta}</div>
       </div>
     </div>
-  );
-}
-
-function glyphOf(row: AppModelRow) {
-  if (row.provider === "cloud") return <Cloud size={15} aria-hidden="true" />;
-  if (row.provider === "apple") return <Sparkles size={15} aria-hidden="true" />;
-  return <Cpu size={15} aria-hidden="true" />;
-}
-
-function ModelRow({ row, detail }: { row: AppModelRow; detail: ReactNode }) {
-  const ok = row.provider !== "cloud" && row.downloaded;
-  return (
-    <li className={"as-trust-item " + (ok ? "is-ok" : "is-default")}>
-      <span className="as-trust-glyph" aria-hidden="true">
-        {glyphOf(row)}
-      </span>
-      <span className="as-trust-copy">
-        <span className="as-trust-title">{row.label}</span>
-        <span className="as-trust-detail">{detail}</span>
-      </span>
-      <span className="am-row-value">{rowValue(row)}</span>
-    </li>
-  );
-}
-
-function ChangeLink({
-  row,
-  choice,
-  onPick,
-}: {
-  row: AppModelRow;
-  choice: string;
-  onPick: (id: string) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  if (!open) {
-    return (
-      <>
-        {" · "}
-        <button type="button" className="am-change" onClick={() => setOpen(true)}>
-          Change
-        </button>
-      </>
-    );
-  }
-  return (
-    <>
-      {" · "}
-      <select
-        className="am-select"
-        aria-label={`Model for ${row.use}`}
-        value={choice}
-        onChange={(e) => {
-          onPick(e.target.value);
-          setOpen(false);
-        }}
-      >
-        <option value={row.model}>{row.label}</option>
-        {row.candidates.map((c) => (
-          <option key={c.id} value={c.id}>
-            {c.label}
-          </option>
-        ))}
-      </select>
-    </>
   );
 }
 
