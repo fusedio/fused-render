@@ -6626,6 +6626,7 @@ Amends D1630, D1734.
 Amends the Ask-when-risky policy (permission_policy.py, permission_server.py).
 - **Decision.** `bunx`/`npx`/`pnpx <name>` is no longer "unread" when `<name>` is a plain bin (no option first, no `@version`, no path or URL) and `node_modules/.bin/<name>` exists in the folder the command is in (a literal `cd` into the working folder is tracked) or an ancestor still inside the working folder: the call goes to the model's rating. Every other form stays unread.
 - **Why.** Nothing is downloaded for an installed bin, so the old "runs a package that is not read" ask was noise on every `bunx tsc`.
+- **Notes (review fixes).** `pnpx` is `pnpm dlx` (always downloads), so it is excluded and stays unread. A `cd` only moves the tracked folder when it runs in the top-level shell; in parentheses, a pipeline, the background, a command substitution, `sh -c` or a script file it clears the folder (the later `bunx` then asks, unrated). `env -C`/`--chdir` also clears it. `cd a && (bunx tsc | tail -5)` still works.
 
 ## D1833: A card asked for unread code shows "Not rated" and the reason, not a severity pill (2026-12-30)
 - **Decision.** When the gate asks because it could not read the code (`why` "unassessed" with `unseen`), the sidecar `<id>.risk.json` holds `{"asked_because": reason}`, no severity is computed, and the row carries `ask_reason`. GateCard shows a neutral "Not rated" pill and "Asked because <reason>."; the one-sentence summary is still fetched.

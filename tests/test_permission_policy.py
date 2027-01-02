@@ -995,7 +995,7 @@ def test_a_symlink_in_a_system_style_folder_to_a_non_system_program_is_unseen(tm
     _unseen(str(tmp_path), "%s/setsid echo hi" % link)
 
 
-# --- local bins run by bunx / npx / pnpx are rateable ----------------------------
+# --- local bins run by bunx / npx are rateable ----------------------------
 def _install_bin(folder, name="tsc"):
     bindir = folder / "node_modules" / ".bin"
     bindir.mkdir(parents=True)
@@ -1004,11 +1004,44 @@ def _install_bin(folder, name="tsc"):
     exe.chmod(0o755)
 
 
-@pytest.mark.parametrize("runner", ["bunx", "npx", "pnpx"])
+@pytest.mark.parametrize("runner", ["bunx", "npx"])
 def test_an_installed_bin_in_the_folder_is_rated_not_unseen(tmp_path, runner):
     _install_bin(tmp_path)
     d, shown = _seen_by_model(str(tmp_path), "%s tsc --noEmit" % runner)
     assert d["action"] == "allow" and d["why"] == "model" and d.get("unseen") is None and shown == [""]
+
+
+def _asks_unseen(tmp_path, command):
+    d, _ = _seen_by_model(str(tmp_path), command)
+    assert d["action"] == "ask" and d.get("unseen"), command
+
+
+def test_pnpx_is_pnpm_dlx_and_always_unseen(tmp_path):
+    _install_bin(tmp_path)
+    _asks_unseen(tmp_path, "pnpx tsc --noEmit")
+
+
+@pytest.mark.parametrize("cmd", ["env -C a bunx tsc", "env --chdir=a bunx tsc", "env --chdir a bunx tsc"])
+def test_env_chdir_forgets_the_folder(tmp_path, cmd):
+    _install_bin(tmp_path)
+    (tmp_path / "a").mkdir()
+    _asks_unseen(tmp_path, cmd)
+
+
+@pytest.mark.parametrize("cmd", [
+    "(cd a); bunx tsc", "cd a | cat; bunx tsc", "cd a & bunx tsc", "sh -c 'cd a; bunx tsc'",
+    "bash -c 'cd a && bunx tsc'", "echo $(cd a); bunx tsc"])
+def test_a_cd_that_does_not_run_at_top_level_forgets_the_folder(tmp_path, cmd):
+    (tmp_path / "a").mkdir()
+    _install_bin(tmp_path / "a")
+    _asks_unseen(tmp_path, cmd)
+
+
+def test_cd_outside_parentheses_then_bunx_inside_still_finds_the_bin(tmp_path):
+    (tmp_path / "a").mkdir()
+    _install_bin(tmp_path / "a")
+    d, _ = _seen_by_model(str(tmp_path), "cd a && (bunx tsc --noEmit | tail -5)")
+    assert d["action"] == "allow" and d["why"] == "model"
 
 
 def test_an_installed_bin_in_an_ancestor_inside_the_project_is_rated(tmp_path):

@@ -1127,9 +1127,15 @@ def _load_env(words: list) -> None:
             raise _Unseen("it sets %s, which changes what code is loaded" % word[:match.end() - 1])
 
 
-def _cd(seen: _Seen, args: list) -> None:
+def _cd(seen: _Seen, args: list, plain: bool = False) -> None:
     """(D1832: `seen.where` tracks the folder that bin lookup starts from.) A `cd`/`pushd` to somewhere other than the working folder: from here on a
-    relative path does not mean the working folder, so no code is resolved."""
+    relative path does not mean the working folder, so no code is resolved.
+    D1832: only a `cd` that runs in the top-level shell (`plain`) moves `seen.where`; one in a subshell,
+    a pipeline, the background, `sh -c` or a script file leaves that shell's folder unchanged, so it forgets it."""
+    if not plain:
+        seen.where = ""
+        seen.moved = "it changes folder first (cd), so the code it runs cannot be located"
+        return
     words = [a for a in args if not a.startswith("-") or a == "-"]
     if len(words) == 1 and _is_cwd(seen, words[0]):
         seen.where = os.path.realpath(seen.cwd)
@@ -1152,11 +1158,12 @@ _BIN_NAME = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]*$")
 
 
 def _local_bin(seen: _Seen, args: list) -> bool:
-    """Whether `bunx`/`npx`/`pnpx` runs a bin the project already installed: the
+    """Whether `bunx`/`npx` runs a bin the project already installed: the
     first word is a plain name (no option before it, no version, no path) and
     `node_modules/.bin/<name>` exists in the current folder or an ancestor of it
     that is still inside the working folder. Nothing is downloaded then, so the
-    call is rated like any other command rather than left unread (D1832)."""
+    call is rated like any other command rather than left unread (D1832). `pnpx`
+    is `pnpm dlx`, which always downloads, so it never comes here."""
     if not args or not _BIN_NAME.match(args[0]) or not seen.where:
         return False
     name = args[0]
@@ -1172,11 +1179,13 @@ def _local_bin(seen: _Seen, args: list) -> bool:
     return False
 
 
-def _segment(seen: _Seen, argv: list, depth: int) -> None:
+def _segment(seen: _Seen, argv: list, depth: int, plain: bool = False) -> None:
     argv, assigns, folders = _peel(argv, seen.cwd)
     _load_env(assigns)
     if any(not _is_cwd(seen, folder) for folder in folders):
         seen.moved = "it changes folder first (env -C), so the code it runs cannot be located"
+    if folders:
+        seen.where = ""    # D1832: env -C/--chdir runs the program elsewhere, so bin lookup has no known folder
     if not argv:
         return
     if "$" in argv[0]:
@@ -1204,7 +1213,7 @@ def _segment(seen: _Seen, argv: list, depth: int) -> None:
     if name in _PKG_MANAGERS or name in _MOVING_PROGRAMS or name in _TEST_RUNNERS:
         _moves(seen, name, args)
     if name in ("cd", "pushd", "popd", "chdir"):
-        _cd(seen, args)
+        _cd(seen, args, plain and depth == 0)
     elif name in ("export", "declare", "typeset", "readonly"):
         _load_env(args)
     elif _PY_RE.match(name):
@@ -1225,7 +1234,7 @@ def _segment(seen: _Seen, argv: list, depth: int) -> None:
     elif name in _PKG_MANAGERS:
         _package_runner(seen, name, args, depth)
     elif name in ("npx", "bunx", "pnpx"):
-        if not _local_bin(seen, args):
+        if name == "pnpx" or not _local_bin(seen, args):    # D1832: pnpx is `pnpm dlx`, it always downloads
             raise _Unseen("%s runs a package that is not read" % name)
     elif name == "uv":
         words, i = [], 0
@@ -1284,7 +1293,15 @@ def _strip_comments(text: str) -> str:
 
 def _words(text: str) -> list:
     """The command split into one argv per simple command."""
+    return [words for words, _ in _stages(text)]
+
+
+def _stages(text: str) -> list:
+    """`[(argv, plain)]`: each simple command, and whether it runs in the top-level shell
+    (D1832: not in parentheses, a pipeline, the background or a command substitution),
+    which is the only place a `cd` changes the folder later commands run in."""
     text = _strip_comments(text)
+    nested = "$(" in text or "`" in text
     text = text.replace("$(MAKE)", "make").replace("${MAKE}", "make")
     text = text.replace("$(", " ; ").replace("`", " ; ").replace("\n", " ; ")
     try:
@@ -1293,18 +1310,29 @@ def _words(text: str) -> list:
         lexer.commenters = ""
         tokens = list(lexer)
     except ValueError:
-        return [part.split() for part in re.split(r"&&|\|\||[;|&()]", text) if part.strip()]
-    stages, words = [], []
+        return [(part.split(), False) for part in re.split(r"&&|\|\||[;|&()]", text) if part.strip()]
+    stages, words, parens, before = [], [], 0, ""
+    pieces = []
     for token in tokens:
+        if token not in _SEPARATORS and all(ch in ";|&()" for ch in token):
+            pieces += re.findall(r"&&|\|\||\|&|;;|[;|&()]", token)    # `);` arrives as one token
+        else:
+            pieces.append(token)
+    for token in pieces:
         if token in _SEPARATORS:
             if words:
-                stages.append(words)
+                stages.append([words, parens == 0 and not nested and before not in ("|", "|&", "&"), token])
             words = []
+            if token == "(":
+                parens += 1
+            elif token == ")":
+                parens = max(0, parens - 1)
+            before = token
         elif not all(ch in "<>&|;()" for ch in token):
             words.append(token)
     if words:
-        stages.append(words)
-    return stages
+        stages.append([words, parens == 0 and not nested and before not in ("|", "|&", "&"), ""])
+    return [(words, plain and after not in ("|", "|&", "&")) for words, plain, after in stages]
 
 
 def _command(seen: _Seen, text: str, depth: int) -> None:
@@ -1313,8 +1341,8 @@ def _command(seen: _Seen, text: str, depth: int) -> None:
     if depth > 0:
         # A package script or recipe line is a command like any other: the same hard rules apply.
         _body_rules(seen, text)
-    for argv in _words(text):
-        _segment(seen, argv, depth)
+    for argv, plain in _stages(text):
+        _segment(seen, argv, depth, plain)
 
 
 def _resolve(command: str, cwd: str) -> tuple:
