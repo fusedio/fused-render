@@ -6,6 +6,7 @@ import {
   appPageUrl,
   appOpenUrl,
   appPathFromPath,
+  modelsTabOffered,
   currentApps,
   DESK_MEMO_MAX,
   deskAppOfEntryUrl,
@@ -102,9 +103,19 @@ describe("app page codec", () => {
     expect(appPathFromPath("/tasks")).toBeNull();
   });
 
+  it("offers the Models tab iff the app declares models (kept while the read is out on its URL)", () => {
+    expect(modelsTabOffered(true, "overview")).toBe(true);
+    expect(modelsTabOffered(false, "overview")).toBe(false);
+    expect(modelsTabOffered(false, "models")).toBe(false);
+    expect(modelsTabOffered(null, "overview")).toBe(false);
+    expect(modelsTabOffered(null, "models")).toBe(true);
+    expect(appPageUrl("/a/b", "models")).toBe("/apps/a/b?_tab=models");
+  });
+
   it("reads the tab from the query, falling back to the overview", () => {
     expect(appPageTabFromSearch("?_tab=files")).toBe("files");
     expect(appPageTabFromSearch("?_tab=api")).toBe("api");
+    expect(appPageTabFromSearch("?_tab=models")).toBe("models");
     expect(appPageTabFromSearch("?view=board")).toBe("overview");
     expect(appPageTabFromSearch("?_tab=bogus")).toBe("overview");
     expect(appPageTabFromSearch("")).toBe("overview");

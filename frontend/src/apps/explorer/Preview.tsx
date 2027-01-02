@@ -5,6 +5,7 @@
 // like everything else, via the "_render" sentinel (SPEC PT-12).
 import { useWebPlaceWords } from "@platform/lib/web-chat";
 import { canonFsPath } from "@platform/lib/path-url";
+import { AppModelGate } from "./AppModelGate";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import {
@@ -2249,6 +2250,14 @@ function FilePreview({
   // property of the FILE, not of how its body happens to render.
   const ownsBar = !!actionsInTopbar && !stat.is_dir;
   const fileSearchField = <FileSearchField active={ownsBar && !remoteUrl} fsPath={fsPath} />;
+  // Turning down an app's AI-model overview means the app does not open: go
+  // back to where the user came from. Inside a frame (a tab, a panel) there is
+  // no history of the user's to walk, so the gate keeps its own placeholder.
+  const declineAppModels = () => {
+    if (IS_EMBED) return;
+    if (window.history.length > 1) window.history.back();
+    else navigate(fsPath.slice(0, fsPath.lastIndexOf("/")) || "/", { isDir: true });
+  };
   // Defensive filter (SPEC PT-12): an entry with path===null whose mode isn't
   // a recognized sentinel (`_render`, `_listing`) is dropped. Filtering here
   // keeps the non-empty dispatch check honest (an all-unknown list falls back
@@ -2344,20 +2353,30 @@ function FilePreview({
       </>
     );
   }
+  // A bucket object is never an app folder, so it skips the AI-model gate.
+  const templatePreview = (
+    <TemplatePreview
+      fsPath={fsPath}
+      stat={stat}
+      templates={visible}
+      conditions={conditions}
+      onRenderedTitle={onRenderedTitle}
+      actionsInTopbar={actionsInTopbar}
+      remoteUrl={remoteUrl}
+      remoteContent={remoteContent}
+    />
+  );
   if (visible.length > 0)
     return (
       <>
         {fileSearchField}
-        <TemplatePreview
-          fsPath={fsPath}
-          stat={stat}
-          templates={visible}
-          conditions={conditions}
-          onRenderedTitle={onRenderedTitle}
-          actionsInTopbar={actionsInTopbar}
-          remoteUrl={remoteUrl}
-          remoteContent={remoteContent}
-        />
+        {remoteUrl ? (
+          templatePreview
+        ) : (
+          <AppModelGate path={fsPath} onDecline={declineAppModels}>
+            {templatePreview}
+          </AppModelGate>
+        )}
       </>
     );
   return (

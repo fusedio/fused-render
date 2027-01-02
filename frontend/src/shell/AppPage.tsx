@@ -91,6 +91,7 @@ import {
   Plug,
   Share2,
   Stethoscope,
+  Cpu,
   Users,
   Webhook,
   type LucideIcon,
@@ -112,6 +113,8 @@ import { McpFrame, folderModeSrc } from "@apps/explorer/McpDialog";
 import { AppExpertsControl } from "./AppExpertsControl";
 import { AppDoctorStatusDot } from "@platform/ui/AppDoctorStatusDot";
 import { useAppDoctorChecks } from "@platform/ui/useAppDoctorChecks";
+import { useAppDeclaresModels } from "@platform/ui/useAppDeclaresModels";
+import { AppModelsTab } from "@apps/explorer/AppModelsTab";
 import { Button } from "@platform/shadcn/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@platform/shadcn/ui/tabs";
 import { SkeletonLines } from "@platform/ui/Skeleton";
@@ -123,6 +126,7 @@ import {
   LEGACY_PROPOSALS_TAB,
   appPathFromPath,
   appPageTabFromSearch,
+  modelsTabOffered,
   appPageUrl,
   type AppPageTab,
 } from "./current-apps-lib";
@@ -390,6 +394,12 @@ const TAB_DEFS: Record<AppPageTab, TabDef> = {
       <AppDoctorPanel dir={dir} onOpenGit={openGit} onSetPreview={setPreview} />
     ),
   },
+  models: {
+    label: "Models",
+    Icon: Cpu,
+    // Not keepMounted: the overview is read fresh on every visit.
+    render: ({ dir }) => <AppModelsTab dir={dir} />,
+  },
   mcp: {
     label: "MCP",
     Icon: Plug, // the folder menu's MCP config row (EntryActionsMenu)
@@ -512,8 +522,11 @@ export default function AppPage({
   const gitDot = useGitModeDot(gitSrc ? dir : null, urlTab);
   const modeOffered = (m: typeof folderMcp, id: AppPageTab) =>
     (!m.pending && !!m.entry && m.entry.path !== null) || (m.pending && urlTab === id);
+  const declaresModels = useAppDeclaresModels(dir);
   const offered = (id: AppPageTab) =>
-    id === "mcp"
+    id === "models"
+      ? modelsTabOffered(declaresModels, urlTab)
+      : id === "mcp"
       ? modeOffered(folderMcp, id)
       : id === "git"
         ? modeOffered(folderGit, id)

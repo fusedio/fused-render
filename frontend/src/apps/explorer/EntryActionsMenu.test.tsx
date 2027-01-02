@@ -9,7 +9,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { createElement } from "react";
 
-import { appShareRows, useAppActionRows, type AppActionRows } from "@apps/explorer/EntryActionsMenu";
+import { appModelsRow, appShareRows, useAppActionRows, type AppActionRows } from "@apps/explorer/EntryActionsMenu";
 import type { MenuEntry } from "@platform/ui/ContextMenu";
 
 let renderers: ReactTestRenderer[] = [];
@@ -56,5 +56,13 @@ describe("appShareRows", () => {
   test("an export in flight says so and cannot be started twice", () => {
     const [download] = appShareRows({ sharing: false, onShare: () => {}, onDownload: () => {}, exporting: true });
     expect(download).toMatchObject({ label: "Exporting…", disabled: true });
+  });
+});
+
+describe("appModelsRow", () => {
+  test("only an app that declares models gets the AI models row", () => {
+    expect(appModelsRow({ dir: "/a/b", name: "b", declares: true }).map((r) => r.label)).toEqual(["AI models"]);
+    expect(appModelsRow({ dir: "/a/b", name: "b", declares: false })).toEqual([]);
+    expect(appModelsRow({ dir: "/a/b", name: "b", declares: null })).toEqual([]);
   });
 });

@@ -275,6 +275,11 @@ export function appSettingsUrl(dir: string, checks: AppCheck[] | null): string {
   return "/apps/" + encodeFsPathSegments(dir) + (doctor ? "?_tab=doctor" : "");
 }
 
+/** The app page's Models tab (the menu's "AI models" row). */
+export function appModelsUrl(dir: string): string {
+  return "/apps/" + encodeFsPathSegments(dir) + "?_tab=models";
+}
+
 export interface CrumbActions {
   onReveal: () => void;
   onOpenInNewTab: () => void;
