@@ -23,7 +23,7 @@
 // app's page; App settings opens it).
 import { canonFsPath } from "@platform/lib/path-url";
 import { useEffect, useState, type ReactNode } from "react";
-import { Settings } from "lucide-react";
+import { Cpu, Settings } from "lucide-react";
 import { addCurrentApp, getAppEntry, type AppCheck } from "@platform/lib/api";
 import { announceCurrentAppsChanged } from "@platform/lib/tasksChanged";
 import { exportAppFileOnly, openShareApp } from "@platform/lib/share-app";
@@ -35,6 +35,7 @@ import {
   useAppDoctorChecks,
   useCachedAppDoctorChecks,
 } from "@platform/ui/useAppDoctorChecks";
+import { appDeclaresModels, peekAppDeclaresModels, useAppDeclaresModels } from "@platform/ui/useAppDeclaresModels";
 import { openInNewTab } from "@platform/lib/workspace-bridge";
 import { embedUrlForFsPath } from "@platform/lib/router";
 import { basename } from "@platform/lib/format";
@@ -42,7 +43,7 @@ import { useAppVersionLabel } from "@platform/lib/appVersionLabel";
 import type { ResolvedSnapshot } from "@platform/lib/snapshot-param";
 import { MenuIcons } from "@platform/ui/MenuIcons";
 import type { MenuEntry, MenuItem } from "@platform/ui/ContextMenu";
-import { appSettingsUrl } from "@apps/explorer/lib/bar-menus";
+import { appModelsUrl, appSettingsUrl } from "@apps/explorer/lib/bar-menus";
 
 // lucide at MenuIcons' own weight (1.5 on a 24 grid, 16px), for the one row
 // MenuIcons has no glyph for.
@@ -160,6 +161,21 @@ export function appSettingsRow(args: {
   };
 }
 
+// AI models: the app page's Models tab, in a new tab like App settings. Only
+// an app that declares models has the row (`declares` true); unknown (null) and
+// false both omit it, so the menu never waits on the read.
+export function appModelsRow(args: { dir: string; name: string; declares: boolean | null }): MenuItem[] {
+  if (args.declares !== true) return [];
+  return [
+    {
+      label: "AI models",
+      icon: <Cpu {...LUCIDE} />,
+      title: "Choose which AI models " + args.name + " uses",
+      onClick: () => openTab(appModelsUrl(args.dir)),
+    },
+  ];
+}
+
 // Share… (the sheet: public link and `.fused` file, behind
 // `app_sharing_enabled`) and Download app (the `.fused` straight to
 // Downloads, always). Flag off, Download app alone.
@@ -192,6 +208,14 @@ export function appShareRows(args: {
   return rows;
 }
 
+// No hook here, so the cache answers: a folder never asked about starts its
+// read now and shows the row from the next menu open on.
+function declaresFromCache(dir: string): boolean | null {
+  const known = peekAppDeclaresModels(dir);
+  if (known === null) void appDeclaresModels(dir);
+  return known;
+}
+
 // AN APP FOLDER'S OWN ROWS where no hook reads it — a listing row that is an
 // app, and the sidebar rail's app icon: Open as App (its entry page in the
 // embed; none without one), Share… / Download app of the live folder, and
@@ -219,7 +243,7 @@ export function appMenuRows(args: {
       onShare: () => openShareApp(app),
       onDownload: () => void exportAppFileOnly(app),
     }),
-    settings: [appSettingsRow({ dir, name })],
+    settings: [appSettingsRow({ dir, name }), ...appModelsRow({ dir, name, declares: declaresFromCache(dir) })],
   };
 }
 
@@ -253,6 +277,7 @@ export function useAppActionRows({
   }, [fsPath, dir, isEntryKnown]);
   // Fetched after first paint, never blocking it — see useAppDoctorChecks.
   const doctorChecks = useAppDoctorChecks(isEntry ? dir : null);
+  const declaresModels = useAppDeclaresModels(isEntry ? dir : null);
   // Gated on `isEntry` like the doctor checks: only the app rows read it.
   const versionLabel = useAppVersionLabel(dir, isEntry ? snapshotSha : null);
 
@@ -307,7 +332,10 @@ export function useAppActionRows({
     : [];
 
   const settings: MenuEntry[] = isEntry
-    ? [appSettingsRow({ dir, name, trailing: <KnownDoctorDot dir={dir} /> })]
+    ? [
+        appSettingsRow({ dir, name, trailing: <KnownDoctorDot dir={dir} /> }),
+        ...appModelsRow({ dir, name, declares: declaresModels }),
+      ]
     : [];
 
   const openAs: MenuEntry[] =

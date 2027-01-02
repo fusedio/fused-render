@@ -17,7 +17,7 @@ const realLocation = (globalThis as { location?: unknown }).location;
 afterAll(() => {
   (globalThis as { location?: unknown }).location = realLocation;
 });
-const { crumbMenu, entryMenu, openInRow, canvasCloneOf, canvasScopeOf, appSettingsUrl, canRenameBase, appOpenSearch } = await import(
+const { crumbMenu, entryMenu, openInRow, canvasCloneOf, canvasScopeOf, appSettingsUrl, appModelsUrl, canRenameBase, appOpenSearch } = await import(
   "@apps/explorer/lib/bar-menus"
 );
 
@@ -399,4 +399,8 @@ test("appOpenSearch opens the render mode from Code, keeping the rest byte for b
   expect(appOpenSearch("?q=a%20b", "html")).toBe("?q=a%20b&_mode=html");
   expect(appOpenSearch("", "html")).toBe("?_mode=html");
   expect(appOpenSearch("?_mode=html", "html")).toBe("?_mode=html");
+});
+
+test("appModelsUrl opens the app page on the Models tab", () => {
+  expect(appModelsUrl("/Users/x/my app")).toBe("/apps/Users/x/my%20app?_tab=models");
 });
