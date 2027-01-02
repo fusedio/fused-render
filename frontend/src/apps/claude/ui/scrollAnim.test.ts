@@ -77,4 +77,39 @@ describe("the jump scroll", () => {
     animateScroll(el as unknown as HTMLElement, () => 700);
     expect(el.scrollTop).toBe(700);
   });
+  test("an absent target holds the scroll for that frame, then resumes", () => {
+    const el = port();
+    let absent = false;
+    animateScroll(el as unknown as HTMLElement, () => (absent ? null : 1000));
+    tick(30);
+    const at = el.scrollTop;
+    expect(at).toBeGreaterThan(0);
+    absent = true;
+    tick(20);
+    expect(el.scrollTop).toBe(at);
+    absent = false;
+    tick(100);
+    expect(el.scrollTop).toBe(1000);
+  });
+  test("absent on the final frame: no landing", () => {
+    const el = port();
+    let landed = null as boolean | null;
+    let absent = false;
+    animateScroll(el as unknown as HTMLElement, () => (absent ? null : 1000), (l) => (landed = l));
+    tick(50);
+    const at = el.scrollTop;
+    absent = true;
+    tick(100);
+    expect(el.scrollTop).toBe(at);
+    expect(landed).toBe(false);
+  });
+  test("instant path with an absent target: no write, not landed", () => {
+    g.matchMedia = () => ({ matches: true });
+    const el = port();
+    el.scrollTop = 42;
+    let landed = null as boolean | null;
+    animateScroll(el as unknown as HTMLElement, () => null, (l) => (landed = l));
+    expect(el.scrollTop).toBe(42);
+    expect(landed).toBe(false);
+  });
 });
