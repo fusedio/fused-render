@@ -49,7 +49,15 @@ image = { model = "black-forest-labs/FLUX.2-klein-4B", use = "Cover art" }
 text  = { model = "Qwen/Qwen3-4B-Instruct-GGUF" }
 ```
 
-Key = the `fused.ai` verb (`text image video speech transcribe embed decide vision`). `model` = a catalog id (opaque, as above). The user can pick any already-downloaded model of the same capability instead of a declared one, and the runtime substitutes it for calls that name the declared id (or none). `use` = a short label. Acceptance is per app and per declaration: change a `model` (or add one) and the overview shows again; relabeling `use` does not. App Doctor's `models` check warns on a literal id the app uses but doesn't declare. The table does NOT make an app a background app.
+Key = the `fused.ai` verb (`text image video speech transcribe embed decide vision`). `model` = a catalog id (opaque, as above) and is the **author default for `model: "auto"` calls**. `use` = a short label.
+
+How calls resolve:
+
+- **`model: "auto"`** (also `fused.ai.models.download("auto", {capability})`) means "the user's choice for this app": the user's pick, else the declared `model`, else (nothing declared, or the page is not inside the app) the key is dropped and the call behaves as if no model was passed.
+- **An explicit id is fixed**: it is never swapped, whatever the user picked. **An omitted model behaves as before** (provider defaults, e.g. Claude Haiku for text). Only the literal `"auto"` is ever rewritten.
+- A resolved id is checked like any other: `{provider: "claude", model: "auto"}` with a local pick is the usual provider/model mismatch 400, so pass `"auto"` without a provider unless the declared model and every likely pick share it.
+
+The user changes picks on the app page's **Models** tab (`?_tab=models`, or the app menu's "AI models" row): any already-downloaded model of the same capability, or back to the declared default. The first-open overview shows the same rows. Acceptance is per app and per declaration: change a `model` (or add one) and the overview shows again; relabeling `use` does not. App Doctor's `models` check warns on a literal id the app uses but doesn't declare, and on a declared verb the app only ever calls with a fixed id (the user's pick cannot apply; use `"auto"`). The table does NOT make an app a background app.
 
 ## Text and cold start
 

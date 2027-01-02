@@ -66,7 +66,9 @@ Shape: `[project]` with `name`, `version`, `requires-python`, `dependencies`, pl
 
 **candidate**, severity **warning** (never blocks publishing) — a literal model id in a `fused.ai.<verb>(...)` call, or in `fused.ai.models.download("...")`, that `[tool.fused-render.app.models]` doesn't list. The row names the first `file:line` and a TOML snippet.
 
-**Fix.** Add the snippet to `pyproject.toml`, with the key set to the verb's capability. Ids built at runtime (`model=pick()`) aren't seen; declare those by hand. Syntax and semantics: **`fused-render-ai`**, "Declaring models for your app".
+The same row also warns when a declared verb is only ever called with a literal id and never with `model: "auto"`: the user's pick on the app's Models tab cannot apply to it. Calls with `"auto"` are never reported as undeclared.
+
+**Fix.** Add the snippet to `pyproject.toml`, with the key set to the verb's capability. For the second note, pass `model: "auto"` where the user's choice should win (the declared `model` is then the default). Ids built at runtime (`model=pick()`) aren't seen; declare those by hand. Syntax and semantics: **`fused-render-ai`**, "Declaring models for your app".
 
 ## `readme` — has a README explaining the app
 
