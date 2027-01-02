@@ -124,30 +124,36 @@ def _accepted(tmp_path, subs, toml=ALL_VERBS):
 IMG = "black-forest-labs/FLUX.2-klein-4B"
 
 
-def test_resolve_rules(tmp_path):
+def test_resolve_auto_pick_then_default_then_none(tmp_path):
     d = _accepted(tmp_path, {"text-to-image": "other/img"})
     page = os.path.join(d, "index.html")
-    cap = "text-to-image"
-    assert app_models.resolve(page, cap, IMG) == "other/img"
-    assert app_models.resolve(page, cap, None) == "other/img"
-    assert app_models.resolve(page, cap, "") == "other/img"
-    assert app_models.resolve(page, cap, "undeclared/model") == "undeclared/model"
-    assert app_models.resolve(page, "text-to-video", "v/video") == "v/video"
-    assert app_models.resolve(page, cap, None) == "other/img"
-    assert app_models.substitution_for(page, "text-to-speech", None) is None
+    assert app_models.resolve_auto(page, "text-to-image") == "other/img"
+    # no pick for video: the author's declared default
+    assert app_models.resolve_auto(page, "text-to-video") == "v/video"
+    # a page deeper in the app resolves to the same app
+    os.makedirs(os.path.join(d, "sub"))
+    assert app_models.resolve_auto(os.path.join(d, "sub", "x.html"),
+                                   "text-to-image") == "other/img"
 
 
-def test_resolve_ignores_unaccepted_and_stale(tmp_path):
+def test_resolve_auto_pick_applies_unaccepted_and_stale(tmp_path):
     d = _app(tmp_path, ALL_VERBS)
     page = os.path.join(d, "index.html")
     app_models.write_state(d, False, "x", {"text-to-image": "other/img"})
-    assert app_models.resolve(page, "text-to-image", IMG) == IMG
-    decl = app_models.load_declaration(d)
+    assert app_models.resolve_auto(page, "text-to-image") == "other/img"
     app_models.write_state(d, True, "stale-hash", {"text-to-image": "other/img"})
-    assert not app_models.is_accepted(d, decl)
-    assert app_models.resolve(page, "text-to-image", IMG) == IMG
-    assert app_models.resolve(None, "text-to-image", None) is None
-    assert app_models.resolve("/nonexistent/p.html", "text-to-image", "a/b") == "a/b"
+    assert app_models.resolve_auto(page, "text-to-image") == "other/img"
+
+
+def test_resolve_auto_nothing_to_resolve(tmp_path):
+    d = _app(tmp_path, ALL_VERBS_SMALL)
+    page = os.path.join(d, "index.html")
+    assert app_models.resolve_auto(None, "text-to-image") is None
+    assert app_models.resolve_auto("/nonexistent/p.html", "text-to-image") is None
+    assert app_models.resolve_auto(page, "text-to-speech") is None  # undeclared cap
+    plain = tmp_path / "plain"
+    plain.mkdir()
+    assert app_models.resolve_auto(str(plain / "a.html"), "text-to-image") is None
 
 
 # ------------------------------------------------------------- endpoints
@@ -360,23 +366,43 @@ def _post(rt, url, body, page):
 
 
 @pytest.mark.parametrize("cap", list(DECLARED))
-def test_media_routes_swap_declared_and_omitted(rt, swapped_app, cap):
+def test_media_routes_only_auto_is_rewritten(rt, swapped_app, cap):
     verb, declared, url = DECLARED[cap]
-    _post(rt, url, {"model": declared}, swapped_app)
-    _post(rt, url, {}, swapped_app)
+    _post(rt, url, {"model": "auto"}, swapped_app)
+    _post(rt, url, {"model": declared}, swapped_app)  # explicit id: never swapped
+    _post(rt, url, {}, swapped_app)                   # omitted: never filled
     _post(rt, url, {"model": "undeclared/x"}, swapped_app)
-    assert rt.seen == [f"sub/{verb}", f"sub/{verb}", "undeclared/x"]
+    assert rt.seen == [f"sub/{verb}", declared, None, "undeclared/x"]
 
 
-def test_media_routes_untouched_when_unaccepted(rt, swapped_app):
-    d = os.path.dirname(swapped_app)
-    app_models.write_state(d, False, "x", {"text-to-image": "sub/image"})
-    _post(rt, "/api/ai/image", {"model": "decl/image"}, swapped_app)
-    _post(rt, "/api/ai/image", {}, swapped_app)
-    assert rt.seen == ["decl/image", None]
+def test_auto_falls_back_to_declared_default_without_pick(rt, tmp_path):
+    d = _app(tmp_path, ALL_VERBS_SMALL)
+    _post(rt, "/api/ai/image", {"model": "auto"}, os.path.join(d, "index.html"))
+    assert rt.seen == [IMG]
 
 
-def test_download_route_fetches_the_substitute(rt, swapped_app, monkeypatch):
+def test_auto_key_removed_without_page_or_declaration(rt, swapped_app, tmp_path):
+    plain = tmp_path / "plain"
+    plain.mkdir()
+    _post(rt, "/api/ai/image", {"model": "auto"}, str(plain / "a.html"))
+    rt.post("/api/ai/image", json={"model": "auto"}, headers={"X-Fused": "1"})
+    assert rt.seen == [None, None]
+
+
+def test_auto_with_provider_keeps_existing_mismatch_handling():
+    body = {"model": "auto", "provider": "claude"}
+    ai_runtime._apply_app_model(body, None, "text-generation")
+    assert body == {"provider": "claude"}  # key dropped, provider untouched
+
+
+def test_explicit_provider_no_model_untouched_with_pick(swapped_app):
+    # the old bug: {provider:"claude"} with no model became a local id
+    body = {"provider": "claude", "prompt": "hi"}
+    ai_runtime._apply_app_model(body, quote(swapped_app, safe=""), "text-generation")
+    assert body == {"provider": "claude", "prompt": "hi"}
+
+
+def test_download_route_auto_resolves_to_pick(rt, swapped_app, monkeypatch):
     seen = []
 
     def record(body, model):
@@ -385,12 +411,13 @@ def test_download_route_fetches_the_substitute(rt, swapped_app, monkeypatch):
 
     monkeypatch.setattr(ai_runtime, "_resolve_capability", record)
     _post(rt, "/api/ai/runtime/download",
+          {"model": "auto", "capability": "text-to-image"}, swapped_app)
+    _post(rt, "/api/ai/runtime/download",
           {"model": "decl/image", "capability": "text-to-image"}, swapped_app)
-    _post(rt, "/api/ai/runtime/download", {"model": "decl/image"}, swapped_app)
     assert seen == ["sub/image", "decl/image"]
 
 
-def test_text_relay_swaps(swapped_app, monkeypatch):
+def _relay(swapped_app, monkeypatch, models, page=None):
     seen = []
 
     def fake_local(model, *a, **k):
@@ -399,9 +426,18 @@ def test_text_relay_swaps(swapped_app, monkeypatch):
 
     monkeypatch.setattr(server_ai, "_local_relay", fake_local)
     monkeypatch.setattr(server_ai, "_images_unsupported_by_runner", lambda m: None)
-    for model in ("decl/text", None, "other/untouched"):
+    for model in models:
         body = {"prompt": "hi", **({"model": model} if model else {})}
-        asyncio.run(server_ai._ai_relay(body, page=swapped_app))
-    assert seen[0] == "sub/text"
-    assert seen[1] == "sub/text"
-    assert seen[2] == "other/untouched"
+        asyncio.run(server_ai._ai_relay(body, page=page or swapped_app))
+    return seen
+
+
+def test_text_relay_only_auto_is_rewritten(swapped_app, monkeypatch):
+    seen = _relay(swapped_app, monkeypatch, ["auto", "decl/text", "other/untouched"])
+    assert seen == ["sub/text", "decl/text", "other/untouched"]
+
+
+def test_text_relay_auto_uses_declared_default_without_pick(tmp_path, monkeypatch):
+    d = _app(tmp_path, '[tool.fused-render.app.models]\ntext = { model = "decl/text" }')
+    page = os.path.join(d, "index.html")
+    assert _relay(page, monkeypatch, ["auto"], page=page) == ["decl/text"]

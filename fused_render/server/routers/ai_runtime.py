@@ -1847,19 +1847,20 @@ def _validate_download_file(model_id: str, file: object) -> tuple[str | None, JS
 
 
 def _apply_app_model(body: dict, x_fused_page: str | None, capability: str | None) -> None:
-    """Swap a declared model for the user's per-app substitute, in place.
+    """Resolve `model: "auto"` in place (`app_models.resolve_auto`).
 
-    Only a call naming the app's declared id, or none, is rewritten; an
-    omitted model with no substitute stays omitted so `default_for` still runs
-    (`app_models.substitution_for`)."""
-    if not capability or not x_fused_page or not isinstance(body, dict):
+    "auto" becomes the user's pick, else the app's declared default, else the
+    key is removed so the call behaves like an omitted model. Any other value,
+    or none, is left untouched."""
+    if not isinstance(body, dict) or body.get("model") != app_models.AUTO:
         return
-    model = body.get("model")
-    if model is not None and not isinstance(model, str):
-        return
-    sub = app_models.substitution_for(unquote(x_fused_page), capability, model)
-    if sub:
-        body["model"] = sub
+    resolved = None
+    if capability and x_fused_page:
+        resolved = app_models.resolve_auto(unquote(x_fused_page), capability)
+    if resolved:
+        body["model"] = resolved
+    else:
+        body.pop("model", None)
 
 @router.post("/api/ai/runtime/download")
 def api_ai_download(body: dict = Body(...), x_fused: str | None = Header(default=None),

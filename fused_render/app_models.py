@@ -7,8 +7,10 @@ A publisher lists the models the app uses in its `pyproject.toml`::
     text  = { model = "Qwen/Qwen3-4B-Instruct-GGUF", use = "Captions" }
 
 The key is the `fused.ai` verb, `model` the catalog id, `use` is a short
-human label. The user may substitute any declared model with an
-already-downloaded model of the same capability. The first time an app is
+human label. The declared model is the author's default for calls that pass
+`model: "auto"`; the user may substitute it (for those calls only) with an
+already-downloaded model of the same capability. Explicit ids and omitted
+models are never rewritten. The first time an app is
 opened the user sees an overview of these models and accepts it; the choice lives in
 `<app>/.fused/models.json` (moves with the folder, never exported), keyed by a
 hash of the declaration so a changed declaration asks again.
@@ -176,26 +178,25 @@ def is_accepted(app_dir: str, decl: dict) -> bool:
     return bool(state.get("accepted")) and state.get("hash") == declaration_hash(decl)
 
 
-def substitution_for(page_path: str | None, capability: str,
-                     model: str | None) -> str | None:
-    """The user's substitute for this call, or None. Only a call that names the
-    declared id (or names none) is rewritten; undeclared ids are left alone."""
+AUTO = "auto"
+
+
+def resolve_auto(page_path: str | None, capability: str) -> str | None:
+    """What `model: "auto"` means for this page and capability.
+
+    The user's pick (`substitutions` in `.fused/models.json`), else the author's
+    declared default, else None: the caller then drops the `model` key so the
+    call behaves like an omitted model. The pick applies whether or not the
+    first-open overview was accepted. Only the literal "auto" is ever resolved;
+    explicit ids and omitted models are never rewritten.
+    """
     if not page_path:
         return None
     app_dir = find_app_dir(page_path)
     if app_dir is None:
         return None
-    decl = load_declaration(app_dir)
-    row = decl.get(capability)
-    if row is None or not is_accepted(app_dir, decl):
-        return None
     sub = (read_state(app_dir).get("substitutions") or {}).get(capability)
-    if not isinstance(sub, str) or not sub:
-        return None
-    if model and model != row["model"]:
-        return None
-    return sub
-
-
-def resolve(page_path: str | None, capability: str, model: str | None) -> str | None:
-    return substitution_for(page_path, capability, model) or model
+    if isinstance(sub, str) and sub:
+        return sub
+    row = load_declaration(app_dir).get(capability)
+    return row["model"] if row else None
