@@ -1847,7 +1847,7 @@ def _validate_download_file(model_id: str, file: object) -> tuple[str | None, JS
 
 
 def _apply_app_model(body: dict, x_fused_page: str | None, capability: str | None) -> None:
-    """Resolve `model: "auto"` in place (`app_models.resolve_auto`).
+    """Resolve `model: "auto"` in place (`app_models.resolve_auto`, D1832).
 
     "auto" becomes the user's pick, else the app's declared default, else the
     key is removed so the call behaves like an omitted model. Any other value,

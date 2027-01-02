@@ -178,7 +178,7 @@ def is_accepted(app_dir: str, decl: dict) -> bool:
     return bool(state.get("accepted")) and state.get("hash") == declaration_hash(decl)
 
 
-AUTO = "auto"
+AUTO = "auto"  # the only model value ever rewritten (D1832)
 
 
 def resolve_auto(page_path: str | None, capability: str) -> str | None:
