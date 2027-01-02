@@ -21,71 +21,7 @@
 // swap.
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { EngineChoice } from "@platform/lib/api";
-import { choiceReason } from "@apps/ai_models/lib/engines";
-import { capitalise } from "@apps/ai_models/lib/aiModelGroups";
-
-// One flattened row the popup can render uniformly, whether it came from the
-// synthetic "Automatic" entry, the stranded stored code, or a real choice.
-interface Option {
-  code: string;
-  label: string;
-  description: string | null;
-  disabled: boolean;
-}
-
-function buildOptions(
-  auto: string,
-  choices: EngineChoice[],
-  stranded: string | null,
-  strandedLabel: string | null,
-): Option[] {
-  const options: Option[] = [
-    {
-      code: auto,
-      label: "Automatic",
-      description: "Picks the best engine this machine can run.",
-      disabled: false,
-    },
-  ];
-  // The stored code pinned right after Automatic, disabled — it cannot be
-  // re-picked, and it sits above the real choices because it is the CURRENT
-  // value rather than an alternative. See lib/engines.ts's `strandedSelection`
-  // for why the CODE is what identifies this option; `strandedLabel` — the
-  // registry's own name for it, null when there is none to give (a withdrawn
-  // engine) — is what LABELS it, so a wrong-capability code reads as "MLX
-  // Whisper" rather than "mlx-whisper" here too, the same name the warning
-  // below already uses.
-  if (stranded !== null) {
-    options.push({
-      code: stranded,
-      label: strandedLabel ?? stranded,
-      description: "Not one of this capability's engines.",
-      disabled: true,
-    });
-  }
-  for (const choice of choices) {
-    // Available: the runner's own `note` ("Transcribes on the GPU") when it
-    // has one, else no second line at all. Unavailable: the registry's own
-    // reason the option cannot be picked — `choiceReason` never returns null
-    // for a disabled choice, so a greyed row always explains itself.
-    //
-    // `choiceReason` stays LOWERCASE in `registry.py`: the same sentence is
-    // spliced mid-clause elsewhere (`ignoredWarning`'s "X is not used here —
-    // {reason}"), so the registry cannot capitalise it for us. Here it stands
-    // alone as an option's own description line, next to notes and the
-    // stranded-row copy that are already full sentences — so only the reason
-    // needs the fix, and only at render time.
-    const reason = choiceReason(choice);
-    const description = choice.available ? choice.note : (reason && capitalise(reason));
-    options.push({
-      code: choice.code,
-      label: choice.label,
-      description,
-      disabled: !choice.available,
-    });
-  }
-  return options;
-}
+import { engineOptions } from "@apps/ai_models/lib/engines";
 
 export interface EngineSelectProps {
   /** Id of the VISIBLE capability label this control belongs to ("Speech to
@@ -127,7 +63,7 @@ export default function EngineSelect({
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const panelRef = useRef<HTMLDivElement | null>(null);
 
-  const options = buildOptions(auto, choices, stranded, strandedLabel);
+  const options = engineOptions(auto, choices, stranded, strandedLabel);
   const enabledIndexes = options
     .map((o, i) => (o.disabled ? -1 : i))
     .filter((i) => i !== -1);
@@ -135,7 +71,7 @@ export default function EngineSelect({
   // The trigger shows ONLY the current choice's own label — never a reason,
   // never a second line. `selected` names either "auto", a real choice, or
   // (when stranded) a code with no option of its own — the raw code is what
-  // `buildOptions` gave that entry its label as, so this lookup covers it too.
+  // `engineOptions` gave that entry its label as, so this lookup covers it too.
   const current = options.find((o) => o.code === selected);
   const triggerLabel = current?.label ?? selected;
 

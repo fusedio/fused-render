@@ -20,7 +20,8 @@
 // Apple Silicon (this is linux/x86_64)") come from the registry and are
 // passed through untouched: the page cannot know them, and a second copy
 // would drift from the one the AI Models page shows.
-import type { CapabilityEngine, EngineChoice, Prefs } from "@platform/lib/api";
+import type { CapabilityEngine, EngineChoice, ModelEngine, Prefs } from "@platform/lib/api";
+import { capitalise } from "@apps/ai_models/lib/aiModelGroups";
 
 // The capability vocabulary is the Hub's own tags, which are exact and not
 // especially readable. Keyed off the server's list rather than replacing it —
@@ -204,36 +205,12 @@ export function strandedSelection(row: CapabilityEngine, auto: string): string |
  *  Deliberately says nothing about an AVAILABLE engine. It used to return the
  *  runner's `note` — what using that backend is like — appended to every
  *  option's label, which is a paragraph inside a dropdown. The note is now a
- *  line under the row (`engineNote`), where it can be read without opening the
- *  menu and only for the backend actually in force.
+ *  note on the engine's own card, where it can be read without opening the
+ *  menu.
  */
 export function choiceReason(choice: EngineChoice): string | null {
   if (choice.available) return null;
   return choice.reason ?? "not available on this machine";
-}
-
-/** What running on the backend that is SERVING this capability is like, or null.
- *
- *  Most runners have something to say — MLX FLUX reserves much more memory than
- *  Diffusers and is untested below 32GB, MLX Whisper transcribes on the GPU, the
- *  CPU torch rows state the speed they cost, the CUDA and ROCm rows state the
- *  download they cost — and the FLUX one is a caution, not a
- *  fact: it is the sentence that tells somebody on a 16GB Mac to move back to
- *  Diffusers, which is precisely the switch the control above it makes.
- *
- *  **It lived over the Discover tab's capability sections and came back here.**
- *  There it was a fact about a backend printed above a grid of models, present
- *  under three headings and absent under the others, so the page read as
- *  blotchy and the notes as noise — and the warning about memory was two tabs
- *  from the only control that answers it.
- *
- *  EFFECTIVE, never selected, for `servingLine`'s reason: the row reports what
- *  is running, and a note about a backend this machine refused to use would be
- *  a sentence about somewhere else.
- */
-export function engineNote(row: CapabilityEngine): string | null {
-  if (!row.effective) return null;
-  return row.choices.find((c) => c.code === row.effective)?.note ?? null;
 }
 
 /** Whether picking `code` for `row` would change which backend actually runs.
@@ -365,3 +342,57 @@ function isFirstAvailable(row: CapabilityEngine, code: string): boolean {
    hue is spent deliberately, on the rarest family"), and a table nobody reads is
    a decision nobody is making. The `--task-c*` palette itself is untouched and
    still belongs to the calendar. */
+
+/** One selectable engine, flattened so a picker renders every kind alike. */
+export interface EngineOption {
+  code: string;
+  label: string;
+  description: string | null;
+  disabled: boolean;
+}
+
+/** Automatic first, then the stranded stored code (disabled; it is the current
+ *  value, not an alternative), then each registry choice. An unavailable choice
+ *  is disabled and described by its reason, capitalised because the registry
+ *  keeps it lowercase for mid-sentence use. */
+export function engineOptions(
+  auto: string,
+  choices: EngineChoice[],
+  stranded: string | null,
+  strandedLabel: string | null,
+): EngineOption[] {
+  const options: EngineOption[] = [
+    {
+      code: auto,
+      label: "Automatic",
+      description: "Picks the best engine this machine can run.",
+      disabled: false,
+    },
+  ];
+  if (stranded !== null) {
+    options.push({
+      code: stranded,
+      label: strandedLabel ?? stranded,
+      description: "Not one of this capability's engines.",
+      disabled: true,
+    });
+  }
+  for (const choice of choices) {
+    const reason = choiceReason(choice);
+    const description = choice.available ? choice.note : reason && capitalise(reason);
+    options.push({
+      code: choice.code,
+      label: choice.label,
+      description,
+      disabled: !choice.available,
+    });
+  }
+  return options;
+}
+
+/** How many of `row`'s capability's models run on a different engine than the
+ *  capability itself. `models` may hold other capabilities' rows. */
+export function modelsOnOtherEngine(row: CapabilityEngine, models: ModelEngine[]): number {
+  return models.filter((m) => m.capability === row.capability && m.effective !== row.effective)
+    .length;
+}

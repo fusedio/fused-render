@@ -11,9 +11,9 @@
 // the DOM and `presentSteps` (registry.ts) simply drops them — a tour never
 // breaks on an absent target.
 //
-// Steps 4–5 point at TAB LINKS, not at the controls inside those tabs, for the
+// Step 4 points at a TAB LINK, not at the controls inside those tabs, for the
 // same reason: only the active tab's internals are mounted, so a step aimed at
-// the Hub search box or the benchmark Run button would drop out of every run
+// the Hub search box or a button inside it would drop out of every run
 // that starts on playground — which is all of them. The tab link is the thing
 // that is always there, and it is also the click the step is asking for.
 //
@@ -87,13 +87,6 @@ export const aiTour: Tour = {
       popover: {
         title: "Get more models",
         description: "Search and download more models, then try them in the Playground.",
-      },
-    },
-    {
-      element: '.am-tab[data-tab="benchmark"]',
-      popover: {
-        title: "Compare speed",
-        description: "Run a benchmark to see each model's speed.",
       },
     },
   ],
