@@ -1,0 +1,91 @@
+{
+ "ok": true,
+ "result": {
+  "name": "Demo",
+  "version": 2,
+  "previewImageUrl": null,
+  "nodes": [
+   {
+    "udfName": "load",
+    "x": 40,
+    "y": 75,
+    "zIndex": 2,
+    "width": 700,
+    "height": 500,
+    "kind": "udf",
+    "title": "load",
+    "description": "",
+    "visible": true,
+    "type": "",
+    "textBoxColor": "",
+    "textBoxGradient": null,
+    "textBoxScaleFactor": null,
+    "textBoxAlignment": "",
+    "nodeDescriptionScaleFactor": null,
+    "widgetBackgroundColor": "",
+    "ax": 40,
+    "ay": 75,
+    "z": 2,
+    "parent": 0
+   },
+   {
+    "udfName": "chart",
+    "x": 900,
+    "y": 75,
+    "zIndex": 3,
+    "width": 700,
+    "height": 500,
+    "kind": "widget",
+    "title": "chart",
+    "description": "",
+    "visible": true,
+    "type": "",
+    "textBoxColor": "",
+    "textBoxGradient": null,
+    "textBoxScaleFactor": null,
+    "textBoxAlignment": "",
+    "nodeDescriptionScaleFactor": null,
+    "widgetBackgroundColor": "",
+    "ax": 900,
+    "ay": 75,
+    "z": 3,
+    "parent": null
+   }
+  ],
+  "folders": [
+   {
+    "udfName": "Inputs",
+    "x": 0,
+    "y": 0,
+    "zIndex": 1,
+    "width": 780,
+    "height": 615,
+    "folderName": "Inputs",
+    "folderColor": "",
+    "childUdfOrder": [
+     "load"
+    ],
+    "isLocked": false,
+    "ax": 0,
+    "ay": 0,
+    "z": 1
+   }
+  ],
+  "edges": [
+   [
+    "load",
+    "chart"
+   ]
+  ],
+  "viewport": null,
+  "viewportBounds": null,
+  "siblings": {
+   "load": [
+    ".py"
+   ],
+   "chart": [
+    ".json"
+   ]
+  }
+ }
+}
